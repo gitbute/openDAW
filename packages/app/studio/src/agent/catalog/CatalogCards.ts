@@ -19,10 +19,20 @@ export type PluginDescription = { readonly parameters: ReadonlyArray<JsonObject>
 const MaxCardParameters = 200
 const MaxCardPresets = 60
 
-const parameterLine = ({path, id, value, text, min, max, default: defaultValue, kind, steps}: JsonObject): string =>
+const MaxListedSteps = 12
+
+// all steps when searched, else the first ones and how to see the rest
+const stepsText = (steps: string, path: string, all: boolean): string => {
+    const entries = steps.split("|")
+    if (all || entries.length <= MaxListedSteps) {return steps}
+    const label = path.split("/").at(-1) ?? path
+    return `${entries.slice(0, MaxListedSteps).join("|")}|… ${entries.length - MaxListedSteps} more: search "${label}"`
+}
+
+const parameterLine = ({path, id, value, text, min, max, default: defaultValue, kind, steps}: JsonObject, all: boolean): string =>
     `- ${String(path)} [${String(id)}]: ${String(value)}${typeof text === "string" ? ` "${text}"` : ""} ` +
     `(${String(min)}..${String(max)}, default ${String(defaultValue)})` +
-    (typeof kind === "string" ? ` ${kind}` : "") + (typeof steps === "string" ? ` {${steps}}` : "")
+    (typeof kind === "string" ? ` ${kind}` : "") + (typeof steps === "string" ? ` {${stepsText(steps, String(path), all)}}` : "")
 
 export type ParameterSelection = { readonly shown: ReadonlyArray<JsonObject>, readonly hidden: number, readonly matched: boolean }
 
@@ -106,9 +116,10 @@ export class CatalogCards {
             const scope = isDefined(search) ? ` matching '${search}'` : ""
             lines.push(`parameters${scope} (path [id]: value "text" (min..max, default) kind {value=text steps}), values in the plugin's own units:`,
                 ...(matched ? [] : [`none of ${parameters.length} matches '${search}'; search by name or module (several terms with |), or omit search`]),
-                ...shown.slice(0, MaxCardParameters).map(parameterLine),
+                ...shown.slice(0, MaxCardParameters).map(parameter => parameterLine(parameter, isDefined(search))),
                 ...(shown.length > MaxCardParameters
-                    ? [`… ${shown.length - MaxCardParameters} more: device_reference with search (name or module), or plugin.parameters`] : []),
+                    ? [`… ${shown.length - MaxCardParameters} more: device_reference({device: "wclap:${info.clapId}", search: "<name or module>"})` +
+                    ", several terms with | (\"Filter|Waveshaper\"), or plugin.parameters in a script"] : []),
                 ...(hidden > 0 ? [`${hidden} unnamed placeholder slots hidden (still in plugin.parameters)`] : []),
                 `set: ${WclapPlugins.Usage}`,
                 presets.length > 0

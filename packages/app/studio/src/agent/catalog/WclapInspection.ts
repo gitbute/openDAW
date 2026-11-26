@@ -25,8 +25,11 @@ export namespace WclapInspection {
         return holder.inspector
     }
 
+    // every choice of a stepped parameter (Surge XT offers dozens of filter and waveshaper types)
+    export const MaxSteps = 128
+
     export const describe = (url: string, clapId: string, state?: Uint8Array): Promise<ReadonlyArray<WclapParamDescription>> =>
-        use().describe(url, clapId, state)
+        use().describe(url, clapId, state, MaxSteps)
 
     export const texts = (url: string, clapId: string, values: ReadonlyArray<{ id: number, value: number }>): Promise<ReadonlyArray<Optional<string>>> =>
         use().texts(url, clapId, values)
