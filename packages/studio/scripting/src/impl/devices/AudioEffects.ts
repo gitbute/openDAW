@@ -21,6 +21,7 @@ import {
     TidalDeviceBox,
     VocoderDeviceBox,
     WaveshaperDeviceBox,
+    WclapDeviceBox,
     WerkstattDeviceBox
 } from "@opendaw/studio-boxes"
 import {Box, Field, IndexedBox, PointerField} from "@opendaw/lib-box"
@@ -62,6 +63,8 @@ import {
     TidalEffect,
     VocoderEffect,
     WaveshaperEffect,
+    WclapEffect,
+    WclapParameter,
     WerkstattEffect
 } from "../../Api"
 import {Context} from "../Context"
@@ -69,6 +72,7 @@ import {Accessors, Facade, Props} from "../Common"
 import {EffectChain, EffectDeviceBox, EffectFacade} from "./EffectChain"
 import {Facades} from "../Facades"
 import {ScriptSupport} from "./ScriptDevices"
+import {WclapSupport} from "./WclapDevices"
 import {AudioFiles} from "../AudioFiles"
 import {AudioEffectBox, DeviceBoxes} from "./DeviceBoxes"
 import {Guard} from "../Guard"
@@ -110,7 +114,7 @@ export type AnyAudioEffectImpl =
     | AutotuneEffectImpl | CompressorEffectImpl | ConvolverEffectImpl | CrusherEffectImpl | DattorroReverbEffectImpl
     | DelayEffectImpl | FoldEffectImpl | GateEffectImpl | MaximizerEffectImpl | NeuralAmpEffectImpl | RevampEffectImpl
     | ReverbEffectImpl | StereoToolEffectImpl | SinkEffectImpl | TidalEffectImpl | VocoderEffectImpl | WaveshaperEffectImpl
-    | WerkstattEffectImpl | AudioEffectCompositeImpl | StereoSplitEffectImpl | FrequencySplitEffectImpl
+    | WerkstattEffectImpl | AudioEffectCompositeImpl | StereoSplitEffectImpl | FrequencySplitEffectImpl | WclapEffectImpl
 
 export class AutotuneEffectImpl extends AudioEffectFacade<AutotuneDeviceBox> implements AutotuneEffect {
     readonly key = "Autotune" as const
@@ -469,6 +473,21 @@ export class WerkstattEffectImpl extends AudioEffectFacade<WerkstattDeviceBox> i
     sample(label: string): ScriptSample {return this.#script.sample(label)}
 }
 
+export class WclapEffectImpl extends AudioEffectFacade<WclapDeviceBox> implements WclapEffect {
+    readonly key = "Wclap" as const
+    readonly #plugin: WclapSupport
+
+    constructor(context: Context, box: WclapDeviceBox) {
+        super(context, box)
+        this.#plugin = new WclapSupport(context, box)
+    }
+
+    get clapId(): string {return this.#plugin.clapId}
+    get url(): string {return this.#plugin.url}
+    get parameters(): ReadonlyArray<WclapParameter> {return this.#plugin.parameters}
+    parameter(label: string): WclapParameter {return this.#plugin.parameter(label)}
+}
+
 // ---- Composites
 
 export type CompositeBox = AudioEffectCompositeBox | StereoCompositeBox | FrequencySplitBox
@@ -593,6 +612,7 @@ export namespace AudioEffectImpls {
         if (box instanceof AudioEffectCompositeBox) {return new AudioEffectCompositeImpl(context, box)}
         if (box instanceof StereoCompositeBox) {return new StereoSplitEffectImpl(context, box)}
         if (box instanceof FrequencySplitBox) {return new FrequencySplitEffectImpl(context, box)}
+        if (box instanceof WclapDeviceBox) {return new WclapEffectImpl(context, box)}
         return panic(`${box.name} is not a supported audio-effect`)
     }) as AnyAudioEffectImpl
 

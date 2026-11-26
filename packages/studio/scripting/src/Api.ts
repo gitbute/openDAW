@@ -375,6 +375,15 @@ export interface SpielwerkEffect extends MIDIEffect, ScriptDevice {
 }
 
 /**
+ * A WebCLAP note effect. Create it with {@link Api.add} (`wclap:<clapId>`), see {@link WclapDevice}
+ * @group MIDI Effects
+ */
+export interface WclapMIDIEffect extends MIDIEffect, WclapDevice {
+    /** Always "WclapMidi" */
+    readonly key: "WclapMidi"
+}
+
+/**
  * MIDI effect types by key. Use the keys with {@link MIDIEffectHost.addMIDIEffect}
  * @group MIDI Effects
  */
@@ -393,6 +402,8 @@ export interface MIDIEffects {
     "Zeitgeist": ZeitgeistEffect
     /** {@link SpielwerkEffect} */
     "Spielwerk": SpielwerkEffect
+    /** {@link WclapMIDIEffect}, created with {@link Api.add} only */
+    "WclapMidi": WclapMIDIEffect
 }
 
 /**
@@ -922,6 +933,15 @@ export interface FrequencySplitEffect extends AudioEffect {
 }
 
 /**
+ * A WebCLAP audio effect. Create it with {@link Api.add} (`wclap:<clapId>`), see {@link WclapDevice}
+ * @group Audio Effects
+ */
+export interface WclapEffect extends AudioEffect, WclapDevice {
+    /** Always "Wclap" */
+    readonly key: "Wclap"
+}
+
+/**
  * Audio effect types by key. Use the keys with {@link AudioEffectHost.addAudioEffect}
  * @group Audio Effects
  */
@@ -968,6 +988,8 @@ export interface AudioEffects {
     "StereoSplit": StereoSplitEffect
     /** {@link FrequencySplitEffect} */
     "FrequencySplit": FrequencySplitEffect
+    /** {@link WclapEffect}, created with {@link Api.add} only */
+    "Wclap": WclapEffect
 }
 
 /**
@@ -1071,6 +1093,41 @@ export interface ScriptDevice {
     parameter(label: string): ScriptParameter
     /** Find a sample slot by its declared name */
     sample(label: string): ScriptSample
+}
+
+// ---- WebCLAP plugins
+
+/**
+ * A parameter a loaded WebCLAP plugin reports. Automate it with `unit.addValueTrack(plugin.parameter("Cutoff"), "value")`
+ * @group WebCLAP
+ */
+export interface WclapParameter {
+    /** Parameter name as the plugin reports it */
+    readonly label: string
+    /** Current value, in the plugin's own range (min to max) */
+    value: float
+    /** Lowest value */
+    readonly min: float
+    /** Highest value */
+    readonly max: float
+    /** The plugin's default */
+    readonly defaultValue: float
+}
+
+/**
+ * Common surface of WebCLAP instruments and effects. The studio downloads and loads the plugin after the script
+ * applied; only then the plugin reports its parameters, so a new plugin has none until the next run
+ * @group WebCLAP
+ */
+export interface WclapDevice {
+    /** The plugin's CLAP id, e.g. "org.surge-synth-team.surge-xt" */
+    readonly clapId: string
+    /** Where the bundle is stored (an opfs: url) */
+    readonly url: string
+    /** Parameters reported by the loaded plugin (empty until the studio has loaded it once) */
+    readonly parameters: ReadonlyArray<WclapParameter>
+    /** Find a parameter by its label (exact, then case-insensitive) */
+    parameter(label: string): WclapParameter
 }
 
 // ---- Instruments
@@ -1261,7 +1318,7 @@ export interface Playfield extends Instrument {
  * Instruments that can live in a layer of an {@link InstrumentComposite}: everything that plays notes inside the unit
  * @group Instruments
  */
-export type LayerInstruments = Omit<Instruments, "Tape">
+export type LayerInstruments = Omit<Instruments, "Tape" | "Wclap">
 
 /**
  * One layer of an {@link InstrumentComposite}: an instrument with its own MIDI and audio effect chains and its own strip
@@ -1728,6 +1785,63 @@ export interface Apparat extends Instrument, ScriptDevice {
 }
 
 /**
+ * Physical modelling instrument: an exciter (strike, breath, bow, pick, wind) plays one or two resonating objects.
+ * Unipolar knobs show as percentages in the studio
+ * @group Instruments
+ */
+export interface Korpus extends Instrument {
+    /** Always "Korpus" */
+    readonly key: "Korpus"
+    /** Exciter: 0 = Strike, 1 = Breath, 2 = Bow, 3 = Pick, 4 = Wind (default 0) */
+    exciter: 0 | 1 | 2 | 3 | 4
+    /** Mallet hardness, air brightness, bow pressure, pick colour or blowing pressure (0.0 to 1.0, default 0.5) */
+    intensity: unitValue
+    /** Playing noise, 0.5 is natural (0.0 to 1.0, default 0.5) */
+    air: unitValue
+    /** Where the object is struck, bowed or plucked; Wind: the embouchure (0.0 to 1.0, default 0.35) */
+    position: unitValue
+    /** Tremolo or vibrato depending on the exciter (0.0 to 1.0, default 0.0) */
+    vibrato: unitValue
+    /** Mallet weight, bow speed or pluck depth; Breath and Wind ignore it (0.0 to 1.0, default 0.5) */
+    stroke: unitValue
+    /** Object A: 0 = Marimba, 1 = Vibraphone, 2 = Bell, 3 = Membrane, 4 = Plate, 5 = Piano Wire (Pick: strings, Wind: pipes; default 0) */
+    objectA: 0 | 1 | 2 | 3 | 4 | 5
+    /** How long object A rings (0.0 to 1.0, default 0.5) */
+    dampingA: unitValue
+    /** Object A tuning in semitones (-24 to 24, default 0) */
+    tuneA: int
+    /** Object A stereo spread (0.0 to 1.0, default 0.6) */
+    widthA: unitValue
+    /** Object A level, 0.5 is unity (0.0 to 1.0, default 0.5) */
+    levelA: unitValue
+    /** Object B: as object A plus 6 = Off (default 6) */
+    objectB: 0 | 1 | 2 | 3 | 4 | 5 | 6
+    /** How long object B rings (0.0 to 1.0, default 0.5) */
+    dampingB: unitValue
+    /** Object B tuning in semitones, cents as decimals (-24 to 24, default 0) */
+    tuneB: float
+    /** Object B stereo spread (0.0 to 1.0, default 0.8) */
+    widthB: unitValue
+    /** Object B level (0.0 to 1.0, default 0.5) */
+    levelB: unitValue
+    /** 0 = Parallel (the exciter plays both), 1 = Serial (A's sound plays B) (default 0) */
+    routing: 0 | 1
+    /** Pushes B's resonances away from A's overtones so the pair beats (0.0 to 1.0, default 0.0) */
+    couple: unitValue
+    /** Volume in dB (default -9) */
+    volume: float
+}
+
+/**
+ * A WebCLAP instrument. Create it with {@link Api.add} (`wclap:<clapId>`), see {@link WclapDevice}
+ * @group Instruments
+ */
+export interface WclapInstrument extends Instrument, WclapDevice {
+    /** Always "Wclap" */
+    readonly key: "Wclap"
+}
+
+/**
  * Instrument types by key. Use the keys with {@link Project.addInstrumentUnit}
  * @group Instruments
  */
@@ -1754,6 +1868,10 @@ export interface Instruments {
     "Apparat": Apparat
     /** {@link InstrumentComposite} */
     "InstrumentComposite": InstrumentComposite
+    /** {@link Korpus} */
+    "Korpus": Korpus
+    /** {@link WclapInstrument}, created with {@link Api.add} only */
+    "Wclap": WclapInstrument
 }
 
 /**
@@ -1780,6 +1898,7 @@ export type Automatable =
     | InstrumentCompositeLayer
     | AudioEffectCompositeEntry
     | ScriptParameter
+    | WclapParameter
     | MIDIOutputParameter
     | GrooveShuffle
     | AnyModulator
@@ -3288,6 +3407,23 @@ export interface Api {
      * ```
      */
     loadTubularVoice(target: Tubular, cartridge: string, voice: int | string): Promise<void>
+    /**
+     * Add a catalogue entry by its id: `stock:<Key>`, `preset:<uuid>`, `soundfont:<uuid>`, `wclap:<clapId>` (WebCLAP plugin,
+     * downloaded and stored by the studio) or `community:<slug>` (a community Apparat, Werkstatt or Spielwerk script).
+     * An instrument (also an instrument or rack preset, a soundfont) becomes a new instrument unit of the project;
+     * an effect (also an effect or chain preset) is inserted into the unit's audio or MIDI chain.
+     * Returns the created device; an instrument's unit is `device.audioUnit`
+     * @param id - Catalogue id
+     * @param target - The project for instruments, a unit for effects
+     * @param index - Chain position for effects (default: end of chain)
+     * @example
+     * ```ts
+     * const synth = await openDAW.add("stock:Korpus", project)
+     * const reverb = await openDAW.add("stock:DattorroReverb", synth.audioUnit)
+     * const plugin = await openDAW.add("wclap:<clapId>", synth.audioUnit, 0)
+     * ```
+     */
+    add(id: string, target: Project | AnyAudioUnit, index?: int): Promise<AnyDevice>
 }
 
 /**

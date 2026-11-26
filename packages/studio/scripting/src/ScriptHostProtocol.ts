@@ -14,7 +14,16 @@ export type ScriptPreset = {
     readonly buffer: ArrayBuffer
 }
 
-export type MixdownRange = { readonly from: ppqn, readonly to: ppqn, readonly tail: seconds }
+export type ScriptDeviceRole = "instrument" | "audio-effect" | "midi-effect"
+
+// A catalogue id the host resolved for openDAW.add: the script creates the boxes itself
+export type ScriptAddition =
+    | { readonly type: "preset", readonly preset: ScriptPreset }
+    | { readonly type: "soundfont", readonly uuid: string, readonly name: string }
+    | { readonly type: "wclap", readonly role: ScriptDeviceRole, readonly url: string, readonly clapId: string, readonly name: string }
+    | { readonly type: "script", readonly device: "Apparat" | "Werkstatt" | "Spielwerk", readonly code: string, readonly name: string }
+
+export type MixdownRange ={ readonly from: ppqn, readonly to: ppqn, readonly tail: seconds }
 
 // A validated Project.mixdown call: units travel as audio unit uuids
 export type MixdownRequest = {
@@ -37,4 +46,5 @@ export interface ScriptHostProtocol {
     saveFile(buffer: ArrayBuffer, fileName: string, mimeType: string): Promise<void>
     fetchPreset(uuid: string): Promise<ScriptPreset>
     fetchTubularVoice(cartridge: string, voice: int | string): Promise<Uint8Array>
+    fetchAddition(id: string): Promise<ScriptAddition>
 }

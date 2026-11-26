@@ -4,7 +4,7 @@ import {applyUpdateTasks, BoxGraph, UpdateTask} from "@opendaw/lib-box"
 import {BoxIO} from "@opendaw/studio-boxes"
 import {Arrays, Option, UUID} from "@opendaw/lib-std"
 import {Api, Project, Sample} from "../Api"
-import {MixdownRequest, ScriptHostProtocol, ScriptPreset} from "../ScriptHostProtocol"
+import {MixdownRequest, ScriptAddition, ScriptHostProtocol, ScriptPreset} from "../ScriptHostProtocol"
 import {ApiImpl} from "../impl/ApiImpl"
 import {ProjectImpl} from "../impl/ProjectImpl"
 
@@ -17,6 +17,7 @@ export class FakeHost implements ScriptHostProtocol {
     readonly saved: Array<{ byteLength: number, fileName: string, mimeType: string }> = []
     readonly presets: Map<string, ScriptPreset> = new Map()
     readonly voices: Map<string, Uint8Array> = new Map()
+    readonly additions: Map<string, ScriptAddition> = new Map()
     current: { graph: BoxGraph<BoxIO.TypeMap>, name: string } | null = null
 
     async hasProject(): Promise<boolean> {return this.current !== null}
@@ -67,6 +68,11 @@ export class FakeHost implements ScriptHostProtocol {
         const data = this.voices.get(`${cartridge}/${voice}`)
         if (data === undefined) {throw new Error(`Unknown voice ${cartridge}/${voice}`)}
         return data
+    }
+    async fetchAddition(id: string): Promise<ScriptAddition> {
+        const addition = this.additions.get(id)
+        if (addition === undefined) {throw new Error(`Unknown id ${id}`)}
+        return addition
     }
 }
 

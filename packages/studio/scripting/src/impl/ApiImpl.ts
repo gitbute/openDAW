@@ -7,6 +7,7 @@ import {ProjectImpl} from "./ProjectImpl"
 import {Guard} from "./Guard"
 import {Facade} from "./Common"
 import {Presets} from "./Presets"
+import {Additions} from "./Additions"
 import {TubularImpl} from "./devices/Instruments"
 
 export class ApiImpl implements Api {
@@ -57,8 +58,23 @@ export class ApiImpl implements Api {
 
     async applyPreset(target: AnyAudioUnit | AnyDevice, preset: string): Promise<AnyDevice> {
         if (!(target instanceof Facade)) {return panic(new TypeError("applyPreset: expected a unit or a device"))}
-        const loaded = await this.#protocol.fetchPreset(Guard.string(preset, "preset"))
+        const loaded = await this.#protocol.fetchPreset(Guard.string(preset, "preset").trim().replace(/^preset:/, ""))
         return Presets.apply(target, loaded)
+    }
+
+    async add(id: string, target: Project | AnyAudioUnit, index?: int): Promise<AnyDevice> {
+        const text = Guard.string(id, "id").trim()
+        const destination = Additions.target(target)
+        const position = isDefined(index) ? Guard.finite(index, "index") : undefined
+        if (text.startsWith("stock:")) {return Additions.stock(text, destination, text.slice("stock:".length), position)}
+        if (text.startsWith("sample:")) {
+            return panic(new TypeError("add: samples are not devices, assign them: nano.sample = sample, " +
+                "playfield.addSample(sample), audioTrack.addRegion(sample) (find it with openDAW.listSamples())"))
+        }
+        if (!Additions.HostPrefixes.some(prefix => text.startsWith(prefix))) {
+            return panic(new RangeError(`add: unknown id '${text}', expected stock:, preset:, soundfont:, wclap: or community: ids from browse`))
+        }
+        return Additions.apply(text, destination, await this.#protocol.fetchAddition(text), position)
     }
 
     async loadTubularVoice(target: Tubular, cartridge: string, voice: int | string): Promise<void> {

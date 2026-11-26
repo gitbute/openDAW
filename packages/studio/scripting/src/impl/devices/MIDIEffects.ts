@@ -5,6 +5,7 @@ import {
     ScaleMatrixDeviceBox,
     SpielwerkDeviceBox,
     VelocityDeviceBox,
+    WclapMidiEffectBox,
     ZeitgeistDeviceBox
 } from "@opendaw/studio-boxes"
 import {Box} from "@opendaw/lib-box"
@@ -23,6 +24,8 @@ import {
     ScriptSample,
     SpielwerkEffect,
     VelocityEffect,
+    WclapMIDIEffect,
+    WclapParameter,
     ZeitgeistEffect
 } from "../../Api"
 import {Context} from "../Context"
@@ -31,6 +34,7 @@ import {Facades} from "../Facades"
 import {GrooveImpls} from "../Grooves"
 import {ScriptSupport} from "./ScriptDevices"
 import {MIDIEffectBox} from "./DeviceBoxes"
+import {WclapSupport} from "./WclapDevices"
 
 export abstract class MIDIEffectFacade<B extends EffectDeviceBox = EffectDeviceBox> extends EffectFacade<B> {
     abstract readonly key: keyof MIDIEffects
@@ -38,7 +42,7 @@ export abstract class MIDIEffectFacade<B extends EffectDeviceBox = EffectDeviceB
 }
 
 export type AnyMIDIEffectImpl = ArpeggioEffectImpl | PitchEffectImpl | NoteFilterEffectImpl | ScaleMatrixEffectImpl
-    | VelocityEffectImpl | ZeitgeistEffectImpl | SpielwerkEffectImpl
+    | VelocityEffectImpl | ZeitgeistEffectImpl | SpielwerkEffectImpl | WclapMIDIEffectImpl
 
 export class ArpeggioEffectImpl extends MIDIEffectFacade<ArpeggioDeviceBox> implements ArpeggioEffect {
     readonly key = "Arpeggio" as const
@@ -165,6 +169,21 @@ export class SpielwerkEffectImpl extends MIDIEffectFacade<SpielwerkDeviceBox> im
     sample(label: string): ScriptSample {return this.#script.sample(label)}
 }
 
+export class WclapMIDIEffectImpl extends MIDIEffectFacade<WclapMidiEffectBox> implements WclapMIDIEffect {
+    readonly key = "WclapMidi" as const
+    readonly #plugin: WclapSupport
+
+    constructor(context: Context, box: WclapMidiEffectBox) {
+        super(context, box)
+        this.#plugin = new WclapSupport(context, box)
+    }
+
+    get clapId(): string {return this.#plugin.clapId}
+    get url(): string {return this.#plugin.url}
+    get parameters(): ReadonlyArray<WclapParameter> {return this.#plugin.parameters}
+    parameter(label: string): WclapParameter {return this.#plugin.parameter(label)}
+}
+
 export namespace MIDIEffectImpls {
     export const wrap = (context: Context, box: Box): AnyMIDIEffectImpl => context.facade(box, () => {
         if (box instanceof ArpeggioDeviceBox) {return new ArpeggioEffectImpl(context, box)}
@@ -174,11 +193,12 @@ export namespace MIDIEffectImpls {
         if (box instanceof VelocityDeviceBox) {return new VelocityEffectImpl(context, box)}
         if (box instanceof ZeitgeistDeviceBox) {return new ZeitgeistEffectImpl(context, box)}
         if (box instanceof SpielwerkDeviceBox) {return new SpielwerkEffectImpl(context, box)}
+        if (box instanceof WclapMidiEffectBox) {return new WclapMIDIEffectImpl(context, box)}
         return panic(`${box.name} is not a supported midi-effect`)
     }) as AnyMIDIEffectImpl
 
     export const isBox = (box: Box): box is MIDIEffectBox =>
         box instanceof ArpeggioDeviceBox || box instanceof PitchDeviceBox || box instanceof VelocityDeviceBox
         || box instanceof NoteFilterDeviceBox || box instanceof ScaleMatrixDeviceBox || box instanceof ZeitgeistDeviceBox
-        || box instanceof SpielwerkDeviceBox
+        || box instanceof SpielwerkDeviceBox || box instanceof WclapMidiEffectBox
 }

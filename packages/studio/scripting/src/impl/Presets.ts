@@ -97,7 +97,15 @@ export namespace Presets {
         })
     }
 
-    export const loadTubularVoice = (target: TubularImpl, voice: Uint8Array): void => {
+    export const insertInto = (unit: AudioUnitFacade, preset: ScriptPreset, index: number): AnyDevice => {
+        const context = unit.context
+        return context.edit(() => {
+            const field = chainKindOf(preset) === PresetHeader.ChainKind.Midi ? unit.box.midiEffects : unit.box.audioEffects
+            return insert(context, preset, field, Math.min(index, IndexedBox.collectIndexedBoxes(field).length))
+        })
+    }
+
+    export const loadTubularVoice =(target: TubularImpl, voice: Uint8Array): void => {
         if (!isDefined(voice) || voice.length !== Dx7Sysex.PATCH_SIZE) {
             return panic(new RangeError(`loadTubularVoice: expected ${Dx7Sysex.PATCH_SIZE} bytes of voice data`))
         }
