@@ -6,8 +6,9 @@ import {PresetApplication} from "@/ui/browse/PresetApplication"
 import {TubularCartridge, TubularCartridges} from "@/ui/devices/instruments/TubularDeviceEditor/TubularCartridges"
 import {CatalogResolver} from "./CatalogResolver"
 import {CatalogSources} from "./CatalogSources"
+import {WclapInspection} from "./WclapInspection"
 
-export type ScriptAssetProtocol = Pick<ScriptHostProtocol, "fetchPreset" | "fetchTubularVoice" | "fetchAddition">
+export type ScriptAssetProtocol = Pick<ScriptHostProtocol, "fetchPreset" | "fetchTubularVoice" | "fetchAddition" | "queryWclap">
 
 export namespace ScriptAssetHost {
     export const presetEntries = async (service: StudioService): Promise<ReadonlyArray<PresetEntry>> => {
@@ -37,6 +38,7 @@ export namespace ScriptAssetHost {
         return {
             fetchPreset,
             fetchAddition: (id: string): Promise<ScriptAddition> => CatalogResolver.resolve(CatalogSources.resolver(fetchPreset), id),
+            queryWclap: WclapInspection.query,
             fetchTubularVoice: async (cartridge: string, voice: int | string): Promise<Uint8Array> => {
                 const cartridges = await TubularCartridges.get().load()
                 const found = findCartridge(cartridges, cartridge)

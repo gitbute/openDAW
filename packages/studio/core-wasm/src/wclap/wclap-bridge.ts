@@ -11,6 +11,15 @@ import {createWasiImports, readMemoryImportLimits} from "./wasi-shim"
 import {decodeBase64} from "./base64"
 
 export type WclapBundleLoader = (url: string) => Promise<WclapBundle>
+export type WclapParamStep = { readonly value: number, readonly text: string }
+export type WclapParamValue = { readonly id: number, readonly value: number }
+// a parameter as the plugin shows it: value texts (clap.params value_to_text), a stepped one's values when few
+export type WclapParamDescription = WclapParamInfo & {
+    readonly text: string, readonly defaultText: string, readonly steps: ReadonlyArray<WclapParamStep>
+}
+// a preset a clap.preset-discovery provider reported, `kind` its location kind (1: inside the plugin)
+export type WclapPreset = { readonly name: string, readonly loadKey: string, readonly kind: number, readonly location: string }
+export type WclapPresetState = { readonly state: Uint8Array, readonly params: ReadonlyArray<WclapParamInfo> }
 export type WclapHostCallbacks = {
     loadBundle: WclapBundleLoader
     sendGui: (uuid: string, bytes: ArrayBuffer) => void
@@ -52,6 +61,10 @@ const RECORD_SIZE = 40 // WASM CONTRACT: abi::EventRecord
 const RECORD_NOTE_ON = 0 // abi::EVENT_NOTE_ON
 const RECORD_NOTE_OFF = 1 // abi::EVENT_NOTE_OFF
 const MAX_MESSAGE_BYTES = 16 << 20
+const TEXT_CAPACITY = 256 // value_to_text and text_to_value share the uri buffer
+const STEP_SWEEP = 128 // samples across a normalised stepped range to find its choices
+const PRESET_DISCOVERY_FACTORIES: ReadonlyArray<string> = ["clap.preset-discovery-factory/2", "clap.preset-discovery-factory/draft-2"]
+const PRESET_LOAD_EXTENSIONS: ReadonlyArray<string> = ["clap.preset-load/2", "clap.preset-load.draft/2"]
 const LOG_LIMIT = 200 // console lines per plugin instance before its output is muted
 const PARAM_KIND_UNIT = 0 // abi::PARAM_KIND_UNIT: a 0..1 automation value to map into the parameter's range
 const PPQN_QUARTER = 960 // WASM CONTRACT: lib-dsp PPQN.Quarter
@@ -66,6 +79,7 @@ type Loaded = {
     buffer: ArrayBuffer
     view: DataView
     audio: [Float32Array, Float32Array, Float32Array, Float32Array]
+    entry: number
     plugin: number
     webview: number
     gui: number
@@ -172,6 +186,8 @@ export class WclapBridges {
     readonly #byUuid = new Map<string, number>()
     readonly #modules = new Map<string, Promise<{ module: WebAssembly.Module, bundle: WclapBundle }>>()
     readonly #described = new Map<string, Promise<ReadonlyArray<WclapPluginInfo>>>()
+    readonly #inspections = new Map<string, Promise<Plugin>>()
+    readonly #presets = new WeakMap<Plugin, ReadonlyArray<WclapPreset>>()
     #nextHandle: number = 1
     #inProcess: boolean = false
     #resolver: Nullable<WclapSampleResolver> = null
@@ -525,6 +541,217 @@ export class WclapBridges {
         return plugins
     }
 
+    // A plugin instance of its own (no engine) that answers what the plugin shows: value texts, parsed texts
+    inspectParams(url: string, clapId: string, state: Uint8Array, maxSteps: number): Promise<ReadonlyArray<WclapParamDescription>> {
+        return this.#inspect(url, clapId, state, (_plugin, loaded) => this.#readParams(loaded).map(info => ({
+            ...info, steps: this.#steps(loaded, info, maxSteps), text: this.#valueText(loaded, info.id, info.value) ?? "",
+            defaultText: this.#valueText(loaded, info.id, info.defaultValue) ?? ""
+        })))
+    }
+
+    // A stepped parameter's values: each integer of a wide range, else (a choice normalised to 0..1, as JUCE wraps
+    // them, or an unflagged one showing a word) the distinct texts of a sweep, each at the middle of its run
+    #steps(loaded: Loaded, info: WclapParamInfo, maxSteps: number): ReadonlyArray<WclapParamStep> {
+        const stepped = (info.flags & ClapAbi.ParamFlags.IS_STEPPED) !== 0
+        if (!stepped && /\d/.test(this.#valueText(loaded, info.id, info.value) ?? "0")) {return []}
+        const span = info.max - info.min
+        if (stepped && span >= 2 && Number.isInteger(info.min) && Number.isInteger(info.max)) {
+            if (span >= maxSteps) {return []}
+            return Array.from({length: span + 1}, (_, index) => {
+                const value = info.min + index
+                return {value, text: this.#valueText(loaded, info.id, value) ?? String(value)}
+            })
+        }
+        const runs: Array<{ text: string, from: number, to: number }> = []
+        for (let index = 0; index <= STEP_SWEEP; index++) {
+            const value = info.min + span * index / STEP_SWEEP
+            const text = this.#valueText(loaded, info.id, value) ?? String(value)
+            const last = runs.at(-1)
+            if (isDefined(last) && last.text === text) {
+                last.to = value
+            } else {
+                if (runs.length === maxSteps) {return []}
+                runs.push({text, from: value, to: value})
+            }
+        }
+        return runs.map(({text, from, to}) => ({value: from === info.min ? from : to === info.max ? to : (from + to) / 2, text}))
+    }
+
+    inspectTexts(url: string, clapId: string, values: ReadonlyArray<WclapParamValue>): Promise<ReadonlyArray<Optional<string>>> {
+        return this.#inspect(url, clapId, undefined, (_plugin, loaded) =>
+            values.map(({id, value}) => this.#valueText(loaded, id, value)))
+    }
+
+    inspectValue(url: string, clapId: string, id: number, text: string): Promise<Optional<number>> {
+        return this.#inspect(url, clapId, undefined, (_plugin, loaded) => this.#textValue(loaded, id, text))
+    }
+
+    // the presets the bundle's clap.preset-discovery-factory finds inside the plugin (files are not reachable)
+    inspectPresets(url: string, clapId: string): Promise<ReadonlyArray<WclapPreset>> {
+        return this.#inspect(url, clapId, undefined, (plugin, loaded) => {
+            const known = this.#presets.get(plugin)
+            if (isDefined(known)) {return known}
+            const presets = this.#discoverPresets(loaded)
+            this.#presets.set(plugin, presets)
+            return presets
+        })
+    }
+
+    // loads a preset through clap.preset-load, answers the plugin's state and parameters after it
+    inspectLoadPreset(url: string, clapId: string, name: string): Promise<Optional<WclapPresetState>> {
+        return this.#inspect(url, clapId, undefined, (plugin, loaded) => {
+            const preset = (this.#presets.get(plugin) ?? this.#discoverPresets(loaded)).find(entry => entry.name === name)
+            const ext = PRESET_LOAD_EXTENSIONS.reduce((found, id) => found !== 0 ? found : this.#extension(loaded, id), 0)
+            if (!isDefined(preset) || ext === 0) {return undefined}
+            const location = preset.location.length > 0 ? this.#alloc(loaded, preset.location) : 0
+            if (this.#call(loaded, ext, loaded.plugin, preset.kind, location, this.#alloc(loaded, preset.loadKey)) === 0) {return undefined}
+            this.#flush(plugin, loaded)
+            this.#saveState(plugin, loaded, true)
+            return {state: plugin.knownState ?? new Uint8Array(0), params: this.#readParams(loaded)}
+        })
+    }
+
+    // Walks every provider of the factory: the indexer collects its locations, a receiver the presets inside the plugin
+    #discoverPresets(loaded: Loaded): ReadonlyArray<WclapPreset> {
+        const factory = this.#presetFactory(loaded)
+        if (factory === 0) {return []}
+        const Discovery = ClapAbi.PresetDiscovery
+        const locations: Array<{ kind: number, location: string }> = []
+        const presets: Array<WclapPreset> = []
+        const current: { location: { kind: number, location: string } } = {location: {kind: 0, location: ""}}
+        const indexer = loaded.malloc(Discovery.Indexer.SIZE)
+        const receiver = loaded.malloc(Discovery.Receiver.SIZE)
+        const [name, vendor, url, version] = ["openDAW", "openDAW", "https://opendaw.studio", "0.1"].map(text => this.#alloc(loaded, text))
+        const view = this.#view(loaded)
+        new Uint8Array(loaded.memory.buffer, indexer, Discovery.Indexer.SIZE).fill(0)
+        new Uint8Array(loaded.memory.buffer, receiver, Discovery.Receiver.SIZE).fill(0)
+        view.setUint32(indexer, ClapAbi.VERSION.major, true)
+        view.setUint32(indexer + 4, ClapAbi.VERSION.minor, true)
+        view.setUint32(indexer + 8, ClapAbi.VERSION.revision, true)
+        view.setUint32(indexer + Discovery.Indexer.NAME, name, true)
+        view.setUint32(indexer + Discovery.Indexer.VENDOR, vendor, true)
+        view.setUint32(indexer + Discovery.Indexer.URL, url, true)
+        view.setUint32(indexer + Discovery.Indexer.VERSION, version, true)
+        this.#setFn(loaded, indexer + Discovery.Indexer.DECLARE_FILETYPE, trampoline(["i32", "i32"], ["i32"], () => 1))
+        this.#setFn(loaded, indexer + Discovery.Indexer.DECLARE_SOUNDPACK, trampoline(["i32", "i32"], ["i32"], () => 1))
+        this.#setFn(loaded, indexer + Discovery.Indexer.GET_EXTENSION, trampoline(["i32", "i32"], ["i32"], () => 0))
+        this.#setFn(loaded, indexer + Discovery.Indexer.DECLARE_LOCATION, trampoline(["i32", "i32"], ["i32"], (_indexer: number, ptr: number) => {
+            const kind = this.#u32(loaded.memory, ptr + Discovery.Location.KIND)
+            locations.push({kind, location: this.#cstr(loaded.memory, this.#u32(loaded.memory, ptr + Discovery.Location.LOCATION))})
+            return 1
+        }))
+        const ignore = (slot: number, params: ReadonlyArray<"i32" | "i64">): void =>
+            this.#setFn(loaded, receiver + slot, trampoline(params, [], () => {}))
+        ignore(Discovery.Receiver.ON_ERROR, ["i32", "i32", "i32"])
+        ignore(Discovery.Receiver.SET_SOUNDPACK_ID, ["i32", "i32"])
+        ignore(Discovery.Receiver.SET_FLAGS, ["i32", "i32"])
+        ignore(Discovery.Receiver.ADD_CREATOR, ["i32", "i32"])
+        ignore(Discovery.Receiver.SET_DESCRIPTION, ["i32", "i32"])
+        ignore(Discovery.Receiver.SET_TIMESTAMPS, ["i32", "i64", "i64"])
+        ignore(Discovery.Receiver.ADD_FEATURE, ["i32", "i32"])
+        ignore(Discovery.Receiver.ADD_EXTRA_INFO, ["i32", "i32", "i32"])
+        ignore(Discovery.Receiver.ADD_PLUGIN_ID, ["i32", "i32"])
+        this.#setFn(loaded, receiver + Discovery.Receiver.BEGIN_PRESET, trampoline(["i32", "i32", "i32"], ["i32"],
+            (_receiver: number, namePtr: number, keyPtr: number) => {
+                presets.push({name: this.#cstr(loaded.memory, namePtr), loadKey: this.#cstr(loaded.memory, keyPtr), ...current.location})
+                return 1
+            }))
+        const count = this.#call(loaded, factory + Discovery.Factory.COUNT, factory)
+        for (let index = 0; index < count; index++) {
+            const descriptor = this.#call(loaded, factory + Discovery.Factory.GET_DESCRIPTOR, factory, index)
+            if (descriptor === 0) {continue}
+            const providerId = this.#u32(loaded.memory, descriptor + Discovery.Descriptor.ID)
+            const provider = this.#call(loaded, factory + Discovery.Factory.CREATE, factory, indexer, providerId)
+            if (provider === 0) {continue}
+            locations.length = 0
+            if (this.#call(loaded, provider + Discovery.Provider.INIT, provider) !== 0) {
+                for (const location of locations.filter(({kind}) => kind === Discovery.LOCATION_PLUGIN)) {
+                    current.location = location
+                    const locationPtr = location.location.length > 0 ? this.#alloc(loaded, location.location) : 0
+                    this.#call(loaded, provider + Discovery.Provider.GET_METADATA, provider, location.kind, locationPtr, receiver)
+                }
+            }
+            this.#call(loaded, provider + Discovery.Provider.DESTROY, provider)
+        }
+        return presets.filter((preset, index) => presets.findIndex(other => other.name === preset.name) === index)
+    }
+
+    releaseInspections(): void {
+        this.#inspections.forEach(promise => promise.then(plugin => this.#destroy(plugin), () => {}))
+        this.#inspections.clear()
+    }
+
+    async #inspect<T>(url: string, clapId: string, state: Optional<Uint8Array>,
+                      read: (plugin: Plugin, loaded: Loaded) => T): Promise<T> {
+        const key = `${url}\n${clapId}`
+        const cached = this.#inspections.get(key)
+        const plugin = await (isDefined(cached) ? cached : this.#inspection(key, url, clapId))
+        const loaded = plugin.loaded
+        if (isNull(loaded)) {
+            this.#inspections.delete(key)
+            throw new Error(`${clapId} failed while inspected`)
+        }
+        if (isDefined(state) && !bytesEqual(state, plugin.knownState ?? new Uint8Array(0))) {
+            if (state.length === 0 && isNotNull(plugin.knownState)) {
+                this.#inspections.delete(key)
+                this.#destroy(plugin)
+                return this.#inspect(url, clapId, state, read)
+            }
+            plugin.pendingState = state
+            this.#contain(plugin, undefined, () => this.#loadState(plugin, loaded))
+        }
+        const result = this.#contain(plugin, undefined, () => ({value: read(plugin, loaded)}))
+        if (!isDefined(result)) {
+            this.#inspections.delete(key)
+            throw new Error(`${clapId} failed while inspected`)
+        }
+        return result.value
+    }
+
+    #inspection(key: string, url: string, clapId: string): Promise<Plugin> {
+        const plugin = new Plugin(`inspect:${key}`)
+        plugin.url = url
+        plugin.clapId = clapId
+        const promise = this.#module(url)
+            .then(({module}) => this.#instantiate(plugin, module, plugin.generation))
+            .then(loaded => {
+                plugin.loaded = loaded
+                loaded.paramInfos = new Map(this.#readParams(loaded).map(param => [param.id, param]))
+                return plugin
+            })
+        promise.catch(() => this.#inspections.delete(key))
+        this.#inspections.set(key, promise)
+        return promise
+    }
+
+    #valueText(loaded: Loaded, id: number, value: number): Optional<string> {
+        const slot = loaded.params + ClapAbi.Params.VALUE_TO_TEXT
+        if (loaded.params === 0 || !this.#hasFunction(loaded, slot)) {return undefined}
+        new Uint8Array(loaded.memory.buffer)[loaded.uriPtr] = 0
+        if (this.#call(loaded, slot, loaded.plugin, id, value, loaded.uriPtr, TEXT_CAPACITY) === 0) {return undefined}
+        new Uint8Array(loaded.memory.buffer)[loaded.uriPtr + TEXT_CAPACITY - 1] = 0
+        const text = this.#cstr(loaded.memory, loaded.uriPtr).trim()
+        return text.length > 0 ? text : undefined
+    }
+
+    #textValue(loaded: Loaded, id: number, text: string): Optional<number> {
+        const slot = loaded.params + ClapAbi.Params.TEXT_TO_VALUE
+        const bytes = encodeUtf8(text)
+        if (loaded.params === 0 || !this.#hasFunction(loaded, slot) || bytes.length >= TEXT_CAPACITY) {return undefined}
+        const memory = new Uint8Array(loaded.memory.buffer)
+        memory.set(bytes, loaded.uriPtr)
+        memory[loaded.uriPtr + bytes.length] = 0
+        const valueOut = loaded.uriPtr + URI_CAPACITY - 8
+        if (this.#call(loaded, slot, loaded.plugin, id, loaded.uriPtr, valueOut) === 0) {return undefined}
+        const value = new DataView(loaded.memory.buffer).getFloat64(valueOut, true)
+        return Number.isFinite(value) ? value : undefined
+    }
+
+    #presetFactory(loaded: Loaded): number {
+        return PRESET_DISCOVERY_FACTORIES.reduce((found, id) => found !== 0 ? found
+            : this.#call(loaded, loaded.entry + ClapAbi.PluginEntry.GET_FACTORY, this.#alloc(loaded, id)), 0)
+    }
+
     // The loaded plugin's clap_param_info list, plain CLAP units.
     #readParams(loaded: Loaded): ReadonlyArray<WclapParamInfo> {
         if (loaded.params === 0) {return []}
@@ -584,7 +811,7 @@ export class WclapBridges {
         return {
             memory, table, malloc, buffer: memory.buffer, view: new DataView(memory.buffer),
             audio: [new Float32Array(0), new Float32Array(0), new Float32Array(0), new Float32Array(0)],
-            plugin: 0, webview: 0, gui: 0, panel: 0, guiCreated: false, processPtr: 0, transportPtr: 0, uriPtr: 0, sizePtr: 0, windowPtr: 0,
+            entry: 0, plugin: 0, webview: 0, gui: 0, panel: 0, guiCreated: false, processPtr: 0, transportPtr: 0, uriPtr: 0, sizePtr: 0, windowPtr: 0,
             inputs: [0, 0], outputs: [0, 0], inputPorts: 0, inputPortInfos: [], auxInputs: [], auxFed: [], auxSilent: [], scratchPtr: 0, scratchSize: 0, steadyTime: 0,
             eventsPtr: 0, eventSlots: EVENT_SLOTS, eventCount: 0, noteEffect: false, pendingNotes: [], paramInfos: new Map(), paramIds: [], pollCursor: 0, pollRemaining: 0, emitsParams: false, reported: new Map(), lastModulation: new Map(),
             latencyExt: 0, samplesExt: 0, latency: 0,
@@ -599,6 +826,7 @@ export class WclapBridges {
         const log = (line: string): void => {if (isNotNull(holder.loaded)) {this.#log(plugin, holder.loaded, line)}}
         const {memory, table, malloc, entry} = await this.#boot(module, bundle, plugin.clapId, log)
         const loaded = this.#emptyLoaded(memory, table, malloc)
+        loaded.entry = entry
         holder.loaded = loaded
         const host = this.#createHost(plugin, loaded)
         if (this.#call(loaded, entry + ClapAbi.PluginEntry.INIT, this.#alloc(loaded, `/${plugin.clapId}`)) === 0) {

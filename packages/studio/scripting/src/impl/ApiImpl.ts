@@ -1,7 +1,7 @@
 import {AudioData} from "@opendaw/lib-dsp"
 import {ProjectSkeleton} from "@opendaw/studio-adapters"
 import {int, isDefined, isNull, panic} from "@opendaw/lib-std"
-import {AnyAudioUnit, AnyDevice, Api, Project, Sample, Tubular} from "../Api"
+import {AnyAudioUnit, AnyDevice, AnyWclapDevice, Api, Project, Sample, Tubular} from "../Api"
 import {ScriptHostProtocol} from "../ScriptHostProtocol"
 import {ProjectImpl} from "./ProjectImpl"
 import {Guard} from "./Guard"
@@ -62,6 +62,8 @@ export class ApiImpl implements Api {
         return Presets.apply(target, loaded)
     }
 
+    add(id: `wclap:${string}`, target: Project | AnyAudioUnit, index?: int): Promise<AnyWclapDevice>
+    add(id: string, target: Project | AnyAudioUnit, index?: int): Promise<AnyDevice>
     async add(id: string, target: Project | AnyAudioUnit, index?: int): Promise<AnyDevice> {
         const text = Guard.string(id, "id").trim()
         const destination = Additions.target(target)

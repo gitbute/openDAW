@@ -3,8 +3,8 @@ import {Promises} from "@opendaw/lib-runtime"
 import {AudioData} from "@opendaw/lib-dsp"
 import {UpdateTask} from "@opendaw/lib-box"
 import {BoxIO} from "@opendaw/studio-boxes"
-import {AnyAudioUnit, AnyDevice, Api, Project, Sample, Tubular} from "../Api"
-import {MixdownRequest, ScriptAddition, ScriptHostProtocol, ScriptPreset} from "../ScriptHostProtocol"
+import {AnyAudioUnit, AnyDevice, AnyWclapDevice, Api, Project, Sample, Tubular} from "../Api"
+import {MixdownRequest, ScriptAddition, ScriptHostProtocol, ScriptPreset, ScriptWclapAnswer, ScriptWclapQuery} from "../ScriptHostProtocol"
 import {ScriptExecutionContext} from "../ScriptExecutionProtocol"
 import {ScriptRunner} from "../ScriptRunner"
 import {ApiImpl} from "../impl/ApiImpl"
@@ -51,6 +51,7 @@ class AgentScriptSession implements ScriptHostProtocol {
         return this.#remote.fetchTubularVoice(cartridge, voice)
     }
     fetchAddition(id: string): Promise<ScriptAddition> {return this.#remote.fetchAddition(id)}
+    queryWclap(query: ScriptWclapQuery): Promise<ScriptWclapAnswer> {return this.#remote.queryWclap(query)}
 
     takeEdits(project: ProjectImpl): Nullable<AgentScriptEdits> {
         const checksum = this.#origin ?? project.context.origin
@@ -91,6 +92,8 @@ class AgentApi implements Api {
     loadTubularVoice(target: Tubular, cartridge: string, voice: int | string): Promise<void> {
         return this.#api.loadTubularVoice(target, cartridge, voice)
     }
+    add(id: `wclap:${string}`, target: Project | AnyAudioUnit, index?: int): Promise<AnyWclapDevice>
+    add(id: string, target: Project | AnyAudioUnit, index?: int): Promise<AnyDevice>
     add(id: string, target: Project | AnyAudioUnit, index?: int): Promise<AnyDevice> {return this.#api.add(id, target, index)}
 }
 

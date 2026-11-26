@@ -4,7 +4,7 @@ import {applyUpdateTasks, BoxGraph, UpdateTask} from "@opendaw/lib-box"
 import {BoxIO} from "@opendaw/studio-boxes"
 import {Arrays, Option, UUID} from "@opendaw/lib-std"
 import {Api, Project, Sample} from "../Api"
-import {MixdownRequest, ScriptAddition, ScriptHostProtocol, ScriptPreset} from "../ScriptHostProtocol"
+import {MixdownRequest, ScriptAddition, ScriptHostProtocol, ScriptPreset, ScriptWclapAnswer, ScriptWclapQuery} from "../ScriptHostProtocol"
 import {ApiImpl} from "../impl/ApiImpl"
 import {ProjectImpl} from "../impl/ProjectImpl"
 
@@ -18,6 +18,8 @@ export class FakeHost implements ScriptHostProtocol {
     readonly presets: Map<string, ScriptPreset> = new Map()
     readonly voices: Map<string, Uint8Array> = new Map()
     readonly additions: Map<string, ScriptAddition> = new Map()
+    readonly wclapQueries: Array<ScriptWclapQuery> = []
+    wclap: (query: ScriptWclapQuery) => ScriptWclapAnswer = () => {throw new Error("No WebCLAP host")}
     current: { graph: BoxGraph<BoxIO.TypeMap>, name: string } | null = null
 
     async hasProject(): Promise<boolean> {return this.current !== null}
@@ -73,6 +75,10 @@ export class FakeHost implements ScriptHostProtocol {
         const addition = this.additions.get(id)
         if (addition === undefined) {throw new Error(`Unknown id ${id}`)}
         return addition
+    }
+    async queryWclap(query: ScriptWclapQuery): Promise<ScriptWclapAnswer> {
+        this.wclapQueries.push(query)
+        return this.wclap(query)
     }
 }
 

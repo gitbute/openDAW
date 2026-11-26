@@ -55,7 +55,7 @@ describe("openDAW.add", () => {
         expect(synth.url).toBe("opfs:/wclap/a")
         expect(synth.label).toBe("Test Synth")
         expect(synth.parameters).toEqual([])
-        expect(() => synth.parameter("Cutoff")).toThrow(/has not reported parameters yet/)
+        expect(() => synth.parameter("Cutoff")).toThrow(/has no parameters yet: await device.ready()/)
         const unit = synth.audioUnit
         const fx = await api.add("wclap:com.test.fx", unit)
         const notes = await api.add("wclap:com.test.notes", unit)
@@ -127,7 +127,7 @@ describe("WebCLAP parameters", () => {
         ])
         synth.parameter("cutoff").value = 440
         expect(synth.parameter("Cutoff").value).toBe(440)
-        expect(() => synth.parameter("Drive")).toThrow(/Available: Cutoff, Resonance/)
+        expect(() => synth.parameter("Drive")).toThrow(/Paths: Cutoff, Resonance/)
         const lane = synth.audioUnit.addValueTrack(synth.parameter("Cutoff"), "value")
         const info = lane.parameterInfo
         expect(info.min).toBe(20)

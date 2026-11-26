@@ -77,7 +77,7 @@ export type Shallower = [never, 0, 1, 2]
  * Used by {@link AudioUnit.addValueTrack} and {@link Modulator.assign}. The editor completes valid paths.
  * @internal
  */
-export type ParameterPath<T> = ParameterPathAt<T, 3>
+export type ParameterPath<T> = T extends WclapParameter ? "value" : ParameterPathAt<T, 3>
 
 /** @internal building block of {@link ParameterPath} */
 export type ParameterPathAt<T, D extends number> = D extends 0 ? never : {
@@ -1098,12 +1098,30 @@ export interface ScriptDevice {
 // ---- WebCLAP plugins
 
 /**
- * A parameter a loaded WebCLAP plugin reports. Automate it with `unit.addValueTrack(plugin.parameter("Cutoff"), "value")`
+ * One value of a stepped WebCLAP parameter and how the plugin shows it, e.g. `{value: 2, text: "Saw"}`
+ * @group WebCLAP
+ */
+export interface WclapStep {
+    readonly value: float
+    readonly text: string
+}
+
+/**
+ * A parameter a WebCLAP plugin reports. `value` is in the plugin's own units (min to max, often 0..1 for JUCE
+ * plugins); `text` is what the plugin shows for it ("-18.0 dB", "LP24", "Saw").
+ * Automation and modulation: `unit.addValueTrack(param, "value")` (points with `nativeValue` in min..max, or `value`
+ * 0..1 mapped linearly onto min..max) and `lfo.assign(param, "value", depth)`
  * @group WebCLAP
  */
 export interface WclapParameter {
-    /** Parameter name as the plugin reports it */
+    /** The CLAP parameter id, stable across sessions; {@link WclapDevice.parameter} accepts it */
+    readonly id: int
+    /** Parameter name as the plugin reports it (not unique: MNO has two "Decay") */
     readonly label: string
+    /** The plugin's group of the parameter (CLAP module), e.g. "Envelope 2", "" when it names none */
+    readonly module: string
+    /** Unique within the device: "module/label" ("Envelope 2/Decay"), "label" without a module, "#id" appended if still ambiguous */
+    readonly path: string
     /** Current value, in the plugin's own range (min to max) */
     value: float
     /** Lowest value */
@@ -1112,11 +1130,31 @@ export interface WclapParameter {
     readonly max: float
     /** The plugin's default */
     readonly defaultValue: float
+    /** The value as the plugin shows it; null until {@link WclapDevice.ready} or after `value` changed to a value not shown yet */
+    readonly text: Nullable<string>
+    /** "continuous", "stepped" (integer steps), "enum" (named choices) or "bypass" */
+    readonly kind: "continuous" | "stepped" | "enum" | "bypass"
+    /** The values of a stepped or named-choice parameter with their texts (waveforms, filter modes), empty when unknown or many */
+    readonly steps: ReadonlyArray<WclapStep>
+    /**
+     * Set the value from a text as the plugin shows it: a step's text ("Saw", "1/16"), else the plugin's own parser
+     * ("-18 dB", "250 ms"). Returns the value
+     */
+    setText(text: string): Promise<float>
+    /** The plugin's text for a value (default: the current one) */
+    format(value?: float): Promise<string>
 }
 
 /**
- * Common surface of WebCLAP instruments and effects. The studio downloads and loads the plugin after the script
- * applied; only then the plugin reports its parameters, so a new plugin has none until the next run
+ * Common surface of WebCLAP instruments and effects. Parameters appear once the plugin was loaded: by the studio after
+ * a run applied, or right away in the running script with `await device.ready()`
+ * @example
+ * ```ts
+ * const synth = await openDAW.add("wclap:com.charlieculbert.mno", project)
+ * await synth.ready()
+ * synth.parameter("Envelope 2/Decay").value = 0.4
+ * await synth.parameter("Osc 1 Wave").setText("2")
+ * ```
  * @group WebCLAP
  */
 export interface WclapDevice {
@@ -1124,11 +1162,29 @@ export interface WclapDevice {
     readonly clapId: string
     /** Where the bundle is stored (an opfs: url) */
     readonly url: string
-    /** Parameters reported by the loaded plugin (empty until the studio has loaded it once) */
+    /** Parameters reported by the plugin (empty until loaded, see {@link WclapDevice.ready}) */
     readonly parameters: ReadonlyArray<WclapParameter>
-    /** Find a parameter by its label (exact, then case-insensitive) */
-    parameter(label: string): WclapParameter
+    /**
+     * Find a parameter by its id, path ("Envelope 2/Decay") or label (exact, then case-insensitive).
+     * A label shared by several parameters throws, listing their paths
+     */
+    parameter(key: string | int): WclapParameter
+    /**
+     * Load the plugin for this script (an instance of its own, the project's engine loads it after the run) and
+     * create its parameters, then read their texts. Call it after {@link Api.add} to configure a new plugin in the same run
+     */
+    ready(): Promise<ReadonlyArray<WclapParameter>>
+    /** Names of the plugin's factory presets (empty when it offers none the studio can read) */
+    presets(): Promise<ReadonlyArray<string>>
+    /** Load a factory preset by name: the plugin's state and its parameter values */
+    loadPreset(name: string): Promise<void>
 }
+
+/**
+ * Any WebCLAP device
+ * @group WebCLAP
+ */
+export type AnyWclapDevice = WclapInstrument | WclapEffect | WclapMIDIEffect
 
 // ---- Instruments
 
@@ -3421,8 +3477,10 @@ export interface Api {
      * const synth = await openDAW.add("stock:Korpus", project)
      * const reverb = await openDAW.add("stock:DattorroReverb", synth.audioUnit)
      * const plugin = await openDAW.add("wclap:<clapId>", synth.audioUnit, 0)
+     * await plugin.ready() // its parameters, in this run
      * ```
      */
+    add(id: `wclap:${string}`, target: Project | AnyAudioUnit, index?: int): Promise<AnyWclapDevice>
     add(id: string, target: Project | AnyAudioUnit, index?: int): Promise<AnyDevice>
 }
 

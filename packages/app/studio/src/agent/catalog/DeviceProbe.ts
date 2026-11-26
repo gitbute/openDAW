@@ -12,7 +12,8 @@ import {
     Sample,
     ScriptAddition,
     ScriptHostProtocol,
-    ScriptPreset
+    ScriptPreset,
+    ScriptWclapAnswer
 } from "@opendaw/studio-scripting"
 
 export type DeviceCategory = "instrument" | "audio-effect" | "midi-effect"
@@ -85,6 +86,7 @@ class DetachedHost implements ScriptHostProtocol {
     fetchPreset(): Promise<ScriptPreset> {return this.#reject()}
     fetchTubularVoice(): Promise<Uint8Array> {return this.#reject()}
     fetchAddition(): Promise<ScriptAddition> {return this.#reject()}
+    queryWclap(): Promise<ScriptWclapAnswer> {return this.#reject()}
     #reject<T>(): Promise<T> {return Promise.reject(new Error("The device probe has no studio"))}
 }
 

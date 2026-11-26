@@ -669,7 +669,10 @@ export class WclapInstrumentImpl extends InstrumentFacade<WclapInstrumentBox> im
     get clapId(): string {return this.#plugin.clapId}
     get url(): string {return this.#plugin.url}
     get parameters(): ReadonlyArray<WclapParameter> {return this.#plugin.parameters}
-    parameter(label: string): WclapParameter {return this.#plugin.parameter(label)}
+    parameter(key: string | int): WclapParameter {return this.#plugin.parameter(key)}
+    ready(): Promise<ReadonlyArray<WclapParameter>> {return this.#plugin.ready()}
+    presets(): Promise<ReadonlyArray<string>> {return this.#plugin.presets()}
+    loadPreset(name: string): Promise<void> {return this.#plugin.loadPreset(name)}
 }
 
 export namespace InstrumentImpls {
