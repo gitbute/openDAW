@@ -93,17 +93,19 @@ export class DeviceCatalog {
         return ["Devices by category (device_reference({device}) for a card):", ...lines].join("\n")
     }
 
-    palette(): string {
+    describe({key, summary}: DeviceEntry): string {
         const shorten = (text: string): string => {
             const sentence = text.split(/(?<=\.)\s/)[0].replace(/\s+/g, " ").trim()
             return sentence.length > 90 ? `${sentence.slice(0, 87)}...` : sentence
         }
-        const describe = ({key, summary}: DeviceEntry): string =>
-            this.#manual(key).flatMap(ManualSummary.of).unwrapOrElse(() => shorten(summary))
+        return this.#manual(key).flatMap(ManualSummary.of).unwrapOrElse(() => shorten(summary))
+    }
+
+    palette(): string {
         return Registries.map(([category]) => [`${category}:`, ...this.#entries
             .filter(entry => entry.category === category)
             .map(entry => {
-                const description = describe(entry)
+                const description = this.describe(entry)
                 return description.length > 0 ? `  ${entry.key}: ${description}` : `  ${entry.key}`
             })].join("\n"))
             .join("\n")
@@ -167,6 +169,10 @@ export class DeviceCatalog {
     }
 
     #creation({key, category}: DeviceEntry, fields: ReadonlyArray<ProbedField>): string {
+        if (key === "Wclap" || key === "WclapMidi") {
+            return `const plugin = await openDAW.add("wclap:<clapId>", ${category === "instrument" ? "project" : "unit, index?"}) ` +
+                "(ids: browse({kind: \"wclap\"}), card with parameters: device_reference({device: \"wclap:<clapId>\"}))"
+        }
         const sample = fields.filter(field => !field.path.includes(".")).slice(0, 2)
             .map(field => `${field.path}: ${field.value.replace(/^(-?)inf$/, "$1Infinity")}`).join(", ")
         const props = sample.length > 0 ? `{${sample}}` : "{}"

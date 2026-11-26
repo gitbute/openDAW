@@ -19,7 +19,8 @@ export namespace AgentToolboxes {
         `${AGENT_DEVELOPER_INSTRUCTIONS}
 
 DEVICE PALETTE (all available; device_reference({device}) for parameters)
-${CatalogToolbox.devices().palette()}`
+${CatalogToolbox.devices().palette()}
+beyond the palette: presets, WebCLAP plugins, community device scripts, soundfonts (browse; openDAW.add(id, project | unit, index?))`
 
     let runner: Optional<AgentScriptRunner> = undefined
 

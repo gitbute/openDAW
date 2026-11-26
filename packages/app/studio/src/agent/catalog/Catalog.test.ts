@@ -1,8 +1,9 @@
 import {describe, expect, it} from "vitest"
 import {Option, UUID} from "@opendaw/lib-std"
-import {validateCodexToolboxes} from "@opendaw/studio-codex"
+import {JsonObject, validateCodexToolboxes} from "@opendaw/studio-codex"
 import type {PresetEntry} from "@opendaw/studio-core"
-import type {Sample, Soundfont} from "@opendaw/studio-adapters"
+import type {Sample} from "@opendaw/studio-adapters"
+import type {CommunityScript} from "@/opendaw-api/CommunityIndex"
 import {ScriptDsp} from "@opendaw/studio-adapters"
 import declarations from "@opendaw/studio-scripting/api.declaration?raw"
 import guide01 from "@opendaw/studio-scripting/guide/01-getting-started.md?raw"
@@ -19,9 +20,11 @@ import simpleSine from "./examples/apparat/simple-sine.js?raw"
 import type {TubularCartridge} from "@/ui/devices/instruments/TubularDeviceEditor/TubularCartridges"
 import {DeclarationIndex, Declarations} from "./Declarations"
 import {ApiReference, GuideChapter} from "./ApiReference"
-import {AssetCatalog, AssetSources} from "./AssetCatalog"
+import {AssetCatalog, AssetSources, DeviceRole, WclapSource} from "./AssetCatalog"
 import {DeviceCatalog, ManualSummary} from "./DeviceCatalog"
 import {CatalogTools} from "./CatalogTools"
+import {CatalogCards} from "./CatalogCards"
+import {CatalogResolver, ResolverSources} from "./CatalogResolver"
 
 const Snippet = `type int = number;
 
@@ -83,7 +86,49 @@ const preset = (name: string, category: PresetEntry["category"], device: string,
     }
 }
 
+const wclapSource = (clapId: string, name: string, role: DeviceRole, features: ReadonlyArray<string>, local: boolean = false): WclapSource => ({
+    wclap: {
+        id: UUID.toString(UUID.generate()), name, info: {clapId, name, vendor: "Acme", features}, local, license: "MIT", size: 1024,
+        description: local ? "" : `${name} is a plugin. It has more to say.`
+    },
+    role
+})
+
+const communityScript = (slug: string, name: string, target: CommunityScript["target"], tags: ReadonlyArray<string>): CommunityScript => ({
+    uuid: UUID.toString(UUID.generate()), slug, name, description: `${name} by the community.`, author: {name: "Ada"}, tags,
+    license: "MIT", url: `${slug}.js`, size: 100, created: 0, modified: 0, source: "", minApi: 1, target, language: "js"
+})
+
+const soundfontId = UUID.toString(UUID.generate())
+
+const wclaps: ReadonlyArray<WclapSource> = [
+    wclapSource("com.acme.synth", "Acme Synth", "instrument", ["instrument", "synthesizer", "opendaw:device-panel"]),
+    wclapSource("com.acme.verb", "Acme Verb", "audio-effect", ["audio-effect", "reverb"]),
+    wclapSource("com.acme.arp", "Acme Arp", "midi-effect", ["note-effect", "arpeggiator"]),
+    wclapSource("org.local.fx", "Local FX", "audio-effect", ["audio-effect", "delay"], true)
+]
+
+const scripts: ReadonlyArray<CommunityScript> = [
+    communityScript("tape-wobble", "Tape Wobble", "werkstatt", ["lo-fi", "modulation"]),
+    communityScript("drone-organ", "Drone Organ", "apparat", ["synth"]),
+    communityScript("euclid", "Euclid", "spielwerk", ["rhythm"]),
+    communityScript("cleanup", "Cleanup", "project", ["utility"])
+]
+
+const ScriptSources: Readonly<Record<string, string>> = {
+    "tape-wobble": "// @label Tape Wobble\n// @param depth 0.5\n// @param rate 0.1 20 2 exp Hz\nclass Processor { process() {} }",
+    "drone-organ": "// @param drawbar 0.5\nclass Processor {}",
+    "euclid": "// @param steps 16 1 32 16 int\nclass Processor {}",
+    "cleanup": "const project = await openDAW.getProject()\nproject.openInStudio()"
+}
+
 const sources: AssetSources = {
+    devices: () => [
+        {key: "Vaporisateur", role: "instrument", brief: "Classic subtractive synthesizer. More.", tags: ["synth", "subtractive"]},
+        {key: "Korpus", role: "instrument", brief: "Struck, plucked, blown and bowed physical models", tags: []},
+        {key: "Reverb", role: "audio-effect", brief: "A reverb.", tags: ["reverb", "space"]},
+        {key: "Arpeggio", role: "midi-effect", brief: "Arpeggiator.", tags: ["arpeggiator", "pattern"]}
+    ],
     presets: async () => [
         preset("Warm Pad", "instrument", "Vaporisateur", "stock"),
         preset("Acid Lead", "instrument", "Vaporisateur", "user"),
@@ -92,16 +137,39 @@ const sources: AssetSources = {
     ],
     samples: async (): Promise<ReadonlyArray<Sample>> => [
         {uuid: UUID.toString(UUID.generate()), name: "Kick 909", bpm: 0, duration: 0.4567, sample_rate: 44100, origin: "openDAW"},
-        {uuid: UUID.toString(UUID.generate()), name: "Break 120", bpm: 120, duration: 8, sample_rate: 44100, origin: "openDAW"}
+        {uuid: UUID.toString(UUID.generate()), name: "Break 120", bpm: 120, duration: 8, sample_rate: 44100, origin: "import"}
     ],
-    soundfonts: async (): Promise<ReadonlyArray<Soundfont>> => [
-        {uuid: UUID.toString(UUID.generate()), name: "Piano", size: 2048, url: "", license: "CC0", origin: "openDAW"}
+    soundfonts: async () => [
+        {soundfont: {uuid: soundfontId, name: "Piano", size: 2048, url: "", license: "CC0", origin: "openDAW"}, local: false}
     ],
+    scripts: async () => scripts,
+    wclaps: async () => wclaps,
     cartridges: async (): Promise<ReadonlyArray<TubularCartridge>> => [{
         name: "Tubular Classics", file: "Tubular_Classics.syx", author: "openDAW", license: "CC0", source: "",
         voices: ["Rhodes", "Soft Rhds", "Marimba"].map(name => ({name, data: new Uint8Array(155)}))
     }]
 }
+
+const stored: Array<string> = []
+
+const resolverSources: ResolverSources = {
+    fetchPreset: async uuid => ({uuid, name: "Glue", category: "audio-effect", buffer: new ArrayBuffer(8)}),
+    soundfonts: sources.soundfonts,
+    wclaps: sources.wclaps,
+    storeWclap: async wclap => {
+        stored.push(wclap.info.clapId)
+        return `opfs:/wclaps/${wclap.id}`
+    },
+    scripts: sources.scripts,
+    loadScript: async script => ScriptSources[script.slug]
+}
+
+const cards = new CatalogCards({
+    wclaps: sources.wclaps, scripts: sources.scripts, loadScript: resolverSources.loadScript,
+    loadedParameters: clapId => clapId === "com.acme.verb" ? [{label: "Decay", value: 2, min: 0.1, max: 20, default: 2}] : []
+}, [{slug: "grooves", title: "Grooves", markdown: "# Grooves\n\nShuffle and swing."}])
+
+const itemsOf = (result: JsonObject): ReadonlyArray<Record<string, unknown>> => result.items as ReadonlyArray<Record<string, unknown>>
 
 describe("Declarations", () => {
     it("parses interfaces, members, docs and parents", () => {
@@ -190,32 +258,119 @@ describe("ApiReference", () => {
 
 describe("AssetCatalog", () => {
     it("filters presets by device and query with user presets first", async () => {
-        const result = await AssetCatalog.browse(sources, {kind: "presets", device: "vaporisateur"})
-        const items = result.items as ReadonlyArray<Record<string, string>>
+        const result = await AssetCatalog.browse(sources, {kind: "preset", device: "vaporisateur"})
+        const items = itemsOf(result)
         expect(items.map(item => item.name)).toEqual(["Acid Lead", "Warm Pad"])
-        expect(Object.keys(items[0]).sort()).toEqual(["category", "description", "device", "id", "name", "source"])
-        expect(items[0].id).toMatch(/^[0-9a-f-]{36}$/)
-        expect(result.usage).toContain("openDAW.applyPreset")
-        const chains = await AssetCatalog.browse(sources, {kind: "presets", query: "chain"})
+        expect(Object.keys(items[0]).sort()).toEqual(["brief", "category", "device", "id", "kind", "name", "source"])
+        expect(items[0].id).toMatch(/^preset:[0-9a-f-]{36}$/)
+        expect(JSON.stringify(result.usage)).toContain("openDAW.applyPreset")
+        const chains = await AssetCatalog.browse(sources, {kind: "preset", query: "chain"})
         expect(chains.total).toBe(1)
     })
 
-    it("limits results and reports the total", async () => {
-        const result = await AssetCatalog.browse(sources, {kind: "presets", limit: 2})
+    it("limits results and reports the total and counts", async () => {
+        const result = await AssetCatalog.browse(sources, {kind: "preset", limit: 2})
         expect(result.total).toBe(4)
         expect(result.shown).toBe(2)
-        expect((result.items as ReadonlyArray<unknown>).length).toBe(2)
+        expect(itemsOf(result).length).toBe(2)
         expect(result.hint).toBeDefined()
+        expect(result.counts).toEqual({preset: 4})
     })
 
-    it("lists samples, soundfonts and cartridge voices", async () => {
-        const samples = await AssetCatalog.browse(sources, {kind: "samples", query: "kick"})
-        expect(samples.items).toEqual([expect.objectContaining({name: "Kick 909", bpm: 0, duration: 0.46})])
-        const soundfonts = await AssetCatalog.browse(sources, {kind: "soundfonts"})
-        expect(soundfonts.usage).toContain("soundfont.file")
-        const voices = await AssetCatalog.browse(sources, {kind: "cartridges", query: "rh"})
-        expect(voices.items).toEqual([{cartridge: "Tubular Classics", author: "openDAW", voices: "0:Rhodes, 1:Soft Rhds"}])
-        expect(voices.usage).toContain("loadTubularVoice")
+    it("lists samples, soundfonts and cartridge voices with stable ids", async () => {
+        const samples = await AssetCatalog.browse(sources, {kind: "sample", query: "kick"})
+        expect(samples.items).toEqual([expect.objectContaining({name: "Kick 909", bpm: 0, duration: 0.46, source: "stock"})])
+        expect(itemsOf(samples)[0].id).toMatch(/^sample:/)
+        expect(itemsOf(await AssetCatalog.browse(sources, {kind: "sample", source: "user"})).map(item => item.name)).toEqual(["Break 120"])
+        const soundfonts = await AssetCatalog.browse(sources, {kind: "soundfont"})
+        expect(itemsOf(soundfonts)[0].id).toBe(`soundfont:${soundfontId}`)
+        expect(JSON.stringify(soundfonts.usage)).toContain("soundfont.file")
+        const voices = await AssetCatalog.browse(sources, {kind: "cartridge", query: "rh"})
+        expect(voices.items).toEqual([{id: "cartridge:Tubular Classics", kind: "cartridge", cartridge: "Tubular Classics", author: "openDAW", voices: "0:Rhodes, 1:Soft Rhds"}])
+        expect(JSON.stringify(voices.usage)).toContain("loadTubularVoice")
+    })
+
+    it("lists WebCLAPs and community scripts with their ids, roles and tags", async () => {
+        const plugins = itemsOf(await AssetCatalog.browse(sources, {kind: "wclap"}))
+        expect(plugins.map(item => item.id)).toEqual(["wclap:org.local.fx", "wclap:com.acme.arp", "wclap:com.acme.synth", "wclap:com.acme.verb"])
+        expect(plugins[2]).toEqual({
+            id: "wclap:com.acme.synth", kind: "wclap", role: "instrument", name: "Acme Synth", vendor: "Acme", source: "webclap",
+            brief: "Acme Synth is a plugin.", tags: "instrument, synthesizer"
+        })
+        expect(itemsOf(await AssetCatalog.browse(sources, {kind: "wclap", source: "user"})).map(item => item.id)).toEqual(["wclap:org.local.fx"])
+        const scriptItems = itemsOf(await AssetCatalog.browse(sources, {kind: "script"}))
+        expect(scriptItems.map(item => [item.id, item.device])).toEqual([
+            ["community:cleanup", "project"], ["community:drone-organ", "Apparat"], ["community:euclid", "Spielwerk"],
+            ["community:tape-wobble", "Werkstatt"]
+        ])
+        expect(itemsOf(await AssetCatalog.browse(sources, {source: "community", tags: ["Lo-Fi"]})).map(item => item.id))
+            .toEqual(["community:tape-wobble"])
+    })
+
+    it("fills a slot from every source: stock, presets, plugins, scripts, soundfonts", async () => {
+        const instruments = await AssetCatalog.browse(sources, {kind: "instrument"})
+        expect(itemsOf(instruments).map(item => item.id)).toEqual([
+            "stock:Korpus", "stock:Vaporisateur", expect.stringMatching(/^preset:/), expect.stringMatching(/^preset:/),
+            "wclap:com.acme.synth", "community:drone-organ", `soundfont:${soundfontId}`
+        ])
+        expect(instruments.counts).toEqual({instrument: 2, preset: 2, wclap: 1, script: 1, soundfont: 1})
+        const reverbs = itemsOf(await AssetCatalog.browse(sources, {kind: "audio-effect", tags: ["reverb"]}))
+        expect(reverbs.map(item => item.id)).toEqual(["stock:Reverb", "wclap:com.acme.verb"])
+        const midi = itemsOf(await AssetCatalog.browse(sources, {kind: "midi-effect", query: "arp"}))
+        expect(midi.map(item => item.id)).toEqual(["stock:Arpeggio", "wclap:com.acme.arp"])
+        const stock = itemsOf(await AssetCatalog.browse(sources, {source: "stock", query: "synth"}))
+        expect(stock.map(item => item.id)).toEqual(["stock:Vaporisateur"])
+    })
+
+    it("reports sources that failed to load and keeps the rest", async () => {
+        const broken: AssetSources = {...sources, wclaps: () => Promise.reject(new Error("offline"))}
+        const result = await AssetCatalog.browse(broken, {kind: "audio-effect"})
+        expect(result.unavailable).toBe("could not load: wclap")
+        expect(itemsOf(result).map(item => item.id)).toContain("stock:Reverb")
+    })
+})
+
+describe("CatalogResolver", () => {
+    it("resolves every kind of id for openDAW.add", async () => {
+        expect(await CatalogResolver.resolve(resolverSources, "preset:abc")).toMatchObject({type: "preset", preset: {uuid: "abc"}})
+        expect(await CatalogResolver.resolve(resolverSources, `soundfont:${soundfontId}`))
+            .toEqual({type: "soundfont", uuid: soundfontId, name: "Piano"})
+        const plugin = await CatalogResolver.resolve(resolverSources, "wclap:com.acme.verb")
+        expect(plugin).toEqual({type: "wclap", role: "audio-effect", url: expect.stringMatching(/^opfs:/), clapId: "com.acme.verb", name: "Acme Verb"})
+        expect(stored).toContain("com.acme.verb")
+        expect(await CatalogResolver.resolve(resolverSources, "community:tape-wobble"))
+            .toEqual({type: "script", device: "Werkstatt", code: ScriptSources["tape-wobble"], name: "Tape Wobble"})
+        expect(await CatalogResolver.resolve(resolverSources, "community:drone-organ")).toMatchObject({device: "Apparat"})
+        await expect(CatalogResolver.resolve(resolverSources, "community:cleanup")).rejects.toThrow(/project script/)
+        await expect(CatalogResolver.resolve(resolverSources, "wclap:nope")).rejects.toThrow(/Unknown WebCLAP/)
+        await expect(CatalogResolver.resolve(resolverSources, "soundfont:nope")).rejects.toThrow(/Unknown soundfont/)
+        await expect(CatalogResolver.resolve(resolverSources, "stock:Reverb")).rejects.toThrow(/Cannot add/)
+    })
+})
+
+describe("CatalogCards", () => {
+    it("renders WebCLAP cards with the parameters a loaded plugin reported", async () => {
+        const verb = (await cards.card("wclap:com.acme.verb")).unwrap()
+        expect(verb).toContain("# Acme Verb (WebCLAP audio-effect, wclap:com.acme.verb)")
+        expect(verb).toContain("vendor: Acme | features: audio-effect, reverb")
+        expect(verb).toContain("openDAW.add(\"wclap:com.acme.verb\", unit, index?)")
+        expect(verb).toContain("- Decay: 0.1..20, default 2")
+        const synth = (await cards.card("wclap:com.acme.synth")).unwrap()
+        expect(synth).toContain("openDAW.add(\"wclap:com.acme.synth\", project)")
+        expect(synth).toContain("parameters: unknown until the plugin is loaded")
+        expect((await cards.card("wclap:nope")).isEmpty()).toBe(true)
+    })
+
+    it("renders community script cards with their declarations, project scripts with their source", async () => {
+        const wobble = (await cards.card("community:tape-wobble")).unwrap()
+        expect(wobble).toContain("author: Ada | tags: lo-fi, modulation")
+        expect(wobble).toContain("// @param rate 0.1 20 2 exp Hz")
+        expect(wobble).toContain("openDAW.add(\"community:tape-wobble\", unit, index?) (a Werkstatt)")
+        const cleanup = (await cards.card("community:cleanup")).unwrap()
+        expect(cleanup).toContain("not a device")
+        expect(cleanup).toContain("project.openInStudio()")
+        expect((await cards.card("manual:grooves")).unwrap()).toContain("Shuffle and swing.")
+        expect(cards.topicListing()).toContain("grooves")
     })
 })
 
@@ -320,7 +475,7 @@ describe("DeviceCatalog", () => {
 })
 
 describe("CatalogTools", () => {
-    const tools = [CatalogTools.browse(sources), CatalogTools.deviceReference(devices), CatalogTools.apiReference(reference)]
+    const tools = [CatalogTools.browse(sources), CatalogTools.deviceReference(devices, cards), CatalogTools.apiReference(reference)]
 
     it("declares Codex compatible schemas", () => {
         expect(() => validateCodexToolboxes([{namespace: "catalog", description: "test", tools}])).not.toThrow()
@@ -329,8 +484,18 @@ describe("CatalogTools", () => {
     it("executes", async () => {
         const [browse, device, api] = tools
         expect((await browse.execute({kind: "nope"})).ok).toBe(false)
-        const listed = await browse.execute({kind: "cartridges"})
+        expect((await browse.execute({source: "nope"})).ok).toBe(false)
+        const listed = await browse.execute({kind: "cartridge"})
         expect(listed.ok).toBe(true)
+        const tagged = await browse.execute({tags: ["reverb"], source: "webclap"})
+        expect(JSON.stringify(tagged.content)).toContain("wclap:com.acme.verb")
+        const plugin = await device.execute({device: "wclap:com.acme.verb"})
+        expect(JSON.stringify(plugin.content)).toContain("Decay")
+        expect((await device.execute({device: "community:nope"})).ok).toBe(false)
+        const stock = await device.execute({device: "stock:Compressor"})
+        expect(JSON.stringify(stock.content)).toContain("## Manual")
+        const wclapHost = await device.execute({device: "Wclap"})
+        expect(JSON.stringify(wclapHost.content)).toContain("openDAW.add(\\\"wclap:<clapId>\\\"")
         const unknown = await device.execute({device: "Nope"})
         expect(JSON.stringify(unknown.content)).toContain("Unknown device")
         const manual = await device.execute({device: "Compressor"})

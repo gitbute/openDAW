@@ -1,0 +1,37 @@
+import {describe, expect, it} from "vitest"
+import {CatalogKnowledge} from "./CatalogKnowledge"
+
+describe("CatalogKnowledge", () => {
+    it("teaches the script devices keyAt/chordAt, @sidechain, @latency and custom views", () => {
+        const devices = CatalogKnowledge.devices()
+        const apparat = devices.card(devices.find("Apparat").unwrap())
+        expect(apparat).toContain("keyAt")
+        expect(apparat).toContain("@sidechain")
+        expect(apparat).toContain("// @view")
+        expect(apparat).toContain("## Entry points of class Processor")
+        const werkstatt = devices.card(devices.find("Werkstatt").unwrap())
+        expect(werkstatt).toContain("@latency")
+        expect(werkstatt).toContain("this.latency = frames")
+        expect(devices.card(devices.find("Spielwerk").unwrap())).toContain("chordAt")
+    })
+
+    it("knows Korpus and the WebCLAP hosts with their manuals", () => {
+        const devices = CatalogKnowledge.devices()
+        const korpus = devices.find("Korpus").unwrap()
+        expect(devices.card(korpus)).toContain("exciter")
+        expect(devices.manual(korpus).nonEmpty()).toBe(true)
+        const wclap = devices.find("WclapMidi").unwrap()
+        expect(devices.card(wclap)).toContain("openDAW.add(\"wclap:<clapId>\", unit, index?)")
+        expect(devices.manual(wclap).nonEmpty()).toBe(true)
+        expect(devices.manual(devices.find("NoteFilter").unwrap()).nonEmpty()).toBe(true)
+        expect(devices.palette()).toContain("Korpus")
+    })
+
+    it("indexes the new manual topics", () => {
+        expect(CatalogKnowledge.Topics.map(topic => topic.slug)).toEqual([
+            "community-scripts", "community-webclaps", "delay-compensation", "device-browser", "grooves", "group-bus",
+            "key-and-chords", "mastering"
+        ])
+        expect(CatalogKnowledge.Topics.every(topic => topic.markdown.length > 200 && topic.title.length > 0)).toBe(true)
+    })
+})

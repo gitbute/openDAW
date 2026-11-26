@@ -7,6 +7,7 @@ import {ScriptCompiler} from "@/script/ScriptCompiler"
 import {StudioScriptHost} from "@/script/StudioScriptHost"
 import {AgentScriptRunner} from "./AgentScriptRunner"
 import {AgentScriptWorkerClient} from "./AgentScriptWorkerClient"
+import {WclapPlugins} from "@/agent/catalog/WclapPlugins"
 
 const loadMonacoSetup = dynamicImportWithRetry(() => import("@/ui/pages/code-editor/monaco-setup"))
 
@@ -44,6 +45,11 @@ export namespace AgentScriptStudio {
                 baseFrequency: service.optProject.map(project => project.rootBox.baseFrequency.getValue()).unwrapOrElse(440.0)
             }),
             discardUnusedSamples: () => host.discardUnusedSamples(),
+            settlePlugins: uuids => service.optProject.match({
+                none: () => Promise.resolve([]),
+                some: project => WclapPlugins.settle(project.boxGraph,
+                    (uuid, listener) => project.engine.subscribeWclapStatus(uuid, listener), uuids)
+            }),
             terminate: () => client.terminate()
         })
     }

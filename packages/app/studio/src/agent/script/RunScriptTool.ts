@@ -35,7 +35,8 @@ const toJson = (result: ScriptRunResult): JsonObject => ({
     logs: result.logs,
     returned: result.returned,
     applied: result.applied,
-    changeSummary: result.changeSummary
+    changeSummary: result.changeSummary,
+    ...(result.plugins.length > 0 ? {plugins: result.plugins} : {})
 })
 
 export const createRunScriptTool = (runner: AgentScriptRunner): AgentTool => ({

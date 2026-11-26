@@ -1,11 +1,13 @@
 import {int, isDefined, Option, panic} from "@opendaw/lib-std"
 import {PresetEntry, PresetStorage} from "@opendaw/studio-core"
-import {ScriptHostProtocol, ScriptPreset} from "@opendaw/studio-scripting"
+import {ScriptAddition, ScriptHostProtocol, ScriptPreset} from "@opendaw/studio-scripting"
 import type {StudioService} from "@/service/StudioService"
 import {PresetApplication} from "@/ui/browse/PresetApplication"
 import {TubularCartridge, TubularCartridges} from "@/ui/devices/instruments/TubularDeviceEditor/TubularCartridges"
+import {CatalogResolver} from "./CatalogResolver"
+import {CatalogSources} from "./CatalogSources"
 
-export type ScriptAssetProtocol = Pick<ScriptHostProtocol, "fetchPreset" | "fetchTubularVoice">
+export type ScriptAssetProtocol = Pick<ScriptHostProtocol, "fetchPreset" | "fetchTubularVoice" | "fetchAddition">
 
 export namespace ScriptAssetHost {
     export const presetEntries = async (service: StudioService): Promise<ReadonlyArray<PresetEntry>> => {
@@ -25,18 +27,22 @@ export namespace ScriptAssetHost {
         return Option.wrap(cartridge.voices.find(entry => entry.name.toLowerCase() === lower)?.data)
     }
 
-    export const create = (service: StudioService): ScriptAssetProtocol => ({
-        fetchPreset: async (uuid: string): Promise<ScriptPreset> => {
+    export const create = (service: StudioService): ScriptAssetProtocol => {
+        const fetchPreset = async (uuid: string): Promise<ScriptPreset> => {
             const entry = (await presetEntries(service)).find(candidate => candidate.uuid === uuid)
             if (!isDefined(entry)) {return panic(`Unknown preset '${uuid}'`)}
             const buffer = await PresetApplication.loadBytes(entry.uuid, entry.source)
             return {uuid, name: entry.name, category: entry.category, buffer}
-        },
-        fetchTubularVoice: async (cartridge: string, voice: int | string): Promise<Uint8Array> => {
-            const cartridges = await TubularCartridges.get().load()
-            const found = findCartridge(cartridges, cartridge)
-                .unwrapOrElse(() => panic(`Unknown cartridge '${cartridge}'. Known: ${cartridges.map(entry => entry.name).join(", ")}`))
-            return findVoice(found, voice).unwrapOrElse(() => panic(`Cartridge '${found.name}' has no voice '${voice}'`))
         }
-    })
+        return {
+            fetchPreset,
+            fetchAddition: (id: string): Promise<ScriptAddition> => CatalogResolver.resolve(CatalogSources.resolver(fetchPreset), id),
+            fetchTubularVoice: async (cartridge: string, voice: int | string): Promise<Uint8Array> => {
+                const cartridges = await TubularCartridges.get().load()
+                const found = findCartridge(cartridges, cartridge)
+                    .unwrapOrElse(() => panic(`Unknown cartridge '${cartridge}'. Known: ${cartridges.map(entry => entry.name).join(", ")}`))
+                return findVoice(found, voice).unwrapOrElse(() => panic(`Cartridge '${found.name}' has no voice '${voice}'`))
+            }
+        }
+    }
 }
