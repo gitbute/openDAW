@@ -17,6 +17,7 @@ export interface CardSources {
 export type PluginDescription = { readonly parameters: ReadonlyArray<JsonObject>, readonly presets: ReadonlyArray<string> }
 
 const MaxCardParameters = 200
+const MaxCardPresets = 60
 
 const parameterLine = ({path, id, value, text, min, max, default: defaultValue, kind, steps}: JsonObject): string =>
     `- ${String(path)} [${String(id)}]: ${String(value)}${typeof text === "string" ? ` "${text}"` : ""} ` +
@@ -90,8 +91,9 @@ export class CatalogCards {
                 ...(parameters.length > MaxCardParameters ? [`… ${parameters.length - MaxCardParameters} more: plugin.parameters`] : []),
                 `set: ${WclapPlugins.Usage}`,
                 presets.length > 0
-                    ? `presets (await plugin.loadPreset("<name>")): ${presets.join(", ")}`
-                    : "presets: none the studio can read (no clap.preset-discovery inside the plugin)")
+                    ? `presets (await plugin.loadPreset("<name>")): ${presets.slice(0, MaxCardPresets).join(", ")}` +
+                    (presets.length > MaxCardPresets ? `, … ${presets.length - MaxCardPresets} more: await plugin.presets()` : "")
+                    : "presets: none the studio can read (neither clap.preset-discovery nor preset files in the bundle)")
         }
         lines.push("how the studio hosts WebCLAPs: device_reference({device: \"Wclap\"})")
         return lines.filter(line => line.length > 0).join("\n")
