@@ -13,7 +13,6 @@ export type PluginStatusSource = (uuid: string, listener: Procedure<PluginStatus
 // The WebCLAP plugins of the live project as the agent sees them: parameters exist only once the engine loaded one
 export namespace WclapPlugins {
     export const BoxNames: ReadonlyArray<string> = ["WclapDeviceBox", "WclapInstrumentBox", "WclapMidiEffectBox"]
-    export const MaxParameters = 80
 
     // CLAP_PARAM_IS_HIDDEN | CLAP_PARAM_IS_READONLY
     const NotAutomatable = (1 << 2) | (1 << 3)
@@ -75,17 +74,31 @@ export namespace WclapPlugins {
     export const values = (box: PluginBox): ReadonlyArray<{ id: number, value: number }> =>
         entriesOf(box).map(({id, value}) => ({id, value}))
 
-    export const card = (box: PluginBox, status: Optional<PluginStatus>, views: ReadonlyMap<number, ParameterView> = new Map()): JsonObject => {
+    export const MaxChanged = 10
+
+    // the parameters off the plugin's default, as "path=text" (plugin units without a text)
+    export const changed = (box: PluginBox, views: ReadonlyMap<number, ParameterView> = new Map()): ReadonlyArray<string> =>
+        parameters(box, views).filter(({path, value, default: defaultValue}) => value !== defaultValue
+            && (typeof path !== "string" || !isPlaceholder(path)))
+            .map(({path, value, text}) => `${String(path)}=${typeof text === "string" ? text : String(value)}`)
+
+    // what run_script reports for a plugin it created: counts and how to look parameters up, never the full list
+    export const summary = (box: PluginBox, status: Optional<PluginStatus>, views: ReadonlyMap<number, ParameterView> = new Map()): JsonObject => {
         const all = parameters(box, views)
-        const listed = all.filter(({path}) => typeof path !== "string" || !isPlaceholder(path))
-        const hidden = all.length - listed.length
+        const named = all.filter(({path}) => typeof path !== "string" || !isPlaceholder(path)).length
+        const offDefault = changed(box, views)
+        const clapId = box.clapId.getValue()
         return {
-            device: box.label.getValue(), clapId: box.clapId.getValue(), uuid: UUID.toString(box.address.uuid),
+            device: box.label.getValue(), clapId, uuid: UUID.toString(box.address.uuid),
             ...(isDefined(status) ? {state: status.state, ...(status.message.length > 0 ? {message: status.message} : {})} : {}),
-            parameters: listed.slice(0, MaxParameters),
-            ...(listed.length > MaxParameters ? {more: `${listed.length - MaxParameters} more parameters: device_reference with search, or device.parameters`} : {}),
-            ...(hidden > 0 ? {placeholdersHidden: hidden} : {}),
-            ...(listed.length > 0 ? {usage: Usage} : {})
+            parameters: named,
+            ...(all.length > named ? {placeholdersHidden: all.length - named} : {}),
+            ...(offDefault.length > 0 ? {changed: offDefault.slice(0, MaxChanged)} : {}),
+            ...(offDefault.length > MaxChanged ? {moreChanged: offDefault.length - MaxChanged} : {}),
+            ...(named > 0 ? {
+                find: `device_reference({device: "wclap:${clapId}", search: "<name|module>"}) lists matching parameters with steps`,
+                usage: Usage
+            } : {})
         }
     }
 
@@ -146,7 +159,7 @@ export namespace WclapPlugins {
                 await Wait.timeSpan(TimeSpan.millis(100))
             }
             const box = findBox(boxGraph, uuid)
-            return isDefined(box) ? [card(box, status ?? Pending, await viewsOf(box, inspect))] : []
+            return isDefined(box) ? [summary(box, status ?? Pending, await viewsOf(box, inspect))] : []
         }))
         return cards.flat()
     }

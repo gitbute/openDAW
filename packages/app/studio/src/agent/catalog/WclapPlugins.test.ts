@@ -45,17 +45,26 @@ describe("WclapPlugins", () => {
         const cards = await WclapPlugins.settle(boxGraph, statusOf, [plugin.address.uuid], TimeSpan.seconds(5))
         expect(cards).toEqual([{
             device: "Verb", clapId: "com.acme.verb", uuid: UUID.toString(plugin.address.uuid), state: "ready",
-            parameters: [{path: "Decay", id: 0, value: 2.5, min: 0, max: 10, default: 2}], usage: expect.stringContaining("addValueTrack")
+            parameters: 1, changed: ["Decay=2.5"], find: expect.stringContaining("search"), usage: expect.stringContaining("addValueTrack")
         }])
         expect(terminated).toHaveLength(1)
         expect(WclapPlugins.parametersOf(boxGraph, "com.acme.verb")).toHaveLength(1)
         expect(WclapPlugins.parametersOf(boxGraph, "com.other")).toEqual([])
     })
 
+    it("summarises a big plugin in counts instead of listing every parameter", () => {
+        const {plugin, report} = setup()
+        for (let index = 0; index < 400; index++) {report(`Gain ${index}`)}
+        const summary = WclapPlugins.summary(plugin, {state: "ready", message: ""})
+        expect(summary).toMatchObject({parameters: 400, moreChanged: 400 - WclapPlugins.MaxChanged})
+        expect(summary.changed).toHaveLength(WclapPlugins.MaxChanged)
+        expect(JSON.stringify(summary).length).toBeLessThan(1500)
+    })
+
     it("gives up after the timeout and reports failures", async () => {
         const {boxGraph, plugin} = setup()
         const pending = await WclapPlugins.settle(boxGraph, () => ({terminate: () => {}}), [plugin.address.uuid], TimeSpan.millis(50))
-        expect(pending).toEqual([expect.objectContaining({state: "loading", parameters: []})])
+        expect(pending).toEqual([expect.objectContaining({state: "loading", parameters: 0})])
         const failed = await WclapPlugins.settle(boxGraph, (_uuid, listener) => {
             listener({state: "failed", message: "not stored"})
             return {terminate: () => {}}

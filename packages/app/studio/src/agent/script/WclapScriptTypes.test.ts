@@ -70,6 +70,28 @@ describe.skipIf(declarations === null)("WebCLAP script types", () => {
         ].join("\n"))).toEqual([])
     })
 
+    it("types openDAW.add by its id without casts", () => {
+        expect(diagnosticsOf([
+            "const project = await openDAW.getProject()",
+            "const korpus = await openDAW.add(\"stock:Korpus\", project)",
+            "korpus.exciter = 2",
+            "const ducker = await openDAW.add(\"stock:Compressor\", korpus.audioUnit)",
+            "ducker.threshold = -24",
+            "const arp = await openDAW.add(\"stock:Arpeggio\", korpus.audioUnit)",
+            "arp.mode = 3",
+            "const surge = await openDAW.add(\"wclap:org.surge-synth-team.surge-xt\", project)",
+            "const key: \"Wclap\" = surge.key",
+            "await surge.loadPreset(\"Leads/Scream Lead\")",
+            "const plate = await openDAW.add(\"wclap:com.acme.plate\", surge.audioUnit)",
+            "await plate.ready()",
+            "const shaper = await openDAW.add(\"community:my-shaper\", surge.audioUnit)",
+            "const code: string = shaper.userCode",
+            "const synth = await openDAW.add(\"community:my-synth\", project)",
+            "const apparat: \"Apparat\" = synth.key",
+            "console.log(key, code, apparat, plate.parameter(\"Mix\").value)"
+        ].join("\n"))).toEqual([])
+    })
+
     it("still rejects paths a WebCLAP parameter does not automate", () => {
         const errors = diagnosticsOf([
             "const project = await openDAW.getProject()",
