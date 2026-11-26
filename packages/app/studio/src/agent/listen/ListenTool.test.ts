@@ -264,4 +264,88 @@ describe("listen tool", () => {
         expect(maxActive).toBe(1)
         expect(order).toEqual([1, 2, 3])
     })
+    it("parses relate, band, reference, swap and fields for the project only", () => {
+        const parsed = ListenTool.parseArguments({relate: [["Kick", "Bass"]], band: [30, 120], fields: ["relations"]}).result()
+        expect(parsed.source).toMatchObject({relate: {pairs: [["Kick", "Bass"]], band: [30, 120]}, band: [30, 120], fields: ["relations"]})
+        expect(ListenTool.parseArguments({relate: [["Kick"]]}).failureReason()).toMatch(/channel pairs/)
+        expect(ListenTool.parseArguments({relate: [["Kick", "kick"]]}).failureReason()).toMatch(/one channel twice/)
+        expect(ListenTool.parseArguments({band: [120, 30]}).failureReason()).toMatch(/lowHz < highHz/)
+        expect(ListenTool.parseArguments({fields: ["everything"]}).failureReason()).toMatch(/'fields' must be/)
+        expect(ListenTool.parseArguments({reference: "nope"}).failureReason()).toMatch(/sample:<uuid>/)
+        expect(ListenTool.parseArguments({sound: {device: "Nano"}, relate: [["a", "b"]]}).failureReason()).toMatch(/'relate' is for the project/)
+        const uuid = "0a1b2c3d-0000-4000-8000-000000000001"
+        expect(ListenTool.parseArguments({reference: `sample:${uuid}`}).result().source).toMatchObject({reference: uuid})
+        const swapped = ListenTool.parseArguments({swap: {unit: "Bass", variations: [{label: "b", device: "Nano"}]}}).result()
+        expect(swapped.views).toEqual([])
+        expect(ListenTool.parseArguments({swap: {unit: "Bass", variations: [{label: "current", device: "Nano"}]}}).failureReason()).toMatch(/taken/)
+        expect(ListenTool.parseArguments({swap: {unit: "Bass", variations: [{label: "b"}]}}).failureReason()).toMatch(/changes nothing/)
+        expect(ListenTool.overlayChannels([], {pairs: [["Kick", "Bass"], ["Kick", "Sub"]], band: undefined})).toEqual(["Kick", "Bass", "Sub"])
+        expect(ListenTool.overlayChannels(["Bass"], {pairs: [["Kick", "Bass"]], band: undefined})).toEqual(["Bass"])
+        expect(ListenTool.overlayChannels([], undefined)).toEqual(["mix"])
+    })
+    it("renders the relate channels as stems, draws a multi-channel view once and trims to fields", async () => {
+        const requested: Array<AgentRenderRequest> = []
+        const drawn: Array<ReadonlyArray<string>> = []
+        const overlay: ListenView = {key: "overlay", multiChannel: true, summary: "overlay view", render: async ({channels}) => {
+            drawn.push(channels ?? [])
+            return "data:image/png;base64,overlay"
+        }}
+        const tool = createListenTool(createDeps({
+            stemCount: () => 100,
+            views: [...fakeViews, overlay],
+            render: async (_project: Project, request: AgentRenderRequest) => {
+                requested.push(request)
+                return fakeRender(request)
+            },
+            analyze: (_render, _window, _describe, {relate}) => ({mix: {lufs: -9, thirdOctaveDb: []}, relations: relate?.pairs.length ?? 0, masking: []})
+        }))
+        const result = await tool.execute({relate: [["Bass", "mix"]], band: [30, 120], views: ["overlay"], fields: ["loudness", "relations"]})
+        expect(result.ok).toBe(true)
+        expect(requested[0].stems).toEqual(["Bass"])
+        expect(drawn).toEqual([["Bass", "mix"]])
+        const payload = payloadOf(result)
+        expect(payload.views).toEqual(["overlay:Bass+mix"])
+        expect(payload.analysis).toEqual({mix: {lufs: -9}, relations: 1})
+        expect(payload.stems).toBeUndefined()
+    })
+    it("compares with a loaded reference and reports a missing one", async () => {
+        const uuid = "0a1b2c3d-0000-4000-8000-000000000001"
+        const reference = {name: "Ref", sampleRate: 1000, channels: [new Float32Array(8000).fill(0.25), new Float32Array(8000).fill(0.25)]}
+        const loaded = await createListenTool(createDeps({loadReference: async () => reference})).execute({reference: `sample:${uuid}`, views: []})
+        const analysis = payloadOf(loaded).analysis as JsonObject
+        expect(analysis.reference).toMatchObject({sample: "Ref", seconds: 8})
+        const missing = await createListenTool(createDeps({loadReference: async () => {throw new Error("not found")}}))
+            .execute({reference: uuid, views: []})
+        expect(payloadOf(missing).notes).toEqual([`Reference sample:${uuid} could not be loaded: not found`])
+    })
+    it("swaps one unit in copies of the project, loudness-matched, and never renders the live one changed", async () => {
+        const built: Array<string> = []
+        let terminated = 0
+        const variationProject = {terminate: () => terminated++} as unknown as Project
+        const levels = new Map<Project, number>([[fakeProject, -10], [variationProject, -7]])
+        const tool = createListenTool(createDeps({
+            buildVariation: async (_source, unit, sound) => {
+                built.push(`${unit}:${sound.device}`)
+                return variationProject
+            },
+            render: async (target: Project, request: AgentRenderRequest) => ({...fakeRender(request), warnings: [], lufs: levels.get(target)} as AgentRender),
+            analyze: (render: AgentRender) => ({
+                mix: {lufs: Reflect.get(render, "lufs"), spectrumRegionsDb: {}, thirdOctaveDb: []},
+                stems: [{label: "Bass", lufs: -12}, {label: "Lead", lufs: -20}],
+                masking: [{pair: ["Bass", "Lead"]}, {pair: ["Lead", "Pad"]}]
+            })
+        }))
+        const result = await tool.execute({bars: {from: 1, to: 2}, swap: {unit: "Bass", variations: [{label: "nano", device: "Nano"}]}})
+        expect(result.ok).toBe(true)
+        expect(built).toEqual(["Bass:Nano"])
+        expect(terminated).toBe(1)
+        const variations = payloadOf(result).variations as ReadonlyArray<JsonObject>
+        expect(variations.map(({label, gainToMatchDb}) => [label, gainToMatchDb])).toEqual([["current", 0], ["nano", -3]])
+        expect(variations[1].unit).toEqual({label: "Bass", lufs: -12})
+        expect(variations[1].masking).toEqual([{pair: ["Bass", "Lead"]}])
+        expect(typeof variations[1].renderSeconds).toBe("number")
+        const failing = await createListenTool(createDeps({buildVariation: async () => {throw new Error("'Bass' is no instrument unit")}}))
+            .execute({swap: {unit: "Bass", variations: [{label: "x", device: "Nano"}]}})
+        expect((payloadOf(failing).variations as ReadonlyArray<JsonObject>)[1]).toEqual({label: "x", error: "Setup failed: 'Bass' is no instrument unit"})
+    })
 })

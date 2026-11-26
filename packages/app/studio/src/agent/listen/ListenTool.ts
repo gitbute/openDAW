@@ -380,23 +380,22 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
         if (MixVariations.renderSeconds(swap.variations.length, seconds) > ListenTool.SwapBudgetSeconds) {
             return AgentToolResult.failure(`${renders} renders x ${Math.round(seconds)} s exceed ${ListenTool.SwapBudgetSeconds} s for 'swap'; pass fewer bars (the drop, 8-16 bars) or fewer variations.`)
         }
-        const labels = AgentRenderer.stemLabels(source).map(({label}) => label)
         const focusStems = [swap.unit, ...viewStems].filter((label, index, array) => array.indexOf(label) === index)
         const stems: StemRequest = Array.isArray(listedStems) ? [...listedStems, ...focusStems.filter(label => !listedStems.includes(label))]
-            : labels.length * seconds <= ListenTool.StemBudgetSeconds ? "all" : focusStems
+            : stemCount(source) * seconds <= ListenTool.StemBudgetSeconds ? "all" : focusStems
         const overlay = ListenTool.overlayChannels(viewOf, relate)
         const overlaid = overlay.length === 1 && overlay[0] === ListenTool.MixTarget ? [swap.unit, ListenTool.MixTarget] : overlay
         const variations = [{label: MixVariations.CurrentLabel, sound: undefined}, ...swap.variations]
         type Rendered = { label: string, render: Optional<AgentRender>, error: Optional<string>, seconds: number }
         const rendered: Array<Rendered> = []
         for (const {label, sound} of variations) {
-            const started = performance.now()
             const built = isDefined(sound) ? await Promises.tryCatch(buildVariation(source, swap.unit, sound)) : undefined
             if (built?.status === "rejected") {
                 rendered.push({label, render: undefined, error: `Setup failed: ${ListenTool.describeError(built.error)}`, seconds: 0})
                 continue
             }
             const target = built?.status === "resolved" ? built.value : source
+            const started = performance.now()
             const result = await Promises.tryCatch(render(target, {bars, stems}))
             if (target !== source) {target.terminate()}
             const elapsed = (performance.now() - started) / 1000
@@ -420,8 +419,8 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
             return isDefined(lufs) && (!isDefined(min) || lufs < min) ? lufs : min
         }, undefined)
         const pickKeys = (value: Optional<JsonValue>, keys: ReadonlyArray<string>): Optional<JsonObject> =>
-            isDefined(value) && typeof value === "object" && !Array.isArray(value)
-                ? Object.fromEntries(Object.entries(value).filter(([key]) => keys.includes(key))) : undefined
+            CodexJson.isJsonObject(value) ? Object.fromEntries(Object.entries(value).filter(([key]) => keys.includes(key))) : undefined
+        const currentSeconds = rendered.find(entry => entry.label === MixVariations.CurrentLabel && isDefined(entry.render))?.seconds
         const unitLower = swap.unit.toLowerCase()
         const images: Array<string> = []
         const notes: Array<string> = []
@@ -436,8 +435,7 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
             const lufs = lufsOf(analysis)
             const gain = isDefined(lufs) && isDefined(quietest) ? Math.round((quietest - lufs) * 10) / 10 : null
             const stemList = Array.isArray(analysis.stems) ? analysis.stems : []
-            const unitStem = stemList.find(stem => isDefined(stem) && typeof stem === "object" && !Array.isArray(stem)
-                && typeof stem.label === "string" && stem.label.toLowerCase() === unitLower)
+            const unitStem = stemList.find(stem => CodexJson.isJsonObject(stem) && typeof stem.label === "string" && stem.label.toLowerCase() === unitLower)
             const masking = (Array.isArray(analysis.masking) ? analysis.masking : []).filter(entry => JSON.stringify(entry).toLowerCase().includes(`"${unitLower}"`))
             const dynamics = (result.dynamics ?? []).filter(reading => reading.unit === "Master" || reading.unit.toLowerCase() === unitLower)
                 .map(({unit, device, grAvgDb, grMaxDb, reducingShare}) => ({unit, device, grAvgDb, grMaxDb, reducingShare}))
@@ -462,6 +460,8 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
             const deviceErrors = result.warnings.filter(warning => warning.toLowerCase().startsWith(`${unitLower}:`))
             summaries.push({
                 label, gainToMatchDb: gain, renderSeconds: Math.round(elapsed * 100) / 100,
+                ...(label !== MixVariations.CurrentLabel && isDefined(currentSeconds) && currentSeconds > 0
+                    ? {renderVsCurrent: Math.round(elapsed / currentSeconds * 100) / 100} : {}),
                 mix: pickKeys(analysis.mix, ["lufs", "truePeakDbtp", "crestDb", "lra", "lufsPerBar", "rmsPerBar", "lowRmsPerBar", "spectrumRegionsDb"]) ?? null,
                 unit: isDefined(unitStem) ? unitStem : null,
                 masking,
@@ -474,7 +474,7 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
         }
         const payload: JsonObject = {
             range: {bars: {from: bars.from, to: bars.to}, seconds: Math.round(seconds * 100) / 100},
-            swap: {unit: swap.unit, note: `'${MixVariations.CurrentLabel}' is the project as it is; gainToMatchDb brings each mix to the quietest, views are drawn matched; renderSeconds is wall time per render (plugins and scripts cost)`},
+            swap: {unit: swap.unit, note: `'${MixVariations.CurrentLabel}' is the project as it is; gainToMatchDb brings each mix to the quietest, views are drawn matched; renderSeconds is the offline render's wall time (renderVsCurrent above 1 = the swapped device costs more CPU)`},
             variations: summaries,
             ...(notes.length > 0 ? {notes} : {})
         }
