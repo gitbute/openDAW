@@ -101,13 +101,13 @@ export class DeviceCatalog {
         return this.#manual(key).flatMap(ManualSummary.of).unwrapOrElse(() => shorten(summary))
     }
 
-    palette(): string {
+    palette(extra: Func<DeviceCategory, ReadonlyArray<string>> = () => []): string {
         return Registries.map(([category]) => [`${category}:`, ...this.#entries
             .filter(entry => entry.category === category)
             .map(entry => {
                 const description = this.describe(entry)
                 return description.length > 0 ? `  ${entry.key}: ${description}` : `  ${entry.key}`
-            })].join("\n"))
+            }), ...extra(category)].join("\n"))
             .join("\n")
     }
 

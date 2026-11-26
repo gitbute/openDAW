@@ -98,6 +98,12 @@ component
           background-color: var(--color-green)
           box-shadow: 0 0 6px -1px var(--color-green)
 
+      &.working
+        > .dot
+          background-color: var(--color-blue)
+          box-shadow: 0 0 6px -1px var(--color-blue)
+          animation: codex-blink 1.2s ease-in-out infinite
+
       &.connecting, &.login
         > .dot
           background-color: var(--color-orange)

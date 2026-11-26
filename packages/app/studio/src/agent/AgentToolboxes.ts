@@ -8,6 +8,7 @@ import {createListenTool} from "@/agent/listen/ListenTool"
 import {renderPianoRollPng} from "@/agent/listen/PianoRollView"
 import {ListenAnalysis} from "@/agent/analysis/ListenAnalysis"
 import {CatalogToolbox} from "@/agent/catalog/CatalogToolbox"
+import {CatalogPalette} from "@/agent/catalog/CatalogPalette"
 import {AgentScriptStudio} from "@/agent/script/AgentScriptStudio"
 import type {AgentScriptRunner} from "@/agent/script/AgentScriptRunner"
 import {createRunScriptTool} from "@/agent/script/RunScriptTool"
@@ -16,12 +17,25 @@ import {StudioScriptHost} from "@/script/StudioScriptHost"
 import type {AgentBackend} from "@/codex/AgentBackend"
 
 export namespace AgentToolboxes {
-    export const developerInstructions = (backend: AgentBackend = "codex"): string =>
-        `${agentInstructions(backend)}
+    export const instructionsWith = (backend: AgentBackend, palette: string): string => `${agentInstructions(backend)}
 
-DEVICE PALETTE (all available; device_reference({device}) for parameters)
-${CatalogToolbox.devices().palette()}
-beyond the palette: presets, WebCLAP plugins, community device scripts, soundfonts (browse; openDAW.add(id, project | unit, index?))`
+DEVICE PALETTE (everything installable, by slot)
+Stock devices by key: device_reference({device: "<Key>"}) for parameters. wclap: and community: ids: add with
+await openDAW.add(id, project) (instrument) or await openDAW.add(id, unit, index?) (effect); device_reference({device: id}) for a card.
+${palette}
+also: presets, soundfonts, samples and Tubular DX7 cartridges (browse)`
+
+    let palette: Optional<Promise<string>> = undefined
+
+    // loads the catalogue once; an incomplete one (a source failed) is loaded again for the next session
+    export const developerInstructions = async (service: StudioService, backend: AgentBackend): Promise<string> => {
+        const pending = palette ??= CatalogPalette.load(CatalogToolbox.devices(), CatalogToolbox.sources(service))
+            .then(({text, complete}) => {
+                if (!complete) {palette = undefined}
+                return text
+            })
+        return instructionsWith(backend, await pending)
+    }
 
     let runner: Optional<AgentScriptRunner> = undefined
 

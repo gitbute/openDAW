@@ -105,6 +105,46 @@ describe("Claude tool relay", () => {
         expect(models.map(model => [model.model, model.isDefault])).toEqual([["claude-opus-5-5", true], ["opus", false]])
     })
 
+    it("probes once more after a cold start failure and never caches a missing account", async () => {
+        const failures = {left: 1, calls: 0}
+        const flaky: ClaudeQueryFactory = request => {
+            const query = queries.factory(request)
+            return {
+                ...query,
+                accountInfo: async () => {
+                    failures.calls++
+                    if (failures.left-- > 0) {throw new Error("Claude Code did not answer the initialize request")}
+                    return query.accountInfo()
+                }
+            }
+        }
+        const coldHub = new ClaudeAgentHub({createQuery: flaky, sessionExists: async () => true, cwd: join(tmpdir(), "opendaw-claude-cold-test")})
+        const session = new ClaudeSession({toolboxes: [toolbox], transport: link(coldHub).transport})
+        await session.connect()
+        expect((await session.readAccount()).email).toBe("producer@example.com")
+        expect(failures.calls).toBe(2)
+        failures.left = 2
+        coldHub.dispose()
+        const missingHub = new ClaudeAgentHub({createQuery: flaky, sessionExists: async () => true, cwd: join(tmpdir(), "opendaw-claude-cold-test")})
+        const retried = new ClaudeSession({toolboxes: [toolbox], transport: link(missingHub).transport})
+        await retried.connect()
+        expect((await retried.readAccount()).exists).toBe(false)
+        expect(failures.calls).toBe(4)
+        expect((await retried.readAccount()).email).toBe("producer@example.com")
+        expect(failures.calls).toBe(5)
+        missingHub.dispose()
+    })
+
+    it("uses the instructions given before the thread starts", async () => {
+        const session = new ClaudeSession({
+            toolboxes: [toolbox], transport: link(hub).transport, developerInstructions: "Old.", createId: () => "thread-2"
+        })
+        await session.connect()
+        session.useInstructions("Producer with the whole catalogue.")
+        await session.startThread({model: "claude-haiku-5-5"})
+        expect(queries.captured.at(-1)?.options.systemPrompt).toBe("Producer with the whole catalogue.")
+    })
+
     it("starts the SDK session with our tools, prompt and permissions", async () => {
         await open(link(hub))
         const [{options}] = queries.captured

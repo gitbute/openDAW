@@ -25,6 +25,7 @@ import {DeviceCatalog, ManualSummary} from "./DeviceCatalog"
 import {CatalogTools} from "./CatalogTools"
 import {CatalogCards} from "./CatalogCards"
 import {CatalogResolver, ResolverSources} from "./CatalogResolver"
+import {CatalogPalette} from "./CatalogPalette"
 
 const Snippet = `type int = number;
 
@@ -371,6 +372,51 @@ describe("CatalogCards", () => {
         expect(cleanup).toContain("project.openInStudio()")
         expect((await cards.card("manual:grooves")).unwrap()).toContain("Shuffle and swing.")
         expect(cards.topicListing()).toContain("grooves")
+    })
+})
+
+describe("CatalogPalette", () => {
+    it("lists every WebCLAP and community device script under its slot next to the stock devices", async () => {
+        const {text, complete} = await CatalogPalette.load(devices, sources)
+        expect(complete).toBe(true)
+        const [instruments, rest] = text.split("\naudio-effect:")
+        const [audioEffects, midiEffects] = rest.split("\nmidi-effect:")
+        expect(instruments).toContain("  Vaporisateur")
+        expect(instruments).toContain("  wclap:com.acme.synth Acme Synth (Acme): Acme Synth is a plugin.")
+        expect(instruments).toContain("  community:drone-organ Drone Organ (Apparat): Drone Organ by the community. [synth]")
+        expect(audioEffects).toContain("  wclap:com.acme.verb Acme Verb (Acme): Acme Verb is a plugin.")
+        expect(audioEffects).toContain("  wclap:org.local.fx Local FX (Acme): audio-effect, delay")
+        expect(audioEffects).toContain("  community:tape-wobble Tape Wobble (Werkstatt)")
+        expect(midiEffects).toContain("  wclap:com.acme.arp Acme Arp (Acme): Acme Arp is a plugin.")
+        expect(midiEffects).toContain("  community:euclid Euclid (Spielwerk)")
+        expect(text).not.toContain("community:cleanup")
+        expect(text).not.toContain("opendaw:")
+    })
+
+    it("tells plugins of one bundle apart by their features and falls back to features without a description", () => {
+        const bundle = wclapSource("com.acme.basics.reverb", "[Basics] Reverb", "audio-effect", ["audio-effect", "reverb", "stereo"])
+        expect(CatalogPalette.wclapLine(bundle, 7)).toBe("  wclap:com.acme.basics.reverb [Basics] Reverb (Acme): audio-effect, reverb")
+        const bare: WclapSource = {...bundle, wclap: {...bundle.wclap, description: ""}}
+        expect(CatalogPalette.wclapLine(bare)).toBe("  wclap:com.acme.basics.reverb [Basics] Reverb (Acme): audio-effect, reverb")
+    })
+
+    it("keeps what loaded and notes a source that failed", async () => {
+        const broken = {...sources, scripts: () => Promise.reject(new Error("offline"))}
+        const {text, complete} = await CatalogPalette.load(devices, broken)
+        expect(complete).toBe(false)
+        expect(text).toContain("wclap:com.acme.synth")
+        expect(text).toContain("(community device scripts could not be loaded: Error: offline; list them with browse)")
+        const empty = await CatalogPalette.load(devices, {...sources, wclaps: async () => wclaps.filter(({wclap}) => wclap.local)})
+        expect(empty.complete).toBe(false)
+        expect(empty.text).toContain("(the WebCLAP index did not load; list plugins with browse)")
+    })
+})
+
+describe("AssetCatalog query", () => {
+    it("matches any query word and ranks by how many match", async () => {
+        const items = itemsOf(await AssetCatalog.browse(sources, {kind: "instrument", query: "psy acme synth"}))
+        expect(items.map(item => item.id).slice(0, 2)).toEqual(["wclap:com.acme.synth", "stock:Vaporisateur"])
+        expect(itemsOf(await AssetCatalog.browse(sources, {kind: "instrument", query: "psy"}))).toEqual([])
     })
 })
 

@@ -94,10 +94,13 @@ class FakeSession implements CodexAgentSession {
     readonly models: ReadonlyArray<CodexModel>
     threadId: string | undefined
     activeTurnId: string | undefined
+    readonly instructions: Array<string> = []
 
     constructor(models: ReadonlyArray<CodexModel> = availableModels) {
         this.models = models
     }
+
+    useInstructions(text: string): void {this.instructions.push(text)}
 
     async connect(): Promise<CodexInitializeResponse> {
         this.connectCount++
@@ -935,6 +938,34 @@ describe("CodexAgentController backends", () => {
         await tick()
         expect(claude.resumedThreads).toEqual(["claude-9"])
         expect(claude.startedTurns.map(({text}) => text)).toEqual(["Continue"])
+        controller.dispose()
+    })
+
+    it("loads the instructions of the backend before a thread opens", async () => {
+        const codex = new FakeSession()
+        const claude = new FakeSession(claudeModels)
+        const requested: Array<string> = []
+        const release: { resolve: (text: string) => void } = {resolve: () => {}}
+        const controller = new CodexAgentController({
+            createSession: () => codex, createClaudeSession: () => claude,
+            backendStore: AgentBackend.memory(Option.wrap<AgentBackend>("claude")),
+            preferences: CodexModelPreferences.memory(), claudePreferences: CodexModelPreferences.memory(),
+            developerInstructions: backend => {
+                requested.push(backend)
+                return requested.length === 1 ? Promise.resolve("warm") : new Promise(resolve => {release.resolve = resolve})
+            }
+        })
+        controller.bindProject(project())
+        await controller.ensureConnected()
+        expect(requested).toEqual(["claude"])
+        const sent = controller.send("Psytrance")
+        await tick()
+        expect(claude.startedThreads).toHaveLength(0)
+        release.resolve("palette for claude")
+        await sent
+        expect(claude.instructions).toEqual(["palette for claude"])
+        expect(claude.startedThreads).toHaveLength(1)
+        expect(claude.startedTurns.map(({text}) => text)).toEqual(["Psytrance"])
         controller.dispose()
     })
 
