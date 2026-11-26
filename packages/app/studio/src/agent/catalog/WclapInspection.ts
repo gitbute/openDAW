@@ -3,6 +3,7 @@ import {WclapBundles} from "@opendaw/studio-core"
 import type {WclapBundleFile} from "@opendaw/studio-adapters"
 import {createWclapInspector, WclapInspector, WclapParamDescription, WclapParamStep} from "@opendaw/studio-core-wasm"
 import type {ScriptWclapAnswer, ScriptWclapParameter, ScriptWclapQuery} from "@opendaw/studio-scripting"
+import {WclapPresetMemory} from "./WclapPresetMemory"
 
 export type WclapParameterView = { readonly text: string, readonly steps: ReadonlyArray<WclapParamStep> }
 
@@ -96,6 +97,7 @@ export namespace WclapInspection {
                         : " (it offers no presets the studio can read)")))
                 }
                 const parameters = (await describe(url, clapId, state)).map(toScript)
+                WclapPresetMemory.remember(state, query.name)
                 return {...Empty, parameters, state: new Int8Array(state.slice().buffer)}
             }
         }

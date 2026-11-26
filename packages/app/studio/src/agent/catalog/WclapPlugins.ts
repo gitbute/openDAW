@@ -22,7 +22,7 @@ export namespace WclapPlugins {
 
     export const isPlaceholder = (path: string): boolean => PlaceholderName.test(path.replace(/#\d+$/, "").split("/").at(-1) ?? "")
 
-    const isPluginBox = (box: Box): box is PluginBox =>
+    export const isPluginBox = (box: Box): box is PluginBox =>
         box instanceof WclapDeviceBox || box instanceof WclapInstrumentBox || box instanceof WclapMidiEffectBox
 
     const round = (value: number): number => Number.parseFloat(value.toPrecision(4))

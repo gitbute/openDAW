@@ -7,9 +7,12 @@ import {
     CompressorDeviceBox,
     MarkerBox,
     SignatureEventBox,
+    WclapDeviceBox,
+    WclapParameterBox,
     WerkstattParameterBox,
     WerkstattSidechainBox
 } from "@opendaw/studio-boxes"
+import {WclapPresetMemory} from "@/agent/catalog/WclapPresetMemory"
 import {AudioSendRouting, AudioUnitType, Colors} from "@opendaw/studio-enums"
 import type {AgentToolResult, JsonObject} from "@opendaw/studio-codex"
 
@@ -62,6 +65,22 @@ const setup = async () => {
             box.source.refer(drums.audioUnitBox)
         })
         api.insertEffect(bass.audioUnitBox.audioEffects, EffectFactories.Delay)
+        const plate = WclapDeviceBox.create(boxGraph, UUID.generate(), box => {
+            box.host.refer(drums.audioUnitBox.audioEffects)
+            box.label.setValue("Acme Plate")
+            box.clapId.setValue("com.acme.plate")
+            box.pluginState.setValue(new Int8Array([1, 2, 3]))
+        })
+        WclapPresetMemory.remember(new Int8Array([1, 2, 3]), "Vocal Plate")
+        const mix = (label: string, value: number) => WclapParameterBox.create(boxGraph, UUID.generate(), box => {
+            box.owner.refer(plate.parameters)
+            box.label.setValue(label)
+            box.max.setValue(1)
+            box.defaultValue.setValue(0.5)
+            box.value.setValue(value)
+        })
+        mix("Mix", 0.25)
+        mix("Size", 0.5)
         const compressor = api.insertEffect(bass2.audioUnitBox.audioEffects, EffectFactories.Compressor)
         if (compressor instanceof CompressorDeviceBox) {compressor.sideChain.refer(drums.audioUnitBox)}
         const reverb = AudioBusFactory.create(project.skeleton, "Reverb", "AudioBus", AudioUnitType.Aux, Colors.blue)
@@ -112,6 +131,9 @@ describe("inspect_project", () => {
         })
         expect(bass2).toMatchObject({audioFx: [{type: "Compressor", sidechain: ["Drums"]}]})
         expect(drums).toMatchObject({tracks: [{regions: [{at: "5.1", len: "1.0", notes: 2}]}]})
+        expect(drums.audioFx).toEqual([{
+            type: "Wclap", plugin: {name: "Acme Plate", clapId: "com.acme.plate", preset: "Vocal Plate", parameters: 2, changed: ["Mix=0.25"]}
+        }])
         expect(lead).toMatchObject({instrument: {type: "Apparat", sidechain: ["key <- Drums"], script: {params: {cutoff: expect.any(String), drive: 0}}}})
         expect(JSON.stringify(snapshot).includes("params\":{\"")).toBe(true)
         expect(textOf(result).length).toBeLessThan(6000)

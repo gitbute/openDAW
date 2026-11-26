@@ -11,6 +11,8 @@ import {
 } from "@opendaw/studio-adapters"
 import {AudioSendRouting} from "@opendaw/studio-enums"
 import {Project} from "@opendaw/studio-core"
+import {PluginBox, WclapPlugins} from "@/agent/catalog/WclapPlugins"
+import {WclapPresetMemory} from "@/agent/catalog/WclapPresetMemory"
 import {BarClock} from "./BarClock"
 import {InspectUnits, ScriptDeviceAdapter, UnitEntry} from "./InspectUnits"
 
@@ -61,20 +63,37 @@ const parametersJson = (context: Context, adapter: DeviceBoxAdapter): JsonObject
     return params
 }
 
+const MaxChangedParameters = 12
+
+// which plugin, the factory preset it still holds (when the agent loaded it) and what differs from its defaults
+const pluginJson = (box: PluginBox): JsonObject => {
+    const preset = WclapPresetMemory.nameOf(box.pluginState.getValue())
+    const changed = WclapPlugins.changed(box)
+    return {
+        name: box.label.getValue(), clapId: box.clapId.getValue(),
+        ...(isDefined(preset) ? {preset} : {}),
+        parameters: WclapPlugins.parameters(box).length,
+        ...when(changed.length > 0, {changed: changed.slice(0, MaxChangedParameters)}),
+        ...when(changed.length > MaxChangedParameters, {moreChanged: changed.length - MaxChangedParameters})
+    }
+}
+
 const deviceJson = (context: Context, adapter: DeviceBoxAdapter, ownerLabel?: string): JsonObject => {
     const type = InspectUnits.deviceType(adapter.box)
     const label = adapter.labelField.getValue()
     const sideChains = [
         ...InspectUnits.sideChainTargets(adapter.box).map(address => InspectUnits.labelAudioOutput(context.entries, address)),
-        ...InspectUnits.scriptSideChains(adapter.box).map(({label, source}) => `${label.getValue()} <- ` +
-            source.targetAddress.mapOr(address => InspectUnits.labelAudioOutput(context.entries, address), "none"))
+        ...InspectUnits.scriptSideChains(adapter.box).map(input => `${input.label.getValue()} <- ` +
+            input.source.targetAddress.mapOr(address => InspectUnits.labelAudioOutput(context.entries, address), "none"))
     ]
+    const plugin = WclapPlugins.isPluginBox(adapter.box)
     return {
         type,
-        ...when(label.length > 0 && label !== type && label !== ownerLabel, {label}),
+        ...when(!plugin && label.length > 0 && label !== type && label !== ownerLabel, {label}),
         ...when(!adapter.enabledField.getValue(), {enabled: false}),
         ...when(sideChains.length > 0, {sidechain: sideChains}),
         ...(InspectUnits.isScriptDevice(adapter) ? {script: scriptJson(adapter)} : {}),
+        ...(WclapPlugins.isPluginBox(adapter.box) ? {plugin: pluginJson(adapter.box)} : {}),
         ...(context.detailed ? {params: parametersJson(context, adapter)} : {})
     }
 }
