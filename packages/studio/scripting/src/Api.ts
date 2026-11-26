@@ -1135,7 +1135,10 @@ export interface WclapParameter {
     readonly max: float
     /** The plugin's default */
     readonly defaultValue: float
-    /** The value as the plugin shows it; null until {@link WclapDevice.ready} or after `value` changed to a value not shown yet */
+    /**
+     * The value as the plugin shows it; null after `value` changed to a value not shown yet ({@link WclapParameter.format}).
+     * Throws a RangeError until {@link WclapDevice.ready} or {@link WclapDevice.loadPreset} ran in this script
+     */
     readonly text: Nullable<string>
     /** "continuous", "stepped" (integer steps), "enum" (named choices) or "bypass" */
     readonly kind: "continuous" | "stepped" | "enum" | "bypass"
@@ -1143,7 +1146,8 @@ export interface WclapParameter {
     readonly steps: ReadonlyArray<WclapStep>
     /**
      * Set the value from a text as the plugin shows it: a step's text ("Saw", "1/16"), else the plugin's own parser
-     * ("-18 dB", "250 ms"). Returns the value
+     * ("-18 dB", "250 ms"). Returns the value. A text outside the parameter's range (or one the plugin reads as a
+     * different number, "26 dB" as "-24 dB") throws a RangeError naming the range and sets nothing
      */
     setText(text: string): Promise<float>
     /** The plugin's text for a value (default: the current one) */
@@ -1167,7 +1171,7 @@ export interface WclapDevice {
     readonly clapId: string
     /** Where the bundle is stored (an opfs: url) */
     readonly url: string
-    /** Parameters reported by the plugin (empty until loaded, see {@link WclapDevice.ready}) */
+    /** Parameters reported by the plugin; a plugin not loaded yet throws a RangeError: await {@link WclapDevice.ready} first */
     readonly parameters: ReadonlyArray<WclapParameter>
     /**
      * Find a parameter by its id, path ("Envelope 2/Decay") or label (exact, then case-insensitive).

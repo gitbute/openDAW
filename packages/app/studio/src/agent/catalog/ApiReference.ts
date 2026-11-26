@@ -113,6 +113,7 @@ export class ApiReference {
         const full = Declarations.plainLinks(Declarations.summaryOf(declaration.doc))
         const summary = full.length > 64 ? `${full.slice(0, 63)}…` : full
         const members = declaration.members.map(member => member.method ? `${member.name}()` : member.name)
+            .filter((name, index, names) => names.indexOf(name) === index)
         const max = FullEntryPoints.includes(declaration.name) ? members.length : 8
         const list = members.length > max ? `${members.slice(0, max).join(", ")}, …` : members.join(", ")
         return [summary, list.length > 0 ? `[${list}]` : ""].filter(part => part.length > 0).join(" ")
@@ -149,7 +150,8 @@ export class ApiReference {
                 : onOwner ? ` (inherited from ${declaring})` : ` (not on ${owner} itself; available on ${via.join(", ")})`
             const title = isDefined(owner) && onOwner ? `${via[0]}.${member.name}` : `${declaring}.${member.name}`
             const doc = member.doc.length > 0 ? `/** ${member.doc.replace(/\n/g, "\n * ")} */\n` : ""
-            return `// ${title}${origin}\n${doc}${member.text}`
+            const overloads = this.#index.membersOf(declaring).filter(other => other.name === member.name).map(({text}) => text)
+            return `// ${title}${origin}\n${doc}${(overloads.length > 1 ? overloads : [member.text]).join("\n")}`
         }).join("\n\n"))
     }
 }
