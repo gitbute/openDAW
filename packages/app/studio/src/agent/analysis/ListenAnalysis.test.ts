@@ -64,6 +64,25 @@ describe("ListenAnalysis", () => {
         expect(mixOnly.mix.sound.notes).toBeDefined()
     })
 
+    it("keeps per-note lists and per-bar stem loudness for detail 'full' or the focused channel", () => {
+        const source = render()
+        const summary = JSON.parse(JSON.stringify(ListenAnalysis.analyze(source, undefined, true)))
+        const full = JSON.parse(JSON.stringify(ListenAnalysis.analyze(source, undefined, true, {detail: "full", perNoteChannel: undefined})))
+        const kick = summary.stems[0]
+        expect(kick.sound.notes.count).toBe(16)
+        expect(kick.sound.notes.list).toBeUndefined()
+        expect(kick.lufsPerBar).toBeUndefined()
+        expect(kick.lufsPerBarRange).toHaveLength(2)
+        expect(JSON.stringify(kick)).not.toContain("\"median\"")
+        expect(full.stems[0].sound.notes.list).toHaveLength(16)
+        expect(full.stems[0].lufsPerBar).toHaveLength(4)
+        expect(JSON.stringify(summary).length).toBeLessThan(0.8 * JSON.stringify(full).length)
+        const window = {startFrame: 0, endFrame: sampleRate * 4}
+        const focused = JSON.parse(JSON.stringify(ListenAnalysis.analyze(source, window, true, {detail: "summary", perNoteChannel: "Kick"})))
+        expect(focused.stems[0].sound.notes.list).toHaveLength(8)
+        expect(focused.stems[1].sound.notes.list).toBeUndefined()
+    })
+
     it("counts a hit with a secondary transient inside it once (onset interval follows the 16th grid)", () => {
         const source = render()
         const hits = new Float32Array(sampleRate * seconds)

@@ -4,6 +4,11 @@ import type {JsonObject, JsonValue} from "@opendaw/studio-codex"
 import {AgentRender, AgentRenderStem, FrameWindow} from "@/agent/listen/AgentRender"
 import {SoundDescriptors} from "./SoundDescriptors"
 
+export type ListenDetail = "summary" | "full"
+
+// perNoteChannel: with a focus window and summary detail, only this channel gets per-note tables
+export type AnalyzeOptions = { readonly detail: ListenDetail, readonly perNoteChannel: Optional<string> }
+
 const REGIONS: ReadonlyArray<readonly [string, number, number]> = [
     ["sub", 20, 60], ["low", 60, 250], ["lowMid", 250, 2000], ["highMid", 2000, 6000], ["high", 6000, 20000]]
 
@@ -52,18 +57,37 @@ const warnings = (mix: AudioMetrics.Analysis, stems: ReadonlyArray<AgentRenderSt
 }
 
 const sound = (label: string, channels: AudioMetrics.Channels, analysis: AudioMetrics.Analysis,
-               {sampleRate, stepSeconds, bpm}: AgentRender, window: Optional<FrameWindow>): JsonObject => {
+               {sampleRate, stepSeconds, bpm}: AgentRender, window: Optional<FrameWindow>, perNote: boolean): JsonObject => {
     if (isDefined(window)) {
         const cut = channels.map(channel => channel.subarray(window.startFrame, window.endFrame))
         return SoundDescriptors.describe({
             label, channels: cut, sampleRate, notes: SoundDescriptors.detectNotes(cut, sampleRate, stepSeconds),
-            bpm, stepSeconds, focused: true, offsetSeconds: window.startFrame / sampleRate, loudness: undefined
+            bpm, stepSeconds, focused: perNote, offsetSeconds: window.startFrame / sampleRate, loudness: undefined
         })
     }
     return SoundDescriptors.describe({
         label, channels, sampleRate, notes: SoundDescriptors.detectNotes(channels, sampleRate, stepSeconds, analysis.onsets),
-        bpm, stepSeconds, focused: false, offsetSeconds: 0, loudness: analysis.loudness
+        bpm, stepSeconds, focused: perNote, offsetSeconds: 0, loudness: analysis.loudness
     })
+}
+
+const isObject = (value: JsonValue): value is JsonObject => isDefined(value) && typeof value === "object" && !Array.isArray(value)
+
+// summary of a stem: every {median, min, max} spread becomes its median
+const condense = (value: JsonValue): JsonValue => {
+    if (!isObject(value)) {return value}
+    const keys = Object.keys(value)
+    if (keys.length === 3 && ["median", "min", "max"].every(key => keys.includes(key))) {return value.median}
+    return Object.fromEntries(keys.map(key => [key, condense(value[key])]))
+}
+
+const barRange = (perBarLufs: JsonValue): JsonObject => {
+    const values = Array.isArray(perBarLufs) ? perBarLufs.filter((value): value is number => typeof value === "number") : []
+    const silentBars = Array.isArray(perBarLufs) ? perBarLufs.length - values.length : 0
+    return {
+        lufsPerBarRange: values.length > 0 ? [Math.min(...values), Math.max(...values)] : null,
+        ...(silentBars > 0 ? {silentBars} : {})
+    }
 }
 
 export namespace ListenAnalysis {
@@ -73,9 +97,15 @@ export namespace ListenAnalysis {
 
     export const perBarOf = perBar
 
+    export const DefaultOptions: AnalyzeOptions = {detail: "summary", perNoteChannel: undefined}
+
     /** With describe: sound descriptors (over the window when zoomed in) per stem, or for the mix when no stems rendered. */
-    export const analyze = (render: AgentRender, window?: FrameWindow, describe: boolean = false): JsonObject => {
+    export const analyze = (render: AgentRender, window?: FrameWindow, describe: boolean = false,
+                            {detail, perNoteChannel}: AnalyzeOptions = DefaultOptions): JsonObject => {
         const {sampleRate, mix, stems, barStartFrames, stepSeconds} = render
+        const full = detail === "full"
+        const perNote = (label: string): boolean => full
+            || (isDefined(window) && (!isDefined(perNoteChannel) || perNoteChannel.toLowerCase() === label.toLowerCase()))
         const options = SoundDescriptors.onsetOptions(stepSeconds)
         const mixAnalysis = AudioMetrics.analyse(mix, sampleRate, options)
         const stemAnalyses = stems.map(stem => ({stem, analysis: stem.silent ? null : AudioMetrics.analyse(stem.channels, sampleRate, options)}))
@@ -97,17 +127,23 @@ export namespace ListenAnalysis {
                 thirdOctaveDb: mixAnalysis.spectrum.map(band => [band.centerHz, round(band.db)]),
                 stereoBands: stereo(mixAnalysis.stereoBands),
                 timing: timing(mixAnalysis.onsets, stepSeconds),
-                ...(describe && stems.length === 0 ? {sound: sound("mix", mix, mixAnalysis, render, window)} : {})
+                ...(describe && stems.length === 0 ? {sound: sound("mix", mix, mixAnalysis, render, window, perNote("mix"))} : {})
             },
-            stems: stemAnalyses.map(({stem, analysis}): JsonObject => isDefined(analysis) ? {
-                label: stem.label,
-                ...loudness(analysis.loudness),
-                activeFraction: round(analysis.loudness.activeFraction, 2),
-                lufsPerBar: perBar(stem.channels, sampleRate, barStartFrames),
-                spectrumRegionsDb: regions(analysis.spectrum),
-                timing: timing(analysis.onsets, stepSeconds),
-                ...(describe ? {sound: sound(stem.label, stem.channels, analysis, render, window)} : {})
-            } : {label: stem.label, silent: true}),
+            stems: stemAnalyses.map(({stem, analysis}): JsonObject => {
+                if (!isDefined(analysis)) {return {label: stem.label, silent: true}}
+                const stemBars = perBar(stem.channels, sampleRate, barStartFrames)
+                return {
+                    label: stem.label,
+                    ...loudness(analysis.loudness),
+                    activeFraction: round(analysis.loudness.activeFraction, 2),
+                    ...(full ? {lufsPerBar: stemBars} : barRange(stemBars)),
+                    spectrumRegionsDb: regions(analysis.spectrum),
+                    timing: timing(analysis.onsets, stepSeconds),
+                    ...(describe ? {sound: perNote(stem.label)
+                            ? sound(stem.label, stem.channels, analysis, render, window, true)
+                            : condense(sound(stem.label, stem.channels, analysis, render, window, false))} : {})
+                }
+            }),
             masking,
             warnings: warnings(mixAnalysis, stems)
         }

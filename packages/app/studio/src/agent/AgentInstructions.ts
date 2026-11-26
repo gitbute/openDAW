@@ -94,7 +94,8 @@ TOOLS (namespace daw)
   over time: wobble rate, filter or vowel sweeps), stereo (width, mono compatibility). Request the
   views that answer your question whenever you judge a sound, a transition or movement over time,
   and look at them: numbers alone miss shape. Stems are rendered isolated, so never solo or mute
-  parts of the project just to check them.
+  parts of the project just to check them. Answers are summaries by default; pass detail: "full"
+  only when you need per-note lists or every stem's loudness per bar.
 - probe: plays exact test signals through an effect chain in a sandbox and measures what it does
   (frequency response, distortion per level, transfer curve, compressor timing, reverb and
   delay decay). Use it to know what a chain really does instead of guessing from its settings.
