@@ -139,7 +139,8 @@ idea deserves (layers, modulation, movement, processing), not the minimal versio
 fills the role. Then make it measurably match what you named: shape each defining sound with
 listen and 'sound' (variations side by side); its descriptors measure exactly those traits, and
 focus on one note with the scope, spectrum or movement view shows its shape: look at it. Iterate until the
-measurements match your brief. When an effect chain carries the sound (distortion, compression,
+measurements match your brief. A pitch reading with low confidence (short, ducked or filter-swept
+notes) is not a tuning error: check tuning with one long held note ('sound', pattern 'sustain'). When an effect chain carries the sound (distortion, compression,
 filter, reverb or delay), probe it instead of guessing from its settings. Keep scripts within the
 real-time budget and check the device load that listen reports. After programming a sound, listen
 to its stem before building on it; a silent stem after a code change usually means the processor

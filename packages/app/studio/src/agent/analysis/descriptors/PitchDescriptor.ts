@@ -1,4 +1,4 @@
-import {int, isDefined, Nullable, Optional} from "@opendaw/lib-std"
+import {clamp, int, isDefined, Nullable, Optional} from "@opendaw/lib-std"
 import {hzToMidi, midiToHz} from "@opendaw/lib-dsp"
 import {NoteNames} from "@/agent/NoteNames"
 import type {JsonValue} from "@opendaw/studio-codex"
@@ -47,9 +47,53 @@ export type NotePitch = {
     readonly vibrato: Nullable<Vibrato>
     /** > 1: the periodicity locked onto this harmonic of the played pitch (weak fundamental); hz is corrected. */
     readonly harmonic: int
+    /** 0..1, how far centsOff can be trusted: low for short, gain-modulated or filter-swept notes. */
+    readonly confidence: number
+    readonly seconds: number
+    /** dB the level climbs back within the note after it dipped (ducking, tremolo), 0 for a plain decay. */
+    readonly riseDb: number
+    /** Brightness max/min across the note (1 = static timbre), high for a filter sweep. */
+    readonly sweep: number
 }
 
-type Frame = { readonly startFrame: int, readonly cents: number, readonly periodicity: number, readonly rms: number }
+type Frame = {
+    readonly startFrame: int, readonly cents: number, readonly periodicity: number, readonly rms: number, readonly brightness: number
+}
+
+export const ShortSeconds = 0.15
+export const ModulatedRiseDb = 3.0
+export const SweptRatio = 1.5
+export const TrustedConfidence = 0.7
+
+/** Ratio of the slope to the signal (rises with the spectral centroid): a cheap brightness for a frame. */
+const brightnessOf = (mono: Float32Array, from: int, to: int): number => {
+    let signal = 0.0, slope = 0.0
+    for (let index = Math.max(1, from); index < Math.min(mono.length, to); index++) {
+        const delta = mono[index] - mono[index - 1]
+        signal += mono[index] * mono[index]
+        slope += delta * delta
+    }
+    return signal > 1e-12 ? Math.sqrt(slope / signal) : 0.0
+}
+
+const riseOf = (levels: ReadonlyArray<number>): number => {
+    let lowest = Number.POSITIVE_INFINITY, rise = 0.0
+    for (const level of levels) {
+        lowest = Math.min(lowest, level)
+        rise = Math.max(rise, level - lowest)
+    }
+    return rise
+}
+
+export const pitchConfidence = (periodicity: number, seconds: number, periods: number, riseDb: number, sweep: number,
+                                stabilityCents: number): number => {
+    const voicing = clamp((periodicity - 0.6) / 0.3, 0.2, 1.0)
+    const length = clamp((seconds - 0.05) / (2.0 * ShortSeconds), 0.25, 1.0) * clamp(periods / 20.0, 0.25, 1.0)
+    const modulation = riseDb > 2.0 * ModulatedRiseDb ? 0.5 : riseDb > ModulatedRiseDb ? 0.75 : 1.0
+    const swept = sweep > 2.0 * SweptRatio ? 0.5 : sweep > SweptRatio ? 0.75 : 1.0
+    const unstable = stabilityCents > 20.0 ? 0.75 : 1.0
+    return voicing * length * modulation * swept * unstable
+}
 
 const noteName = (hz: number): string => `${NoteNames.ofHz(hz)}/${Math.max(0, Math.min(127, Math.round(hzToMidi(hz))))}`
 
@@ -105,9 +149,10 @@ export const analysePitch = (target: SoundTarget, note: SoundNote): Nullable<Not
     if (mono.length < sampleRate * 0.01 || MeasureMath.rms(mono) < 1e-5) {return null}
     const tracker = new PitchYin.Tracker(mono, sampleRate)
     const probe = tracker.probe()
+    const seconds = mono.length / sampleRate
     const unpitched = (periodicity: number): NotePitch => ({
-        note: note.index, periodicity, pitched: false, hz: NaN, centsOff: NaN,
-        vsRequestedCents: null, stabilityCents: NaN, glideCents: NaN, vibrato: null, harmonic: 1
+        note: note.index, periodicity, pitched: false, hz: NaN, centsOff: NaN, vsRequestedCents: null, stabilityCents: NaN,
+        glideCents: NaN, vibrato: null, harmonic: 1, confidence: 0.0, seconds, riseDb: 0.0, sweep: 1.0
     })
     if (!isDefined(probe) || probe.periodicity < PitchYin.VoicedPeriodicity) {return unpitched(probe?.periodicity ?? 0.0)}
     const maxPeriod = Math.min(1.0 / PitchYin.MinHz, 2.2 / probe.hz)
@@ -119,9 +164,10 @@ export const analysePitch = (target: SoundTarget, note: SoundNote): Nullable<Not
         const frame = Math.round(center)
         const estimate = tracker.estimate(frame, maxPeriod)
         if (!isDefined(estimate)) {continue}
+        const from = frame - (window >> 1), to = frame + (window >> 1)
         frames.push({
-            startFrame: frame - (window >> 1), cents: centsOf(estimate.hz),
-            periodicity: estimate.periodicity, rms: MeasureMath.rms(mono, frame - (window >> 1), frame + (window >> 1))
+            startFrame: from, cents: centsOf(estimate.hz), periodicity: estimate.periodicity,
+            rms: MeasureMath.rms(mono, from, to), brightness: brightnessOf(mono, from, to)
         })
     }
     const loudest = frames.reduce((max, frame) => Math.max(max, frame.rms), 0.0)
@@ -139,11 +185,20 @@ export const analysePitch = (target: SoundTarget, note: SoundNote): Nullable<Not
     const measured = 69.0 + (isDefined(track) && isDefined(vibrato) ? MeasureMath.mean(track) : centerCents) / 100.0
     const harmonic = harmonicLock(measured, note.pitch)
     const midi = measured - 12.0 * Math.log2(harmonic)
+    const periodicity = MeasureMath.median(stable.map(frame => frame.periodicity))
+    const riseDb = riseOf(stable.map(frame => MeasureMath.amplitudeDb(frame.rms)))
+    const bright = stable.filter(frame => frame.rms > loudest * 0.1).map(frame => frame.brightness).filter(value => value > 0.0)
+    const sweep = bright.length > 1 ? Math.max(...bright) / Math.min(...bright) : 1.0
+    const hz = midiToHz(midi)
     return {
         note: note.index,
-        periodicity: MeasureMath.median(stable.map(frame => frame.periodicity)),
+        periodicity,
         pitched: true,
-        hz: midiToHz(midi),
+        hz,
+        confidence: pitchConfidence(periodicity, seconds, seconds * hz, riseDb, sweep, stabilityCents),
+        seconds,
+        riseDb,
+        sweep,
         centsOff: 100.0 * (midi - Math.round(midi)),
         vsRequestedCents: isDefined(note.pitch) ? 100.0 * (midi - note.pitch) : null,
         stabilityCents,
@@ -153,17 +208,36 @@ export const analysePitch = (target: SoundTarget, note: SoundNote): Nullable<Not
     }
 }
 
-const Columns = ["note", "name", "centsOff", "vsRequestedCents", "stabilityCents", "glideCents", "vibratoHz", "vibratoCents",
-    "periodicity"]
+const Columns = ["note", "name", "centsOff", "vsRequestedCents", "confidence", "stabilityCents", "glideCents", "vibratoHz",
+    "vibratoCents", "periodicity"]
 
 const noteRow = (pitch: NotePitch): ReadonlyArray<JsonValue> => pitch.pitched
-    ? [pitch.note, noteName(pitch.hz), round(pitch.centsOff, 0), round(pitch.vsRequestedCents, 0), round(pitch.stabilityCents, 0),
-        round(pitch.glideCents, 0), round(pitch.vibrato?.hz, 1), round(pitch.vibrato?.cents, 0), null]
-    : [pitch.note, null, null, null, null, null, null, null, round(pitch.periodicity, 2)]
+    ? [pitch.note, noteName(pitch.hz), round(pitch.centsOff, 0), round(pitch.vsRequestedCents, 0), round(pitch.confidence, 2),
+        round(pitch.stabilityCents, 0), round(pitch.glideCents, 0), round(pitch.vibrato?.hz, 1), round(pitch.vibrato?.cents, 0), null]
+    : [pitch.note, null, null, null, null, null, null, null, null, round(pitch.periodicity, 2)]
+
+export const TuningCheck = "check tuning with one long held note through the same instrument and effects"
+    + " (listen 'sound' with pattern 'sustain' at the part's root, no sidechain)"
+
+// Why centsOff of these notes is not a tuning error, or undefined when the readings can be trusted.
+export const pitchWarning = (pitched: ReadonlyArray<NotePitch>): Optional<string> => {
+    const confidence = MeasureMath.median(pitched.map(pitch => pitch.confidence))
+    if (confidence >= TrustedConfidence) {return undefined}
+    const share = (predicate: (pitch: NotePitch) => boolean): number => pitched.filter(predicate).length / pitched.length
+    const seconds = MeasureMath.median(pitched.map(pitch => pitch.seconds))
+    const causes = [
+        ...(seconds < ShortSeconds ? [`short (median ${Math.round(seconds * 1000)} ms)`] : []),
+        ...(share(pitch => pitch.riseDb > ModulatedRiseDb) >= 0.3
+            ? [`gain-modulated (ducking or tremolo, level rises ${round(MeasureMath.median(pitched.map(pitch => pitch.riseDb)), 0)} dB within notes)`] : []),
+        ...(share(pitch => pitch.sweep > SweptRatio) >= 0.3 ? ["filter-swept (the timbre changes within notes)"] : [])
+    ]
+    const why = causes.length > 0 ? `notes are ${causes.join(", ")}` : "the notes are weakly periodic"
+    return `centsOff is unreliable (confidence ${round(confidence, 2)}): ${why}, which biases the reading by tens of cents; do not retune from it, ${TuningCheck}`
+}
 
 export const PitchDescriptor: SoundDescriptor = {
     key: "pitch",
-    summary: "pitch: hz, range as name/MIDI (C4 = MIDI 60), centsOff, vsRequestedCents, stability, glide, vibrato",
+    summary: "pitch: hz, range as name/MIDI (C4 = MIDI 60), centsOff, vsRequestedCents, confidence (0..1, trust centsOff from 0.7; a warning names short, ducked or filter-swept notes), stability, glide, vibrato",
     describe: (target: SoundTarget): JsonValue => {
         const analysed = MeasureMath.sample(target.notes, MaxNotes)
             .map(note => analysePitch(target, note))
@@ -186,6 +260,8 @@ export const PitchDescriptor: SoundDescriptor = {
             range: lowest === highest ? lowest : `${lowest}..${highest}`,
             centsOff: MeasureMath.spread(pitched.map(pitch => pitch.centsOff), 0),
             vsRequestedCents: MeasureMath.spread(pitched.map(pitch => pitch.vsRequestedCents), 0),
+            confidence: MeasureMath.medianOf(pitched.map(pitch => pitch.confidence), 2),
+            warning: pitchWarning(pitched),
             stabilityCents: MeasureMath.medianOf(pitched.map(pitch => pitch.stabilityCents), 0),
             glideCents: MeasureMath.spread(pitched.map(pitch => pitch.glideCents), 0),
             vibratoNotes: vibratos.length > 0 ? vibratos.length : undefined,
