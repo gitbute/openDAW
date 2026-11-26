@@ -176,6 +176,32 @@ describe("Channel strip automation", () => {
         lane.addRegion({duration: PPQN.Bar}).addEvents([{position: 0, value: 0.1}, {position: PPQN.Bar, value: 0.8}])
         expect(unit.valueTrack(unit.instrument, "parameters.1.value")).toBe(lane)
     })
+    it("takes nativeValue for every automatable parameter kind", () => {
+        const {project} = createFixture()
+        const unit = project.addInstrumentUnit("Vaporisateur")
+        const native = <T extends Parameters<typeof unit.addValueTrack>[0]>(target: T, path: Parameters<typeof unit.addValueTrack<T>>[1],
+                                                                          value: number): number =>
+            unit.addValueTrack(target, path).addRegion({duration: PPQN.Bar}).addEvent({position: 0, nativeValue: value}).nativeValue
+        expect(native(unit.instrument, "cutoff", 1200)).toBeCloseTo(1200, 0)
+        expect(native(unit, "volume", -9)).toBeCloseTo(-9, 2)
+        expect(native(unit, "panning", -0.5)).toBeCloseTo(-0.5, 3)
+        expect(native(unit, "mute", 1)).toBe(1)
+        expect(native(unit, "solo", 0.2)).toBe(0)
+        const shaper = unit.addAudioEffect("Waveshaper")
+        expect(native(shaper, "inputGain", 12)).toBeCloseTo(12, 2)
+        const crusher = unit.addAudioEffect("Crusher")
+        expect(native(crusher, "bits", 6)).toBe(6)
+        const werkstatt = unit.addAudioEffect("Werkstatt")
+        werkstatt.code = "// @param tone 1000 100 10000 exp Hz\n// @param steps 4 1 8 int\nclass Processor {}"
+        expect(native(werkstatt.parameter("tone"), "value", 2000)).toBeCloseTo(2000, 0)
+        expect(native(werkstatt.parameter("steps"), "value", 3)).toBe(3)
+        const lfo = project.addModulator("LFO")
+        const lane = lfo.addValueTrack(lfo, "rateAbsolute")
+        expect(lane.addRegion({duration: PPQN.Bar}).addEvent({position: 0, nativeValue: 2.5}).nativeValue).toBeCloseTo(2.5, 3)
+        expect(lfo.addValueTrack(lfo, "rateSync").addRegion({duration: PPQN.Bar}).addEvent({position: 0, nativeValue: 8}).nativeValue).toBe(8)
+        expect(lfo.addValueTrack(lfo, "shape").addRegion({duration: PPQN.Bar}).addEvent({position: 0, nativeValue: 3}).nativeValue).toBe(3)
+        expect(() => native(shaper, "equation", 2)).toThrow(/not a parameter/)
+    })
 })
 
 describe("Marker positions", () => {

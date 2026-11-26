@@ -2367,7 +2367,10 @@ export interface ValueEvent {
     value: unitValue
     /**
      * The same value in the automated parameter's native unit (Hz, dB, seconds, ...), converted with the
-     * parameter's own curve. See {@link ParameterInfo}. Booleans read as 0 or 1
+     * parameter's own curve. See {@link ParameterInfo}. Works for every automatable parameter: floats in their unit,
+     * integers and choice indices as the integer (LFO `shape` 0-4, `rateSync` index), booleans as 0 or 1 (0.5 and
+     * above is on), script device `@param`s in their declared unit. Choices given by name (e.g. Waveshaper
+     * `equation`) and `enabled` cannot be automated
      */
     nativeValue: number
     /** Interpolation towards the next event */
@@ -2726,7 +2729,19 @@ export interface KeyEvent {
     position: ppqn
     /** Root pitch class (0 to 11, 0 = C) */
     root: int
-    /** Scale as a 12-bit mask, bit i set when the note i semitones above the root is in the scale (Major = 0b101010110101) */
+    /**
+     * Scale as a 12-bit mask: bit i (value 2^i) is set when the note i semitones above the root is in the scale,
+     * so the mask is the sum of 2^interval. The stock scales: Major 2741 (0b101010110101), Natural Minor 1453
+     * (0b010110101101), Harmonic Minor 2477, Melodic Minor 2733, Dorian 1709, Phrygian 1451, Lydian 2773,
+     * Mixolydian 1717, Locrian 1387, Pentatonic Major 661, Pentatonic Minor 1193, Blues 1257, Whole Tone 1365,
+     * Diminished 2925, Augmented 2457
+     * @example
+     * ```ts
+     * const mask = (...intervals: Array<number>) => intervals.reduce((bits, interval) => bits | (1 << interval), 0)
+     * project.keyTrack.root = 9                          // A
+     * project.keyTrack.scale = mask(0, 2, 3, 5, 7, 8, 10) // natural minor = 1453
+     * ```
+     */
     scale: int
     /** Remove the event */
     remove(): void
@@ -2758,7 +2773,7 @@ export interface KeyTrack {
     enabled: boolean
     /** Root pitch class of the project key (0 to 11), applies before the first key change */
     root: int
-    /** Scale mask of the project key, applies before the first key change */
+    /** Scale mask of the project key, applies before the first key change (Major 2741, Natural Minor 1453, see {@link KeyEvent.scale}) */
     scale: int
     /** All key changes sorted by position */
     readonly events: ReadonlyArray<KeyEvent>
@@ -3045,7 +3060,14 @@ export interface LfoModulator extends Modulator {
     readonly kind: "LFO"
     /** Shape (0-4): Sine, Triangle, Saw up, Saw down, Square */
     shape: 0 | 1 | 2 | 3 | 4
-    /** Synced rate index (0 = free running, 1-12): 8 bars, 4 bars, 2 bars, 1 bar, 1/2, 1/4, 1/6, 1/8, 1/12, 1/16, 1/24, 1/32 (default 4) */
+    /**
+     * Synced rate index (0 = free running, 1-12): 8 bars, 4 bars, 2 bars, 1 bar, 1/2, 1/4, 1/6, 1/8, 1/12, 1/16,
+     * 1/24, 1/32 (default 4). One cycle lasts that fraction of a whole note, so the triplets are 1/6 (quarter
+     * triplet), 1/12 (8th triplet) and 1/24 (16th triplet). There are no dotted rates: for one use `rateSync: 0`
+     * and `rateAbsolute = bpm / 60 / beats` with beats per cycle 3 (dotted half), 1.5 (dotted quarter), 0.75
+     * (dotted 8th) or 0.375 (dotted 16th), e.g. a dotted 8th at 120 bpm is 2.667 Hz. A free rate does not follow
+     * tempo changes
+     */
     rateSync: int
     /** Free running rate in Hz (0 to 10, used when rateSync is 0) */
     rateAbsolute: float

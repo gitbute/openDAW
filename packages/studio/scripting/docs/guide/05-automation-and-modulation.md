@@ -17,6 +17,11 @@ A point takes its value either as `nativeValue`, in the parameter's own unit (Hz
 parameter's real curve (see {@link ParameterInfo}). Reading `event.nativeValue` converts back. Two points at the
 same position form a step.
 
+`nativeValue` works for every automatable parameter: floats in their unit (Hz, dB, ms, ...), integer parameters and
+choices kept as an index (LFO `shape` 0-4, `rateSync`, Crusher `bits`) as that integer, booleans (`mute`, `solo`)
+as 0 or 1 (0.5 and above is on), script device `@param`s in their declared unit. Choices set by name, such as the
+Waveshaper `equation`, and a device's `enabled` cannot be automated.
+
 Filter sweep in Hz:
 
 ```ts
@@ -82,6 +87,17 @@ steps.assign(drums.instrument.slots[0], "pitch", 0.5)
 
 Modulator parameters and assignment depths can be automated as well: `modulator.addValueTrack(modulator,
 "rateAbsolute")` or `modulator.addValueTrack(modulation, "depth")`.
+
+`rateSync` picks a cycle length from a fixed list (1 = 8 bars ... 12 = 1/32, see {@link LfoModulator.rateSync}).
+Triplets are in the list: 7 = 1/6 (quarter triplet), 9 = 1/12 (8th triplet), 11 = 1/24 (16th triplet). Dotted
+rates are not; run the modulator free with `rateSync: 0` and compute the rate from the tempo:
+
+```ts
+const beats = 0.75 // dotted 8th; dotted quarter 1.5, dotted 16th 0.375
+const lfo = project.addModulator("LFO", {rateSync: 0, rateAbsolute: project.bpm / 60 / beats})
+```
+
+A free rate does not follow tempo changes.
 
 ## Tempo
 
