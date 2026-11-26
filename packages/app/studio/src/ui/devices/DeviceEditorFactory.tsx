@@ -21,6 +21,11 @@ import {
     ModularDeviceBox,
     NanoDeviceBox,
     NeuralAmpDeviceBox,
+    WclapDeviceBox,
+    WclapInstrumentBox,
+    WclapMidiEffectBox,
+    NoteFilterDeviceBox,
+    ScaleMatrixDeviceBox,
     PitchDeviceBox,
     InstrumentCompositeBox,
     PlayfieldDeviceBox,
@@ -37,6 +42,7 @@ import {
     NeonDeviceBox,
     TubularDeviceBox,
     CubedDeviceBox,
+    KorpusDeviceBox,
     VaporisateurDeviceBox,
     VelocityDeviceBox,
     VocoderDeviceBox,
@@ -70,6 +76,11 @@ import {
     ModularDeviceBoxAdapter,
     NanoDeviceBoxAdapter,
     NeuralAmpDeviceBoxAdapter,
+    WclapDeviceBoxAdapter,
+    WclapInstrumentBoxAdapter,
+    WclapMidiEffectBoxAdapter,
+    NoteFilterDeviceBoxAdapter,
+    ScaleMatrixDeviceBoxAdapter,
     PitchDeviceBoxAdapter,
     InstrumentCompositeBoxAdapter,
     PlayfieldDeviceBoxAdapter,
@@ -86,6 +97,7 @@ import {
     NeonDeviceBoxAdapter,
     TubularDeviceBoxAdapter,
     CubedDeviceBoxAdapter,
+    KorpusDeviceBoxAdapter,
     VaporisateurDeviceBoxAdapter,
     VelocityDeviceBoxAdapter,
     VocoderDeviceBoxAdapter,
@@ -100,9 +112,12 @@ import {ModularDeviceEditor} from "@/ui/devices/audio-effects/ModularDeviceEdito
 import {asDefined, Lifecycle} from "@opendaw/lib-std"
 import {Box} from "@opendaw/lib-box"
 import {PitchDeviceEditor} from "./midi-effects/PitchDeviceEditor"
+import {NoteFilterDeviceEditor} from "./midi-effects/NoteFilterDeviceEditor"
+import {ScaleMatrixDeviceEditor} from "./midi-effects/ScaleMatrixDeviceEditor"
 import {TapeDeviceEditor} from "@/ui/devices/instruments/TapeDeviceEditor.tsx"
 import {VaporisateurDeviceEditor} from "@/ui/devices/instruments/VaporisateurDeviceEditor.tsx"
 import {CubedDeviceEditor} from "@/ui/devices/instruments/CubedDeviceEditor.tsx"
+import {KorpusDeviceEditor} from "@/ui/devices/instruments/KorpusDeviceEditor.tsx"
 import {NeonDeviceEditor} from "@/ui/devices/instruments/NeonDeviceEditor.tsx"
 import {TubularDeviceEditor} from "@/ui/devices/instruments/TubularDeviceEditor.tsx"
 import {AudioBusEditor} from "@/ui/devices/AudioBusEditor.tsx"
@@ -129,6 +144,7 @@ import {TidalDeviceEditor} from "@/ui/devices/audio-effects/TidalDeviceEditor"
 import {ConvolverDeviceEditor} from "@/ui/devices/audio-effects/ConvolverDeviceEditor"
 import {DattorroReverbDeviceEditor} from "@/ui/devices/audio-effects/DattorroReverbDeviceEditor"
 import {NeuralAmpDeviceEditor} from "@/ui/devices/audio-effects/NeuralAmpDeviceEditor"
+import {WclapDeviceEditor} from "@/ui/devices/audio-effects/WclapDeviceEditor"
 import {VocoderDeviceEditor} from "@/ui/devices/audio-effects/VocoderDeviceEditor"
 import {WaveshaperDeviceEditor} from "@/ui/devices/audio-effects/WaveshaperDeviceEditor"
 import {SpielwerkDeviceEditor} from "@/ui/devices/midi-effects/SpielwerkDeviceEditor"
@@ -156,11 +172,29 @@ export namespace DeviceEditorFactory {
                                    adapter={service.project.boxAdapters.adapterFor(box, PitchDeviceBoxAdapter)}
                                    deviceHost={deviceHost}/>
             ),
+            visitNoteFilterDeviceBox: (box: NoteFilterDeviceBox) => (
+                <NoteFilterDeviceEditor lifecycle={lifecycle}
+                                        service={service}
+                                        adapter={service.project.boxAdapters.adapterFor(box, NoteFilterDeviceBoxAdapter)}
+                                        deviceHost={deviceHost}/>
+            ),
+            visitScaleMatrixDeviceBox: (box: ScaleMatrixDeviceBox) => (
+                <ScaleMatrixDeviceEditor lifecycle={lifecycle}
+                                         service={service}
+                                         adapter={service.project.boxAdapters.adapterFor(box, ScaleMatrixDeviceBoxAdapter)}
+                                         deviceHost={deviceHost}/>
+            ),
             visitVelocityDeviceBox: (box: VelocityDeviceBox) => (
                 <VelocityDeviceEditor lifecycle={lifecycle}
                                       service={service}
                                       adapter={service.project.boxAdapters.adapterFor(box, VelocityDeviceBoxAdapter)}
                                       deviceHost={deviceHost}/>
+            ),
+            visitWclapMidiEffectBox: (box: WclapMidiEffectBox) => (
+                <WclapDeviceEditor lifecycle={lifecycle}
+                                   service={service}
+                                   adapter={service.project.boxAdapters.adapterFor(box, WclapMidiEffectBoxAdapter)}
+                                   deviceHost={deviceHost}/>
             ),
             visitZeitgeistDeviceBox: (box: ZeitgeistDeviceBox) => (
                 <ZeitgeistDeviceEditor lifecycle={lifecycle}
@@ -199,6 +233,12 @@ export namespace DeviceEditorFactory {
                                    adapter={service.project.boxAdapters.adapterFor(box, CubedDeviceBoxAdapter)}
                                    deviceHost={deviceHost}/>
             ),
+            visitKorpusDeviceBox: (box: KorpusDeviceBox): JsxValue => (
+                <KorpusDeviceEditor lifecycle={lifecycle}
+                                    service={service}
+                                    adapter={service.project.boxAdapters.adapterFor(box, KorpusDeviceBoxAdapter)}
+                                    deviceHost={deviceHost}/>
+            ),
             visitVaporisateurDeviceBox: (box: VaporisateurDeviceBox): JsxValue => (
                 <VaporisateurDeviceEditor lifecycle={lifecycle}
                                           service={service}
@@ -210,6 +250,12 @@ export namespace DeviceEditorFactory {
                                      service={service}
                                      adapter={service.project.boxAdapters.adapterFor(box, NeonDeviceBoxAdapter)}
                                      deviceHost={deviceHost}/>
+            ),
+            visitWclapInstrumentBox: (box: WclapInstrumentBox): JsxValue => (
+                <WclapDeviceEditor lifecycle={lifecycle}
+                                   service={service}
+                                   adapter={service.project.boxAdapters.adapterFor(box, WclapInstrumentBoxAdapter)}
+                                   deviceHost={deviceHost}/>
             ),
             visitTubularDeviceBox: (box: TubularDeviceBox): JsxValue => (
                 <TubularDeviceEditor lifecycle={lifecycle}
@@ -387,6 +433,12 @@ export namespace DeviceEditorFactory {
                                        service={service}
                                        adapter={service.project.boxAdapters.adapterFor(box, NeuralAmpDeviceBoxAdapter)}
                                        deviceHost={deviceHost}/>
+            ),
+            visitWclapDeviceBox: (box: WclapDeviceBox) => (
+                <WclapDeviceEditor lifecycle={lifecycle}
+                                   service={service}
+                                   adapter={service.project.boxAdapters.adapterFor(box, WclapDeviceBoxAdapter)}
+                                   deviceHost={deviceHost}/>
             ),
             visitVocoderDeviceBox: (box: VocoderDeviceBox) => (
                 <VocoderDeviceEditor lifecycle={lifecycle}

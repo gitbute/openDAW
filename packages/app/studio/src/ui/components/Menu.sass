@@ -59,7 +59,7 @@ component
         display: flex
 
       &:not(.selectable)
-        color: var(--color-dark)
+        color: color-mix(in srgb, var(--color) 25%, transparent)
         pointer-events: none
 
       > div.header
@@ -179,6 +179,9 @@ component
 
           > span
             text-align: center
+
+            &:last-child
+              min-width: 1em
 
     > hr
       margin: 0.375em 0.75em

@@ -5,14 +5,18 @@ import {Pointers} from "@opendaw/studio-enums"
 import {
     AnyRegionBoxAdapter,
     BoxAdapters,
+    isGrooveBox,
     RegionAdapters,
     TrackBoxAdapter,
     TrackType,
+    TransferUtils,
     UnionBoxTypes
 } from "@opendaw/studio-adapters"
+import {RootBox} from "@opendaw/studio-boxes"
 import {ClipboardEntry, ClipboardHandler} from "../ClipboardManager"
 import {ClipboardUtils} from "../ClipboardUtils"
 import {RegionOverlapResolver} from "../../timeline/RegionOverlapResolver"
+import {DevicesClipboard} from "./DevicesClipboardHandler"
 
 type ClipboardRegions = ClipboardEntry<"regions">
 
@@ -110,9 +114,9 @@ export namespace RegionsClipboard {
                 Array.from(boxGraph.dependenciesOf(box, {
                     alwaysFollowMandatory: true,
                     stopAtResources: true,
-                    excludeBox: (dep: Box) => dep.ephemeral
+                    excludeBox: (dep: Box) => dep.ephemeral || isGrooveBox(dep) || dep.name === RootBox.ClassName
                 }).boxes))
-            const allBoxes = [...regionBoxes, ...dependencies]
+            const allBoxes = TransferUtils.withGrooves([...regionBoxes, ...dependencies])
             const metadata: RegionsMetadata = {minPosition, maxPosition, tracks: trackInfos}
             const data = ClipboardUtils.serializeBoxes(allBoxes, encodeMetadata(metadata))
             setPosition(maxPosition)
@@ -130,9 +134,9 @@ export namespace RegionsClipboard {
             },
             paste: (entry: ClipboardEntry): void => {
                 if (entry.type !== "regions" || !getEnabled()) {return}
-                const position = getPosition()
+                const pastePosition = Math.max(0, Math.floor(getPosition()))
                 const metadata = decodeMetadata(ClipboardUtils.extractMetadata(entry.data))
-                const positionOffset = Math.max(0, position) - metadata.minPosition
+                const positionOffset = pastePosition - metadata.minPosition
                 const allTracks = getTracks()
                 const focusedTrack = getFocusedTrack()
                 if (focusedTrack.isEmpty() || allTracks.length === 0) {return}
@@ -147,7 +151,6 @@ export namespace RegionsClipboard {
                 }
                 editing.modify(() => {
                     selection.deselectAll()
-                    const pastePosition = Math.max(0, position)
                     const pasteComplete = pastePosition + (metadata.maxPosition - metadata.minPosition)
                     const overlapSolvers = sourceTrackToTarget.values()
                         .map(({target}) => overlapResolver.fromRange(target, pastePosition, pasteComplete))
@@ -164,8 +167,10 @@ export namespace RegionsClipboard {
                                     return address.flatMap(addr => sourceTrackToTarget.opt(addr.uuid)
                                         .map(({target}) => target.box.clips.address))
                                 }
-                                return Option.None
+                                return DevicesClipboard.mapModulationPointer(pointer, address, boxGraph)
                             },
+                            keepUuid: DevicesClipboard.keepUuid,
+                            excludeBox: box => DevicesClipboard.excludeExistingModulator(box, boxGraph),
                             modifyBox: (box: Box) => {
                                 if (UnionBoxTypes.isRegionBox(box)) {
                                     const regionBox = UnionBoxTypes.asRegionBox(box)
@@ -174,6 +179,7 @@ export namespace RegionsClipboard {
                             }
                         }
                     )
+                    TransferUtils.normalizeGrooves(boxGraph, TransferUtils.among(boxes))
                     overlapSolvers.forEach(solver => solver())
                     const regionBoxes = boxes.filter(UnionBoxTypes.isRegionBox)
                     const adapters = regionBoxes.map(box => RegionAdapters.for(boxAdapters, box))

@@ -1,10 +1,13 @@
 export namespace DeviceManualUrls {
     // Audio Units
     export const AudioBus = "manuals/audio-bus"
+    export const Mastering = "manuals/mastering"
 
     // MIDI Effects
     export const Arpeggio = "manuals/devices/midi/arpeggio"
+    export const NoteFilter = "manuals/devices/midi/note-filter"
     export const Pitch = "manuals/devices/midi/pitch"
+    export const ScaleMatrix = "manuals/devices/midi/scale-matrix"
     export const Spielwerk = "manuals/devices/midi/spielwerk"
     export const Velocity = "manuals/devices/midi/velocity"
     export const Zeitgeist = "manuals/devices/midi/zeitgeist"
@@ -26,6 +29,7 @@ export namespace DeviceManualUrls {
     export const Revamp = "manuals/devices/audio/revamp"
     export const Modular = "manuals/devices/audio/modular"
     export const NeuralAmp = "manuals/devices/audio/neural-amp"
+    export const Wclap = "manuals/devices/audio/wclap"
     export const Vocoder = "manuals/devices/audio/vocoder"
     export const Waveshaper = "manuals/devices/audio/waveshaper"
     export const Werkstatt = "manuals/devices/audio/werkstatt"

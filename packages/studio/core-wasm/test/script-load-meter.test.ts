@@ -41,7 +41,7 @@ describe("script load meter", () => {
             update: 1, params: [], samples: [], pass: true,
             create: class {process() {clock += 4}} // pretend every block costs 4 ms (> 2.67 ms budget)
         }
-        const imports = new ScriptBridges(memory, engine, 48000, () => {}, meter).imports()
+        const imports = new ScriptBridges(memory, engine, 48000, () => {}, () => null, meter).imports()
         const handle = imports.host_script_create(0, 1, 0) as number
         for (let quantum = 0; quantum < 10; quantum++) {
             imports.host_script_audio(handle, 1024, 1536, 2048, 2560, 0, 128, 0, 0, 0, 120, 0)

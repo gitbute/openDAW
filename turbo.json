@@ -3,7 +3,8 @@
   "globalEnv": [
     "CI",
     "BRANCH_NAME",
-    "DEPLOY_ENV"
+    "DEPLOY_ENV",
+    "VITE_WCLAP_ORIGIN"
   ],
   "tasks": {
     "build": {
@@ -27,6 +28,18 @@
         ".env*",
         "$TURBO_ROOT$/crates/**",
         "!$TURBO_ROOT$/crates/target/**"
+      ],
+      "outputs": [
+        "dist/**"
+      ]
+    },
+    "@opendaw/studio-matchering#build": {
+      "dependsOn": [
+        "^build"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/crates/matchering/**"
       ],
       "outputs": [
         "dist/**"

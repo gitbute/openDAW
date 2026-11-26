@@ -188,6 +188,19 @@ export enum IconSymbol {
     StereoSplit,
     Tubular,
     Algorithm,
+    WebClap,
+    ZoomFit,
+    CodeClose,
+    CallMic,
+    CallMicOff,
+    CallCamera,
+    CallCameraOff,
+    CallScreen,
+    CallHand,
+    CallPhone,
+    CallHangup,
+    Broadcast,
+    PencilStep,
 }
 
 export namespace IconSymbol {

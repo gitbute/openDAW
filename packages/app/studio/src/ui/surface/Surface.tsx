@@ -14,8 +14,7 @@ import {
     Subscription,
     Terminable,
     TerminableOwner,
-    Terminator,
-    tryCatch
+    Terminator
 } from "@opendaw/lib-std"
 import {createElement, DomElement} from "@opendaw/lib-jsx"
 import {IconLibrary} from "@/ui/IconLibrary.tsx"
@@ -23,6 +22,7 @@ import {ErrorHandler} from "@/errors/ErrorHandler.ts"
 import {ValueTooltip} from "@/ui/surface/ValueTooltip.tsx"
 import {TextTooltip} from "./TextTooltip"
 import {FloatingTextInput} from "@/ui/components/FloatingTextInput.tsx"
+import {Layers} from "@/ui/surface/Layers.tsx"
 import {AnimationFrame, CssUtils, Events, Html, Keyboard} from "@opendaw/lib-dom"
 import {IconSymbol, initializeColors} from "@opendaw/studio-enums"
 import {DisplayPaint} from "@/ui/devices/DisplayPaint"
@@ -120,11 +120,9 @@ export class Surface implements TerminableOwner {
 
     readonly #terminator: Terminator
     readonly #ground: DomElement
-    readonly #flyout: DomElement
+    readonly #layers: Layers
     readonly #floating: DomElement
     readonly #toasts: DomElement
-    readonly #textTooltip: TextTooltip
-    readonly #valueTooltip: ValueTooltip
     readonly #pointer: Point
 
     private constructor(owner: WindowProxy, name: string, parent: Nullable<Surface>) {
@@ -136,19 +134,17 @@ export class Surface implements TerminableOwner {
         this.#terminator.own({terminate: () => owner.close()})
 
         this.#ground = <div className="ground"/>
-        this.#flyout = <div className="flyout"/>
+        this.#layers = Layers.root(this)
         this.#floating = <div className="flyout"/>
         this.#toasts = <div className="toasts"/>
-        this.#textTooltip = new TextTooltip(this)
-        this.#valueTooltip = new ValueTooltip(this)
         this.#pointer = Point.zero()
 
         owner.document.body.appendChild(
             <div className={className}>
                 <IconLibrary/>
                 {this.#ground}
-                {this.#flyout}
                 {this.#floating}
+                {this.#layers.flyout}
                 {this.#toasts}
             </div>
         )
@@ -163,41 +159,15 @@ export class Surface implements TerminableOwner {
     get name(): string {return this.#name}
     get pointer(): Readonly<Point> {return this.#pointer}
     get ground(): DomElement {return this.#ground}
-    get flyout(): DomElement {
-        const toRemove = Array.from(this.#flyout.children)
-        /**
-         * We need to postpone this due to an unexpected browser behavior.
-         * For some unknown reason <code>Html.empty(this.#flyout)</code> will lead to:
-         *
-         * NotFoundError: Failed to execute 'remove' on 'Element':
-         * The node to be removed is no longer a child of this node. Perhaps it was moved in a 'blur' event handler?
-         *
-         * If anybody can explain why this code thrown an error, I owe you a beer.
-         * The intention of this code is to allow only one flyout.
-         */
-        AnimationFrame.once(() => toRemove.forEach(element => {
-            const {status, error} = tryCatch(() => {if (element.isConnected) {element.remove()}})
-            if (status === "failure") {console.warn(error)}
-        }))
-        return this.#flyout
-    }
+    get layers(): Layers {return this.#layers}
+    get flyout(): DomElement {return this.#layers.flyout}
     get floating(): DomElement {return this.#floating}
-    get hasFlyout(): boolean {return this.#flyout.firstChild !== null}
+    get hasFlyout(): boolean {return this.#layers.hasFlyout}
     get owner(): Window {return this.#owner}
-    get width(): number {
-        // Firefox throws NS_ERROR_UNEXPECTED reading innerWidth off a stale WindowProxy (#1073), and the
-        // reported crash stack shows only this getter. Capture the caller chain, then rethrow (diagnostics only,
-        // no behaviour change) so the next occurrence reveals who reads a dead surface's width.
-        const {status, value, error} = tryCatch(() => this.#owner.innerWidth)
-        if (status === "failure") {
-            console.debug("Surface.width read failed", error, new Error("Surface.width caller").stack)
-            throw error
-        }
-        return value
-    }
+    get width(): number {return this.#owner.innerWidth}
     get height(): number {return this.#owner.innerHeight}
-    get textTooltip(): TextTooltip {return this.#textTooltip}
-    get valueTooltip(): ValueTooltip {return this.#valueTooltip}
+    get textTooltip(): TextTooltip {return this.#layers.textTooltip}
+    get valueTooltip(): ValueTooltip {return this.#layers.valueTooltip}
     get body(): HTMLElement {return this.#owner.document.body}
 
     close(): void {
@@ -208,20 +178,20 @@ export class Surface implements TerminableOwner {
         }
     }
 
-    new(width: int, height: int, id: string, name: string = "untitled"): Option<Surface> {
+    async new(width: int, height: int, id: string, name: string = "untitled", position?: Point): Promise<Option<Surface>> {
         const existing = Surface.#surfaceById.get(id)
         if (isDefined(existing)) {return panic(`${id} is already open`)}
         width = Math.min(this.#owner.innerWidth, width)
         height = Math.min(this.#owner.innerHeight, height)
-        const x = (this.#owner.innerWidth - width) >> 1
-        const y = (this.#owner.innerHeight - height) >> 1
+        const x = isDefined(position) ? position.x : (this.#owner.innerWidth - width) >> 1
+        const y = isDefined(position) ? position.y : (this.#owner.innerHeight - height) >> 1
         const features: WindowFeatures = {
             left: x, top: y, width, height,
             toolbar: 0, location: 0, directories: 0, status: 0,
             menubar: 0, titlebar: 0, scrollbars: 0, resizable: 1
         }
-        const owner = this.#owner.open(undefined, id, stringifyFeatures(features))
-        if (owner === null) {return Option.None}
+        const owner = this.#owner.open(POPOUT_URL, id, stringifyFeatures(features))
+        if (owner === null || !await whenLoaded(owner)) {return Option.None}
         owner.name = name
         owner.document.title = name
         this.#copyHeadElements(owner)
@@ -328,6 +298,8 @@ export class Surface implements TerminableOwner {
                     }
                 }
                 Surface.#surfacesByWindow.delete(this.#owner)
+                this.#layers.textTooltip.forceHide()
+                this.#layers.valueTooltip.forceHide()
                 this.#terminator.terminate()
                 this.#adoptAnimationFrame()
             }, {capture: true, once: true}),
@@ -377,6 +349,22 @@ type WindowFeatures = {
     location: number
     status: number
 }
+
+// a real document, not about:blank: Firefox skips the service worker for workers of cross-origin frames in about:blank
+const POPOUT_URL = `${import.meta.env.BASE_URL}popout.html`
+
+const whenLoaded = (owner: WindowProxy): Promise<boolean> => new Promise(resolve => {
+    const check = () => {
+        if (owner.closed) {
+            resolve(false)
+        } else if (owner.location.href !== "about:blank" && owner.document.readyState === "complete") {
+            resolve(true)
+        } else {
+            setTimeout(check, 10)
+        }
+    }
+    check()
+})
 
 const stringifyFeatures = (features: WindowFeatures): string =>
     Object.entries(features).map(([key, value]: [string, number]) => `${key}=${value}`).join(",")

@@ -3,8 +3,8 @@ import {createElement, JsxValue} from "@opendaw/lib-jsx"
 import {MenuItem} from "@opendaw/studio-core"
 import {Menu} from "@/ui/components/Menu.tsx"
 import {Color, getOrProvide, isDefined, Option, Procedure, ValueOrProvider} from "@opendaw/lib-std"
-import {Surface} from "@/ui/surface/Surface.tsx"
-import {Html} from "@opendaw/lib-dom"
+import {Layers} from "@/ui/surface/Layers.tsx"
+import {AnimationFrame, Html} from "@opendaw/lib-dom"
 
 const className = Html.adoptStyleSheet(css, "MenuButton")
 
@@ -77,8 +77,9 @@ export const MenuButton =
                     const rect = button.getBoundingClientRect()
                     const menu = Menu.create(root, groupId)
                     menu.moveTo(rect[horizontal ?? "left"], rect.bottom + Menu.Padding)
-                    menu.attach(button.closest("dialog") ?? Surface.get(button).flyout)
+                    menu.attach(Layers.get(button).flyout)
                     menu.own({terminate: toggle})
+                    menu.own(AnimationFrame.add(() => {if (!button.isConnected) {menu.terminate()}}))
                     return Option.wrap(menu)
                 },
                 some: menu => {

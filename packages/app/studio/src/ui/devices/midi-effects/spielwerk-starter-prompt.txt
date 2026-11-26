@@ -13,8 +13,8 @@ class Processor {
 A generator function called on every audio block. Receives a unified event stream and yields output notes.
 
 block (timing and transport):
-- block.from  — start position on the timeline in ppqn, inclusive
-- block.to    — end position on the timeline in ppqn, exclusive
+- block.from  — start position in ppqn, inclusive (960 ppqn = 1 quarter note)
+- block.to    — end position in ppqn, exclusive
 - block.bpm   — current project tempo in beats per minute
 - block.flags — bitmask of transport state:
     1 = transporting (transport is active)
@@ -26,6 +26,13 @@ ppqn = pulses per quarter note, the same unit as the whole project timeline. Eve
 and duration below (block.from/to, event and yielded note position/duration) uses it:
 960 pulses = 1 quarter note (NOT 480), 240 = 1 sixteenth, 480 = 1 eighth, 3840 = 1 bar in 4/4.
 A sixteenth-note step grid: position = step * 240. Bar n (0-based) starts at n * 3840.
+
+Key and chord of the song (call them in process, not in the constructor):
+- this.keyAt(block.from) — the project key: { root, steps }. root is the pitch class 0–11 (0 = C),
+  steps are the scale's notes in semitones above the root, e.g. [0, 2, 4, 5, 7, 9, 11] for major.
+- this.chordAt(block.from) — the chord of the chord track, or null: { root, notes }. notes are semitones
+  above the root as voiced (inversion included), e.g. [0, 4, 7]. Play a note as 60 + root + note.
+Both return frozen shared objects and allocate nothing, so they are safe to call every block.
 
 events (unified stream of note-ons and note-offs):
 - An iterator of event objects in chronological order within [block.from, block.to)

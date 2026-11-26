@@ -3,7 +3,9 @@ import {
     AudioFileBox,
     BoxIO,
     CubedDeviceBox,
+    KorpusDeviceBox,
     NeonDeviceBox,
+    WclapInstrumentBox,
     TubularDeviceBox,
     MIDIOutputDeviceBox,
     NanoDeviceBox,
@@ -25,9 +27,9 @@ import {TrackType} from "../timeline/TrackType"
 
 export namespace InstrumentFactories {
     export const Tape: InstrumentFactory<void, TapeDeviceBox> = {
-        defaultName: "Tape",
+        defaultName: "Audio Track",
         defaultIcon: IconSymbol.Tape,
-        briefDescription: "Audio Player",
+        briefDescription: "Audio Playback",
         description: "Plays audio regions & clips",
         manualPage: DeviceManualUrls.Tape,
         trackType: TrackType.Audio,
@@ -105,6 +107,24 @@ export namespace InstrumentFactories {
         }
     }
 
+    export const Wclap: InstrumentFactory<void, WclapInstrumentBox> = {
+        defaultName: "WebCLAP",
+        defaultIcon: IconSymbol.WebClap,
+        briefDescription: "WebCLAP Plugin",
+        description: "Hosts a CLAP instrument compiled to WebAssembly (WebCLAP bundle)",
+        manualPage: DeviceManualUrls.Wclap,
+        trackType: TrackType.Notes,
+        create: (boxGraph: BoxGraph<BoxIO.TypeMap>,
+                 host: Field<Pointers.InstrumentHost | Pointers.AudioOutput>,
+                 name: string,
+                 icon: IconSymbol,
+                 _attachment?: void): WclapInstrumentBox =>
+            WclapInstrumentBox.create(boxGraph, UUID.generate(), box => {
+                box.label.setValue(name)
+                box.icon.setValue(IconSymbol.toName(icon))
+                box.host.refer(host)
+            })
+    }
     export const Neon: InstrumentFactory<void, NeonDeviceBox> = {
         defaultName: "Neon",
         defaultIcon: IconSymbol.Neon,
@@ -153,6 +173,26 @@ export namespace InstrumentFactories {
                  icon: IconSymbol,
                  _attachment?: void): CubedDeviceBox =>
             CubedDeviceBox.create(boxGraph, UUID.generate(), box => {
+                box.label.setValue(name)
+                box.icon.setValue(IconSymbol.toName(icon))
+                box.host.refer(host)
+            })
+    }
+
+
+    export const Korpus: InstrumentFactory<void, KorpusDeviceBox> = {
+        defaultName: "Korpus",
+        defaultIcon: IconSymbol.DrumSet,
+        briefDescription: "Physical Modelling",
+        description: "Struck, plucked, blown and bowed physical models",
+        manualPage: "manuals/devices/instruments/korpus",
+        trackType: TrackType.Notes,
+        create: (boxGraph: BoxGraph<BoxIO.TypeMap>,
+                 host: Field<Pointers.InstrumentHost | Pointers.AudioOutput>,
+                 name: string,
+                 icon: IconSymbol,
+                 _attachment?: void): KorpusDeviceBox =>
+            KorpusDeviceBox.create(boxGraph, UUID.generate(), box => {
                 box.label.setValue(name)
                 box.icon.setValue(IconSymbol.toName(icon))
                 box.host.refer(host)
@@ -266,9 +306,8 @@ export namespace InstrumentFactories {
         }
     }
 
-    // MIDI Output is wired at unit level only
     export const isLayerInstrument = (factory: InstrumentFactory<any, any>): boolean =>
-        factory.trackType === TrackType.Notes && factory !== MIDIOutput
+        factory.trackType === TrackType.Notes
 
     export const Tubular: InstrumentFactory<void, TubularDeviceBox> = {
         defaultName: "Tubular",
@@ -291,11 +330,13 @@ export namespace InstrumentFactories {
             })
     }
 
-    export const Named = {Apparat, Cubed, InstrumentComposite, Neon, Tubular, MIDIOutput, Nano, Playfield, Soundfont, Tape, Vaporisateur}
+    export const Named = {Apparat, Cubed, InstrumentComposite, Korpus, Neon, Tubular, MIDIOutput, Nano, Playfield, Soundfont, Tape, Vaporisateur, Wclap}
     export type Keys = keyof typeof Named
+    export const Sorted: ReadonlyArray<[Keys, InstrumentFactory]> = (Object.entries(Named) as Array<[Keys, InstrumentFactory]>)
+        .sort(([, a], [, b]) => a.defaultName.localeCompare(b.defaultName))
 
     export const keyOfBox = (box: Box): Optional<Keys> => {
-        const stripped = box.name.replace(/DeviceBox$/, "").replace(/Box$/, "")
+        const stripped = box.name.replace(/(Device|Instrument)?Box$/, "")
         return Object.hasOwn(Named, stripped) ? stripped as Keys : undefined
     }
 
