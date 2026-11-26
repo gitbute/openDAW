@@ -1,10 +1,10 @@
 import {asInstanceOf, int, isDefined, Optional, Procedure, Subscription, TimeSpan, UUID} from "@opendaw/lib-std"
-import {Wait} from "@opendaw/lib-runtime"
+import {Promises, Wait} from "@opendaw/lib-runtime"
 import {Box, BoxGraph} from "@opendaw/lib-box"
 import {WclapDeviceBox, WclapInstrumentBox, WclapMidiEffectBox, WclapParameterBox} from "@opendaw/studio-boxes"
 import type {JsonObject} from "@opendaw/studio-codex"
 
-type PluginBox = WclapDeviceBox | WclapInstrumentBox | WclapMidiEffectBox
+export type PluginBox = WclapDeviceBox | WclapInstrumentBox | WclapMidiEffectBox
 
 export type PluginStatus = { readonly state: "loading" | "ready" | "failed", readonly message: string }
 
@@ -23,22 +23,61 @@ export namespace WclapPlugins {
 
     const round = (value: number): number => Number.parseFloat(value.toPrecision(4))
 
-    export const parameters = (box: PluginBox): ReadonlyArray<JsonObject> => box.parameters.pointerHub.incoming()
+    export const Usage = "device.parameter(\"<path or id>\").value = x (plugin units, min..max) | " +
+        "await device.parameter(\"<path>\").setText(\"<text>\") | unit.addValueTrack(device.parameter(\"<path>\"), \"value\")"
+
+    export type ParameterView = { readonly text: string, readonly steps: ReadonlyArray<{ readonly value: number, readonly text: string }> }
+
+    export const kindOf = (flags: number): string =>
+        (flags & (1 << 4)) !== 0 ? "bypass" : (flags & (1 << 16)) !== 0 ? "enum" : (flags & 1) !== 0 ? "stepped" : "continuous"
+
+    const automatable = (box: PluginBox): ReadonlyArray<WclapParameterBox> => box.parameters.pointerHub.incoming()
         .map(({box: paramBox}) => asInstanceOf(paramBox, WclapParameterBox))
         .filter(paramBox => (paramBox.flags.getValue() & NotAutomatable) === 0)
-        .map(paramBox => ({
-            label: paramBox.label.getValue(), value: round(paramBox.value.getValue()), min: round(paramBox.min.getValue()),
-            max: round(paramBox.max.getValue()), default: round(paramBox.defaultValue.getValue())
-        }))
 
-    export const card = (box: PluginBox, status: Optional<PluginStatus>): JsonObject => {
-        const listed = parameters(box)
+    // "module/label" as the scripting API names them, "#id" appended where that still repeats
+    export const paths = (boxes: ReadonlyArray<{ readonly id: number, readonly name: string, readonly module: string }>): ReadonlyArray<string> => {
+        const bases = boxes.map(({name, module}) => module.trim().length > 0 ? `${module.trim()}/${name}` : name)
+        return bases.map((base, index) => bases.filter(other => other === base).length > 1 ? `${base}#${boxes[index].id}` : base)
+    }
+
+    export const describe = (entries: ReadonlyArray<{
+        readonly id: number, readonly name: string, readonly module: string, readonly flags: number,
+        readonly value: number, readonly min: number, readonly max: number, readonly defaultValue: number
+    }>, views: ReadonlyMap<number, ParameterView> = new Map()): ReadonlyArray<JsonObject> => {
+        const named = paths(entries)
+        return entries.map(({id, flags, value, min, max, defaultValue}, index) => {
+            const view = views.get(id)
+            const kind = kindOf(flags)
+            return {
+                path: named[index], id, value: round(value), ...(isDefined(view) && view.text.length > 0 ? {text: view.text} : {}),
+                min: round(min), max: round(max), default: round(defaultValue), ...(kind !== "continuous" ? {kind} : {}),
+                ...(isDefined(view) && view.steps.length > 0 ? {steps: view.steps.map(step => `${round(step.value)}=${step.text}`).join("|")} : {})
+            }
+        })
+    }
+
+    const entriesOf = (box: PluginBox) => automatable(box).map(paramBox => ({
+        id: paramBox.clapId.getValue() >>> 0, name: paramBox.label.getValue(), module: paramBox.module.getValue(),
+        flags: paramBox.flags.getValue(), value: paramBox.value.getValue(), min: paramBox.min.getValue(),
+        max: paramBox.max.getValue(), defaultValue: paramBox.defaultValue.getValue()
+    }))
+
+    export const parameters = (box: PluginBox, views: ReadonlyMap<number, ParameterView> = new Map()): ReadonlyArray<JsonObject> =>
+        describe(entriesOf(box), views)
+
+    // the current values, to ask the plugin for their texts
+    export const values = (box: PluginBox): ReadonlyArray<{ id: number, value: number }> =>
+        entriesOf(box).map(({id, value}) => ({id, value}))
+
+    export const card = (box: PluginBox, status: Optional<PluginStatus>, views: ReadonlyMap<number, ParameterView> = new Map()): JsonObject => {
+        const listed = parameters(box, views)
         return {
             device: box.label.getValue(), clapId: box.clapId.getValue(), uuid: UUID.toString(box.address.uuid),
             ...(isDefined(status) ? {state: status.state, ...(status.message.length > 0 ? {message: status.message} : {})} : {}),
             parameters: listed.slice(0, MaxParameters),
-            ...(listed.length > MaxParameters ? {more: `${listed.length - MaxParameters} more parameters`} : {}),
-            ...(listed.length > 0 ? {usage: "device.parameter(\"<label>\").value = x; unit.addValueTrack(device.parameter(\"<label>\"), \"value\")"} : {})
+            ...(listed.length > MaxParameters ? {more: `${listed.length - MaxParameters} more parameters: device.parameters`} : {}),
+            ...(listed.length > 0 ? {usage: Usage} : {})
         }
     }
 
@@ -72,12 +111,21 @@ export namespace WclapPlugins {
         })
 
     const Pending: PluginStatus = {
-        state: "loading", message: "still loading: read device.parameters in a later run_script or device_reference({device: \"wclap:<clapId>\"})"
+        state: "loading", message: "still loading: await device.ready() in a script reads the parameters without waiting"
+    }
+
+    // the texts and steps the plugin shows for a box's parameters
+    export type Inspect = (box: PluginBox) => Promise<ReadonlyMap<number, ParameterView>>
+
+    const viewsOf = async (box: PluginBox, inspect: Optional<Inspect>): Promise<ReadonlyMap<number, ParameterView>> => {
+        if (!isDefined(inspect) || automatable(box).length === 0) {return new Map()}
+        const result = await Promises.tryCatch(inspect(box))
+        return result.status === "resolved" ? result.value : new Map()
     }
 
     // waits (bounded) until the new plugins are loaded and their parameters arrived, then describes them
     export const settle = async (boxGraph: BoxGraph, statusOf: PluginStatusSource, uuids: ReadonlyArray<UUID.Bytes>,
-                                 timeout: TimeSpan = TimeSpan.seconds(20)): Promise<ReadonlyArray<JsonObject>> => {
+                                 timeout: TimeSpan = TimeSpan.seconds(20), inspect?: Inspect): Promise<ReadonlyArray<JsonObject>> => {
         const started = Date.now()
         const pending = (uuid: UUID.Bytes): boolean => {
             const box = findBox(boxGraph, uuid)
@@ -90,7 +138,7 @@ export namespace WclapPlugins {
                 await Wait.timeSpan(TimeSpan.millis(100))
             }
             const box = findBox(boxGraph, uuid)
-            return isDefined(box) ? [card(box, status ?? Pending)] : []
+            return isDefined(box) ? [card(box, status ?? Pending, await viewsOf(box, inspect))] : []
         }))
         return cards.flat()
     }
