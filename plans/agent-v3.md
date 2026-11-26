@@ -316,6 +316,17 @@ Missing information: tonal-balance target for the genre without importing a refe
 noticeable in the mix (vinyl at -43 LUFS under -13 LUFS); wow/flutter depth in cents and rate; no sampled Rhodes,
 upright bass or jazz guitar soundfont.
 
+Trace profile (`node scripts/agent/trace-profile.mjs <start> [end]`: time, result size, timeline per call):
+- Wall 604 s, tools only ~80 s (listen 4.5 s avg, max 12 s for 16 bars + stems; everything else < 1 s). About 85%
+  of the time is model thinking/writing -> speed comes from less context and fewer round trips, not faster tools.
+- Context: device_reference Apparat 49k chars + Werkstatt 47k chars (~25k tokens, carried in every later call),
+  browse samples limit 200 = 28k, listen avg 8k (max 14k). Tokens: 17.7M cache read, 155k output.
+  -> compact mode for script-device cards is the biggest context lever; cap browse defaults.
+- Workarounds seen: temporary units AudK/AudS to audition samples (147-217 s); preset rename "DL RHODES4" broke a
+  listen and needed a rename back (322-330 s). Only 2 web searches, no subagents for lofi.
+- api_reference members: used 8x, no reflection workarounds anymore; sidechain, relate, findAudioEffect, setText
+  worked first time.
+
 Top 5 wishes (lofi):
 1. Real sampled instruments and audition-friendly samples: multisampled Rhodes/Wurli, felt piano, upright bass,
    nylon/jazz guitar soundfonts, vinyl and room-tone textures; 'sound' playback of sample: ids; descriptors in browse.
