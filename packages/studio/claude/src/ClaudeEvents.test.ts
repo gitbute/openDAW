@@ -4,6 +4,7 @@ import {Nullable} from "@opendaw/lib-std"
 import {CodexJson} from "@opendaw/studio-codex"
 import type {CodexSessionEvent, JsonObject, JsonValue} from "@opendaw/studio-codex"
 import {ClaudeEventMapper} from "./ClaudeEvents"
+import {ClaudeThreadMessages} from "./server/ClaudeThread"
 
 const fixture = (name: string): ReadonlyArray<JsonObject> => {
     const parsed: JsonValue = JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8"))
@@ -57,6 +58,19 @@ describe("ClaudeEventMapper with a recorded tool turn", () => {
         expect(usage.usage.outputTokens).toBe(87)
         const completed = ofType(events, "turnCompleted")
         expect(completed).toEqual([{type: "turnCompleted", threadId: "thread-1", turnId: "turn-1", status: "completed", error: null}])
+    })
+})
+
+describe("turn cost", () => {
+    it("reports the turn's share of the session total, and the total separately", () => {
+        const [usage] = ofType(run([result({total_cost_usd: 4.292, turn_cost_usd: 0.031})]), "usage")
+        expect(usage.usage.costUsd).toBeCloseTo(0.031)
+        expect(usage.usage.sessionCostUsd).toBeCloseTo(4.292)
+    })
+    it("derives each turn from the running total, restarting with a fresh process", () => {
+        expect(ClaudeThreadMessages.turnCost(4.292, 4.261)).toBeCloseTo(0.031)
+        expect(ClaudeThreadMessages.turnCost(0.2, 0)).toBeCloseTo(0.2)
+        expect(ClaudeThreadMessages.turnCost(0.05, 4.292)).toBeCloseTo(0.05)
     })
 })
 

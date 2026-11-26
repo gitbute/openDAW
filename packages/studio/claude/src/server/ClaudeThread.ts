@@ -75,6 +75,9 @@ export namespace ClaudeThreadMessages {
         }
     })
 
+    // total_cost_usd accumulates over the query's life; a smaller total means a fresh process
+    export const turnCost = (total: number, reported: number): number => total >= reported ? total - reported : total
+
     // Only what the tab maps to events: drops partial tool input, signatures and housekeeping messages.
     export const forwarded = (message: SDKMessage): boolean => {
         switch (message.type) {
@@ -110,6 +113,7 @@ export class ClaudeThread {
     #running = false
     #closed = false
     #callNumber = 0
+    #reportedCost = 0
 
     constructor(id: string, config: ClaudeThreadConfig, mode: ClaudeThreadMode, context: ClaudeThreadContext) {
         this.id = id
@@ -250,6 +254,13 @@ export class ClaudeThread {
     #onMessage(message: SDKMessage): void {
         if (message.type === "result" && (message.queued_turn_count ?? 0) === 0) {this.#running = false}
         if (!ClaudeThreadMessages.forwarded(message)) {return}
-        this.#client?.send(JSON.stringify({type: "message", threadId: this.id, message}))
+        const sent = message.type === "result" ? {...message, turn_cost_usd: this.#turnCost(message.total_cost_usd)} : message
+        this.#client?.send(JSON.stringify({type: "message", threadId: this.id, message: sent}))
+    }
+
+    #turnCost(total: number): number {
+        const cost = ClaudeThreadMessages.turnCost(total, this.#reportedCost)
+        this.#reportedCost = total
+        return cost
     }
 }
