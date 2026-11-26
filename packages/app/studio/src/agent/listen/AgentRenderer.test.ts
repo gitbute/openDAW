@@ -2,7 +2,7 @@ import {describe, expect, it} from "vitest"
 import {isDefined, Option, Terminable, UUID} from "@opendaw/lib-std"
 import {PPQN} from "@opendaw/lib-dsp"
 import {AudioBusFactory, ExportConfiguration, InstrumentFactories, ProjectSkeleton} from "@opendaw/studio-adapters"
-import {AudioSinkDeviceBox, AuxSendBox} from "@opendaw/studio-boxes"
+import {AudioSinkDeviceBox, AuxSendBox, CompressorDeviceBox} from "@opendaw/studio-boxes"
 import {AudioUnitType, Colors, IconSymbol} from "@opendaw/studio-enums"
 import type {Project, ProjectEnv} from "@opendaw/studio-core"
 import type {AgentRenderEngine} from "./AgentRenderer"
@@ -58,6 +58,7 @@ const fakeEngine = (captured: Array<Captured>, level: (stemIndex: number) => num
 
 // studio-core extends AudioWorkletNode at module load, so it is imported after the stub above
 const {AgentRenderer} = await import("./AgentRenderer")
+const {ListenTool} = await import("./ListenTool")
 
 describe("AgentRenderer", () => {
     it("renders mix and disambiguated stems in one pass over exactly the requested bars", async () => {
@@ -162,6 +163,41 @@ describe("AgentRenderer", () => {
         expect(withMessage.warnings).toContain("Keys: Runtime error: boom")
         await expect(AgentRenderer.render(project, {stems: ["Drums"]}, undefined, {engine: fakeEngine([], () => 0)}))
             .rejects.toThrow(/Unknown stem\(s\): Drums\. Available: Bass, Keys, Bass #2/)
+        project.terminate()
+    })
+    it("meters the gain reduction of compressors (with their sidechain) and maximizers per bar", async () => {
+        const {EffectFactories} = await import("@opendaw/studio-core")
+        const project = await createProject()
+        const [bass, keys] = project.rootBoxAdapter.audioUnits.adapters().filter(unit => !unit.isOutput)
+        const {compressor, maximizer} = project.editing.modify(() => {
+            const compressor = project.api.insertEffect(keys.box.audioEffects, EffectFactories.Compressor)
+            if (compressor instanceof CompressorDeviceBox) {compressor.sideChain.refer(bass.box)}
+            const maximizer = project.api.insertEffect(project.primaryAudioUnitBox.audioEffects, EffectFactories.Maximizer)
+            const bypassed = project.api.insertEffect(bass.box.audioEffects, EffectFactories.Compressor)
+            if (bypassed instanceof CompressorDeviceBox) {bypassed.enabled.setValue(false)}
+            return {compressor, maximizer}
+        }).unwrap()
+        const quanta = Math.ceil(4 * 48_000 / 128)
+        const requested: Array<string> = []
+        const engine: AgentRenderEngine = async (_source, configuration, _start, numberOfFrames, _rate, _abort, _message, _load, broadcasts) => {
+            requested.push(...broadcasts.devices)
+            broadcasts.onRecorded([
+                {uuid: UUID.toString(compressor.address.uuid), keys: [0], width: 3, quantumFrames: 128,
+                    values: Float32Array.from({length: quanta * 3}, (_value, index) =>
+                        index % 3 === 1 ? (Math.floor(index / 3) < quanta / 2 ? -6 : 0) : index % 3 === 0 ? -12 : -3)},
+                {uuid: UUID.toString(maximizer.address.uuid), keys: [0], width: 1, quantumFrames: 128,
+                    values: new Float32Array(quanta).fill(-2)}
+            ])
+            return Array.from({length: Object.keys(configuration.stems ?? {}).length * 2}, () => new Float32Array(numberOfFrames).fill(0.1))
+        }
+        const render = await AgentRenderer.render(project, {bars: {from: 1, to: 2}, stems: "none"}, undefined, {engine, sampleRate: 48_000})
+        expect(requested).toHaveLength(2)
+        const [ducking, limiter] = render.dynamics ?? []
+        expect(render.dynamics?.map(reading => reading.unit), "sorted by unit").toEqual(["Keys", "Master"])
+        expect(ducking).toMatchObject({unit: "Keys", device: "Compressor #1", sidechain: "Bass", grAvgDb: -3, grMaxDb: -6,
+            reducingShare: 0.5, grPerBar: [-6, 0], outputPeakDb: -3})
+        expect(limiter).toMatchObject({unit: "Master", device: "Maximizer #1", grAvgDb: -2, grPerBar: [-2, -2]})
+        expect(JSON.stringify(ListenTool.facts(render))).toContain("\"dynamics\"")
         project.terminate()
     })
 })

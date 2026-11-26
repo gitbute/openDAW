@@ -10,6 +10,17 @@ export interface OfflineEngineInitializeConfig {
     exportConfiguration?: ExportConfiguration
     variant?: Record<string, unknown> // extras for an alternative engine worker (e.g. the WASM artifacts url)
     profileScripts?: boolean
+    // device uuids whose live telemetry (meters, gain reduction) is recorded once per render quantum
+    recordBroadcasts?: ReadonlyArray<string>
+}
+
+// One telemetry package of a device, `width` floats per rendered quantum, quantum after quantum
+export interface RecordedBroadcast {
+    uuid: string
+    keys: ReadonlyArray<number>
+    width: number
+    quantumFrames: number
+    values: Float32Array
 }
 
 export interface ScriptDeviceLoad {
@@ -40,5 +51,6 @@ export interface OfflineEngineProtocol {
     render(config: OfflineEngineRenderConfig): Promise<Float32Array[]>
     step(samples: number): Promise<Float32Array[]>
     scriptLoad(): Promise<Nullable<ScriptLoadReport>>
+    recordedBroadcasts(): Promise<ReadonlyArray<RecordedBroadcast>>
     stop(): void
 }

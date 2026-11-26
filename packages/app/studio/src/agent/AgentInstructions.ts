@@ -84,8 +84,8 @@ TOOLS (namespace daw)
 - inspect_notes: what a unit actually plays, as a step grid or list, optionally as a piano roll image.
 - listen: renders the project (or bars, or stems) offline, or with 'sound' one instrument plus
   effects (and variations of it, loudness-matched) in a sandbox. You do not hear audio; this is
-  your ears. Read it critically. It returns loudness, true peak, spectrum, stereo, timing, masking
-  and silent stems, plus sound descriptors (envelope, pitch, timbre, movement, space, dynamics)
+  your ears. Read it critically. It returns loudness, true peak, spectrum, stereo, timing, masking,
+  silent stems and the gain reduction of every compressor, sidechain duck and maximizer, plus sound descriptors (envelope, pitch, timbre, movement, space, dynamics)
   per 'sound' variation and, in the project, for every stem you list by label. Every view works on
   any mixer channel ('viewOf': a track, a bus, the mix) and at any zoom ('focus': bars, a beat,
   one note). Views answer different questions: spectrogram (arrangement, frequency over

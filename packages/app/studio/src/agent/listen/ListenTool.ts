@@ -60,6 +60,9 @@ export namespace ListenTool {
         "Both return loudness (LUFS, LRA, true peak, crest), loudness per bar, spectrum regions and warnings (silent output, script device errors,",
         "NaN: Apparat/Werkstatt silence themselves after a throw or NaN); the project adds the 1/3-octave spectrum, stereo, timing, masking and",
         "the real-time CPU load of script devices.",
+        "'dynamics' meters every enabled Compressor (named sidechain = ducking) and Maximizer while it renders: gain reduction",
+        "average (over time with signal) and deepest in dB, the share of time reducing more than 0.5 dB, the average per bar,",
+        "and a compressor's output peak; in 'sound' per variation.",
         "Sound descriptors measure what makes a sound: per 'sound' variation, and in the project only for the stems you list by label",
         `(or with 'focus'; the mix when no stems render; up to ${DescribeBudgetSeconds} stem-seconds): ${SoundDescriptors.summaries().join("; ")}.`,
         "'focus' zooms views and descriptors into a time window or one note; 'viewOf' draws the views for any mixer channels (a track, a bus, the mix).",
@@ -221,6 +224,7 @@ export namespace ListenTool {
         ...(render.stems.length > 0 ? {stemSource: StemSource} : {}),
         silentStems: render.stems.filter(stem => stem.silent).map(stem => stem.label),
         ...DeviceLoad.facts(render.deviceLoad ?? []),
+        ...((render.dynamics ?? []).length > 0 ? {dynamics: [...(render.dynamics ?? [])]} : {}),
         warnings: [...render.warnings]
     })
 

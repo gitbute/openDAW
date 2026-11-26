@@ -126,6 +126,7 @@ export namespace SoundSource {
             gainToMatchDb: gainToMatch(entry, reference),
             lufsPerBar: ListenAnalysis.perBarOf(render.mix, render.sampleRate, render.barStartFrames),
             tailRmsDb: tailRmsDb(render),
+            ...((render.dynamics ?? []).length > 0 ? {dynamics: [...(render.dynamics ?? [])]} : {}),
             spectrumRegionsDb: ListenAnalysis.regionsOf(spectrum),
             ...(nonFinite > 0 ? {nonFiniteSamples: nonFinite} : {}),
             ...(deviceErrors.length > 0 ? {deviceErrors: [...deviceErrors]} : {}),

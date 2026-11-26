@@ -37,6 +37,7 @@ import {
     OfflineEngineProtocol,
     OfflineEngineRenderConfig,
     ProjectSkeleton,
+    RecordedBroadcast,
     ScriptLoadReport,
     SignalGraph,
     TransportAnchor,
@@ -59,6 +60,7 @@ import {QuantumStepper} from "./quantum-stepper"
 import {SilenceTail} from "./silence-tail"
 import {createWclapBridges, describeEngineTrap, drainResourceRequests, instantiateWasmEngine} from "./boot"
 import {ScriptLoadMeter} from "./script-load-meter"
+import {BroadcastRecorder} from "./broadcast-recorder"
 // TYPE-ONLY: the module computes its peak decay and RMS window from the `sampleRate` global when it is
 // EVALUATED, which only holds after `initialize` has set it. It is pulled in dynamically down there.
 import type {PeakBroadcaster} from "../../core-processors/src/PeakBroadcaster"
@@ -80,6 +82,7 @@ type EngineState = {
     readonly peaks: PeakBroadcaster
     readonly broadcasts: ReadonlyArray<Terminable>
     readonly scriptLoadMeter: Nullable<ScriptLoadMeter>
+    readonly broadcastRecorder: Nullable<BroadcastRecorder>
     totalFrames: int
     running: boolean
     // frames still to drop from the start: the settled delay compensation latency (-1 until settled)
@@ -374,8 +377,12 @@ Communicator.executor<OfflineEngineProtocol>(
             // `stemPairs` already counts the metronome stem, so the channel count and the staging read
             // below stay in step with what `set_stem_export` allocated.
             const numberOfChannels = stemPairs > 0 ? stemPairs * 2 : 2
+            const recordBroadcasts = config.recordBroadcasts ?? []
+            const broadcastRecorder = recordBroadcasts.length > 0
+                ? new BroadcastRecorder(engine, memory, recordBroadcasts, RenderQuantum) : null
             state = Option.wrap({
                 engine, memory, stateSender, pending, midi, broadcaster, analyser, peaks, broadcasts, scriptLoadMeter,
+                broadcastRecorder,
                 sampleRate: config.sampleRate,
                 numberOfChannels,
                 stems: stemPairs,
@@ -403,6 +410,7 @@ Communicator.executor<OfflineEngineProtocol>(
             settle(engineState)
             return engineState.stepper.step(numSamples, outputChannels => {
                 renderQuantum(engineState, outputChannels)
+                engineState.broadcastRecorder?.record()
                 stateSender.tryWrite()
                 return trimStart(engineState)
             })
@@ -452,6 +460,9 @@ Communicator.executor<OfflineEngineProtocol>(
         },
         async scriptLoad(): Promise<Nullable<ScriptLoadReport>> {
             return state.unwrap("state.scriptLoad").scriptLoadMeter?.report() ?? null
+        },
+        async recordedBroadcasts(): Promise<ReadonlyArray<RecordedBroadcast>> {
+            return state.unwrap("state.recordedBroadcasts").broadcastRecorder?.report() ?? []
         },
         stop() { state.unwrap("state.stop").running = false }
     }
