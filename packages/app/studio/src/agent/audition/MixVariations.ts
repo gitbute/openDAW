@@ -100,7 +100,8 @@ export namespace MixVariations {
         carrier.remove()
     }
 
-    const vary = async (host: ScriptHostProtocol, scripted: ProjectImpl, unit: InstrumentAudioUnit, {device, preset, code, params}: SoundSpec): Promise<void> => {
+    const vary = async (host: ScriptHostProtocol, scripted: ProjectImpl, unit: InstrumentAudioUnit, {device, preset, code, params}: SoundSpec,
+                        warnings: Optional<Array<string>>): Promise<void> => {
         const label = unit.label
         const api = new ApiImpl(host)
         const target = device?.replace(/^stock:/, "")
@@ -122,16 +123,16 @@ export namespace MixVariations {
             current.code = code
         }
         if (current.key === "Wclap") {
-            await AuditionSandbox.applyWclapParams(current, params, `params (${label})`)
+            await AuditionSandbox.applyWclapParams(current, params, `params (${label})`, warnings)
         } else {
-            AuditionSandbox.applyParams(current, params, `params (${label})`)
+            AuditionSandbox.applyParams(current, params, `params (${label})`, warnings)
         }
         if (unit.label !== label) {unit.label = label}
     }
 
-    /** The live project's copy with the variation applied, as a project the offline renderer takes. */
+    /** The live project's copy with the variation applied; unknown parameter paths land in `warnings` when given. */
     export const build = async (host: ScriptHostProtocol, env: ProjectEnv, source: Project, unitLabel: string,
-                                sound: SoundSpec): Promise<Project> => {
+                                sound: SoundSpec, warnings?: Array<string>): Promise<Project> => {
         const scripted = new ProjectImpl(host, ProjectSkeleton.decode(source.toArrayBuffer() as ArrayBuffer), "A/B")
         const unit = scripted.findInstrumentUnit(unitLabel)
         if (unit === null) {
@@ -139,7 +140,7 @@ export namespace MixVariations {
             return panic(`'${unitLabel}' is no instrument unit. Instrument units: ${labels}`)
         }
         if (NotePlayers.includes(unit.instrument.key)) {return panic(`'${unitLabel}' plays audio regions (${unit.instrument.key}), it has no instrument to swap`)}
-        await vary(host, scripted, unit, sound)
+        await vary(host, scripted, unit, sound, warnings)
         const skeleton = ProjectSkeleton.decode(ProjectSkeleton.encode(scripted.context.skeleton.boxGraph))
         return Project.fromSkeleton(env, skeleton)
     }

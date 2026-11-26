@@ -30,7 +30,7 @@ export type ListenToolDeps = {
     readonly views?: ReadonlyArray<ListenView>
     readonly stemCount?: (project: Project) => int
     readonly loadReference?: (uuid: string) => Promise<ReferenceAudio>
-    readonly buildVariation?: (source: Project, unit: string, sound: SoundSpec) => Promise<Project>
+    readonly buildVariation?: (source: Project, unit: string, sound: SoundSpec, warnings: Array<string>) => Promise<Project>
 }
 
 export type ProjectListen = {
@@ -367,7 +367,8 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
         return compared.status === "success" ? Attempts.ok(compared.value) : Attempts.err(`Reference comparison failed: ${ListenTool.describeError(compared.error)}`)
     }
     const buildVariation = deps.buildVariation ?? (isDefined(sandbox)
-        ? (source: Project, unit: string, sound: SoundSpec) => MixVariations.build(sandbox.host, sandbox.env(), source, unit, sound)
+        ? (source: Project, unit: string, sound: SoundSpec, warnings: Array<string>) =>
+            MixVariations.build(sandbox.host, sandbox.env(), source, unit, sound, warnings)
         : undefined)
     const listenSwap = async (swap: MixSwap, {bars: requestedBars, stems: listedStems, viewOf, relate, band, fields}: ProjectListen,
                               viewStems: ReadonlyArray<string>, viewKeys: ReadonlyArray<string>): Promise<AgentToolResult> => {
@@ -388,12 +389,15 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
         const overlaid = overlay.length === 1 && overlay[0] === ListenTool.MixTarget ? [swap.unit, ListenTool.MixTarget] : overlay
         const variations = [{label: MixVariations.CurrentLabel, sound: undefined}, ...swap.variations]
         const notes: Array<string> = []
-        type Rendered ={ label: string, render: Optional<AgentRender>, error: Optional<string>, seconds: number }
+        type Rendered = {
+            label: string, render: Optional<AgentRender>, error: Optional<string>, seconds: number, setup: ReadonlyArray<string>
+        }
         const rendered: Array<Rendered> = []
         for (const {label, sound} of variations) {
-            const built = isDefined(sound) ? await Promises.tryCatch(buildVariation(source, swap.unit, sound)) : undefined
+            const setup: Array<string> = []
+            const built = isDefined(sound) ? await Promises.tryCatch(buildVariation(source, swap.unit, sound, setup)) : undefined
             if (built?.status === "rejected") {
-                rendered.push({label, render: undefined, error: `Setup failed: ${ListenTool.describeError(built.error)}`, seconds: 0})
+                rendered.push({label, render: undefined, error: `Setup failed: ${ListenTool.describeError(built.error)}`, seconds: 0, setup})
                 continue
             }
             const target = built?.status === "resolved" ? built.value : source
@@ -402,8 +406,8 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
             if (target !== source) {target.terminate()}
             const elapsed = (performance.now() - started) / 1000
             rendered.push(result.status === "resolved"
-                ? {label, render: result.value, error: undefined, seconds: elapsed}
-                : {label, render: undefined, error: `Render failed: ${ListenTool.describeError(result.error)}`, seconds: elapsed})
+                ? {label, render: result.value, error: undefined, seconds: elapsed, setup}
+                : {label, render: undefined, error: `Render failed: ${ListenTool.describeError(result.error)}`, seconds: elapsed, setup})
         }
         const unitLower = swap.unit.toLowerCase()
         const wantsDescriptors = (fields?.includes("descriptors") ?? false)
@@ -442,9 +446,9 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
         const requested = viewsOf(viewKeys)
         if (requested.length > 0 && !supportsImages()) {notes.push("The current model does not accept images; views were skipped.")}
         const summaries: Array<JsonValue> = []
-        for (const {label, render: result, error, seconds: elapsed, analysis, sound} of measured) {
+        for (const {label, render: result, error, seconds: elapsed, analysis, sound, setup} of measured) {
             if (!isDefined(result) || !isDefined(analysis)) {
-                summaries.push({label, error: error ?? "analysis failed"})
+                summaries.push({label, error: error ?? "analysis failed", ...(setup.length > 0 ? {warnings: [...setup]} : {})})
                 continue
             }
             const lufs = unitLufsOf(analysis)
@@ -482,6 +486,7 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
                 ...(isDefined(analysis.loudnessDiagnosis) ? {loudnessDiagnosis: analysis.loudnessDiagnosis} : {}),
                 ...(dynamics.length > 0 ? {dynamics} : {}),
                 ...(deviceErrors.length > 0 ? {deviceErrors} : {}),
+                ...(setup.length > 0 ? {warnings: [...setup]} : {}),
                 ...(indices.length > 0 ? {images: indices} : {})
             })
         }

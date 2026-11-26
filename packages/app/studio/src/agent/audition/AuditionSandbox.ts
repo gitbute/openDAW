@@ -1,4 +1,4 @@
-import {int, isDefined, panic, tryCatch, UUID} from "@opendaw/lib-std"
+import {int, isDefined, Optional, panic, tryCatch, UUID} from "@opendaw/lib-std"
 import {PPQN} from "@opendaw/lib-dsp"
 import {ProjectSkeleton, ScriptCompiler} from "@opendaw/studio-adapters"
 import {ApparatDeviceBox, WerkstattDeviceBox} from "@opendaw/studio-boxes"
@@ -38,14 +38,21 @@ export namespace AuditionSandbox {
 
     const isScriptDevice = (device: AnyDevice): device is ScriptDevice => device.key === "Apparat" || device.key === "Werkstatt"
 
-    const assignPath = (device: AnyDevice, path: string, value: ParamSetting["value"], subject: string): void => {
+    // an unknown path is a warning (the render goes on without it) when the caller collects them, else it throws
+    const unknown = (warnings: Optional<Array<string>>, message: string): void => {
+        if (!isDefined(warnings)) {return panic(message)}
+        warnings.push(`${message} (skipped, the render ran without it)`)
+    }
+
+    const assignPath = (device: AnyDevice, path: string, value: ParamSetting["value"], subject: string,
+                        warnings: Optional<Array<string>>): void => {
         const segments = path.split(".")
         const last = segments.pop() ?? path
         let target: unknown = device
         for (const segment of segments) {
             const next: unknown = typeof target === "object" && isDefined(target) ? Reflect.get(target, segment) : undefined
             if (typeof next !== "object" || !isDefined(next)) {
-                return panic(`${subject} '${path}': '${segment}' is not a group. Paths: ${Fields.paths(device).join(", ")}`)
+                return unknown(warnings, `${subject} '${path}': '${segment}' is not a group. Paths: ${Fields.paths(device).join(", ")}`)
             }
             target = next
         }
@@ -54,26 +61,39 @@ export namespace AuditionSandbox {
         const name = segments.length === 0 ? subject : `${subject} ${segments.join(".")}`
         const applied = tryCatch(() => Props.apply(owner, {[last]: value}, name))
         if (applied.status === "failure") {
-            return panic(`${describeError(applied.error)}. Paths of ${device.key}: ${Fields.paths(device).join(", ")}`)
+            const message = `${describeError(applied.error)}. Paths of ${device.key}: ${Fields.paths(device).join(", ")}`
+            return describeError(applied.error).endsWith("unknown property") ? unknown(warnings, message) : panic(message)
         }
     }
 
-    export const applyParams = (device: AnyDevice, settings: ReadonlyArray<ParamSetting>, subject: string): void => {
+    export const applyParams = (device: AnyDevice, settings: ReadonlyArray<ParamSetting>, subject: string,
+                                warnings?: Array<string>): void => {
         settings.forEach(({path, value}) => {
-            if (!isScriptDevice(device)) {return assignPath(device, path, value, subject)}
+            if (!isScriptDevice(device)) {return assignPath(device, path, value, subject, warnings)}
             if (typeof value === "string") {return panic(`${subject} @param '${path}' needs a number, got '${value}'`)}
-            device.parameter(path).value = Number(value)
+            const parameter = tryCatch(() => device.parameter(path))
+            if (parameter.status === "failure") {return unknown(warnings, `${subject}: ${describeError(parameter.error)}`)}
+            parameter.value.value = Number(value)
         })
     }
 
     const isWclap = (device: string): device is `wclap:${string}` => device.startsWith("wclap:")
 
     // a WebCLAP loads for the sandbox (an instance of its own), its parameters by path, label or id, a text through the plugin
-    export const applyWclapParams = async (device: AnyWclapDevice, settings: ReadonlyArray<ParamSetting>, subject: string): Promise<void> => {
+    export const applyWclapParams = async (device: AnyWclapDevice, settings: ReadonlyArray<ParamSetting>, subject: string,
+                                           warnings?: Array<string>): Promise<void> => {
         await device.ready()
+        const targets = new Map<number, string>()
         for (const {path, value} of settings) {
             const parameter = tryCatch(() => device.parameter(path))
-            if (parameter.status === "failure") {return panic(`${subject}: ${describeError(parameter.error)}`)}
+            if (parameter.status === "failure") {
+                unknown(warnings, `${subject}: ${describeError(parameter.error)}`)
+                continue
+            }
+            const {id, path: resolved} = parameter.value
+            const twin = targets.get(id)
+            if (isDefined(twin)) {warnings?.push(`${subject}: '${twin}' and '${path}' both set '${resolved}', the last one wins`)}
+            targets.set(id, path)
             if (typeof value === "string") {
                 await parameter.value.setText(value)
             } else {
@@ -83,19 +103,19 @@ export namespace AuditionSandbox {
     }
 
     export const addEffect = async (host: ScriptHostProtocol, unit: InstrumentAudioUnit, {device, code, params}: EffectSpec,
-                                    index: int): Promise<void> => {
+                                    index: int, warnings?: Array<string>): Promise<void> => {
         const subject = `effects[${index}] (${device})`
         if (isWclap(device)) {
             const plugin = await new ApiImpl(host).add(device, unit)
             if (plugin.key !== "Wclap") {return panic(`${subject} is not an audio effect`)}
-            return applyWclapParams(plugin, params, subject)
+            return applyWclapParams(plugin, params, subject, warnings)
         }
         const effect = unit.addAudioEffect(device as keyof AudioEffects)
         if (isDefined(code)) {
             if (effect.key !== "Werkstatt") {return panic(`${subject}: 'code' needs a Werkstatt effect`)}
             effect.code = code
         }
-        applyParams(effect, params, subject)
+        applyParams(effect, params, subject, warnings)
     }
 
     const addNotes = (unit: InstrumentAudioUnit, notes: ReadonlyArray<AuditionNote>, bars: int): void => {
@@ -110,17 +130,18 @@ export namespace AuditionSandbox {
 
     // a WebCLAP instrument: 'preset' names one of the plugin's own presets, params by path, label or id
     const wclapUnit = async (host: ScriptHostProtocol, scripted: ProjectImpl, device: `wclap:${string}`,
-                             {preset, code, params}: SoundSpec): Promise<InstrumentAudioUnit> => {
+                             {preset, code, params}: SoundSpec, warnings: Optional<Array<string>>): Promise<InstrumentAudioUnit> => {
         if (isDefined(code)) {return panic(`'code' needs an Apparat instrument, the sound is ${device}`)}
         const plugin = await new ApiImpl(host).add(device, scripted)
         if (plugin.key !== "Wclap" || plugin.audioUnit.kind !== "instrument") {return panic(`${device} is not an instrument`)}
         plugin.audioUnit.label = UnitLabel
         if (isDefined(preset)) {await plugin.loadPreset(preset)}
-        await applyWclapParams(plugin, params, `params (${device})`)
+        await applyWclapParams(plugin, params, `params (${device})`, warnings)
         return plugin.audioUnit
     }
 
-    const stockUnit = async (host: ScriptHostProtocol, scripted: ProjectImpl, {device, preset, code, params}: SoundSpec): Promise<InstrumentAudioUnit> => {
+    const stockUnit = async (host: ScriptHostProtocol, scripted: ProjectImpl, {device, preset, code, params}: SoundSpec,
+                             warnings: Optional<Array<string>>): Promise<InstrumentAudioUnit> => {
         const unit = scripted.addInstrumentUnit((device ?? "Vaporisateur") as keyof Instruments, {label: UnitLabel})
         if (isDefined(preset)) {await new ApiImpl(host).applyPreset(unit, preset)}
         const instrument = unit.instrument
@@ -129,16 +150,19 @@ export namespace AuditionSandbox {
             instrument.code = code
         }
         if (instrument.key === "Apparat" && instrument.code.trim().length === 0) {return panic("Apparat needs 'code'")}
-        applyParams(instrument, params, `params (${instrument.key})`)
+        applyParams(instrument, params, `params (${instrument.key})`, warnings)
         return unit
     }
 
-    export const build = async (host: ScriptHostProtocol, env: ProjectEnv, {sound, effects, notes, bpm, bars}: SandboxSpec): Promise<Project> => {
+    /** The sandbox project; unknown parameter paths land in `warnings` when given, else they throw. */
+    export const build = async (host: ScriptHostProtocol, env: ProjectEnv, {sound, effects, notes, bpm, bars}: SandboxSpec,
+                                warnings?: Array<string>): Promise<Project> => {
         const scripted = new ProjectImpl(host, ProjectSkeleton.empty({createDefaultUser: true, createOutputMaximizer: false}), "Audition")
         scripted.bpm = bpm
         const {device} = sound
-        const unit = isDefined(device) && isWclap(device) ? await wclapUnit(host, scripted, device, sound) : await stockUnit(host, scripted, sound)
-        for (const [index, effect] of effects.entries()) {await addEffect(host, unit, effect, index)}
+        const unit = isDefined(device) && isWclap(device)
+            ? await wclapUnit(host, scripted, device, sound, warnings) : await stockUnit(host, scripted, sound, warnings)
+        for (const [index, effect] of effects.entries()) {await addEffect(host, unit, effect, index, warnings)}
         addNotes(unit, notes, bars)
         const skeleton = ProjectSkeleton.decode(ProjectSkeleton.encode(scripted.context.skeleton.boxGraph))
         return Project.fromSkeleton(env, skeleton)

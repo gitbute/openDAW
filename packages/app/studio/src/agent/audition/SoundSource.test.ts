@@ -245,7 +245,7 @@ describe("audition rendering", () => {
         expect(throws.deviceErrors).toEqual(["Sound: Runtime error: Error: boom"])
         expect(payloadOf(result).loudnessMatch).toMatchObject({reference: "ok"})
     })
-    it("fails a variation on unknown params and lists what exists", async () => {
+    it("warns about unknown params, lists what exists, and fails variations that cannot be built", async () => {
         const result = await createTool([]).execute({
             sound: {device: "Vaporisateur"},
             variations: [
@@ -256,11 +256,11 @@ describe("audition rendering", () => {
             ]
         })
         const [typo, apparat, nocode, effect] = variationsOf(result)
-        expect(String(typo.error)).toMatch(/Setup failed: .*cutof: unknown property\. Paths of Vaporisateur: .*cutoff/)
-        expect(String(apparat.error)).toMatch(/No parameter 'gian' declared\. Available: gain/)
+        expect(typo.error).toBeUndefined()
+        expect(String(typo.warnings)).toMatch(/cutof: unknown property\. Paths of Vaporisateur: .*cutoff.* \(skipped, the render ran without it\)/)
+        expect(String(apparat.warnings)).toMatch(/No parameter 'gian' declared\. Available: gain/)
         expect(String(nocode.error)).toMatch(/Apparat needs 'code'/)
         expect(String(effect.error)).toMatch(/'code' needs an Apparat instrument, the sound is Nano/)
-        expect(payloadOf(result).loudnessMatch).toBeNull()
     })
     it("counts NaN samples and keeps the metrics finite", async () => {
         const result = await createTool([]).execute({sound: {device: "Apparat", code: `${ValidApparat}\n// NaN`}})

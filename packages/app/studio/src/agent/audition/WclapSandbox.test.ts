@@ -91,4 +91,19 @@ describe("WebCLAP sandboxes", () => {
         await expect(AuditionSandbox.build(host, createEnv(), spec("Decay", 1))).rejects.toThrow(/"Envelope 1\/Decay" \(id 11\)/)
         await expect(AuditionSandbox.build(host, createEnv(), spec("Cutoff", "loud"))).rejects.toThrow(/cannot read 'loud'/)
     })
+
+    it("collects unknown and doubled paths as warnings when asked", async () => {
+        const warnings: Array<string> = []
+        const project = await AuditionSandbox.build(host, createEnv(), {
+            sound: {
+                device: "wclap:com.test.synth", preset: undefined, code: undefined,
+                params: [{path: "Play Mode", value: 1}, {path: "cutoff", value: 440}, {path: "Filter/Cutoff", value: 880}]
+            },
+            effects: [], notes: [], bpm: 120, bars: 1
+        }, warnings)
+        expect(warnings).toHaveLength(2)
+        expect(warnings[0]).toMatch(/No parameter 'Play Mode'.*\(skipped, the render ran without it\)/)
+        expect(warnings[1]).toMatch(/'cutoff' and 'Filter\/Cutoff' both set/)
+        project.terminate()
+    })
 })
