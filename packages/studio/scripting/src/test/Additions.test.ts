@@ -54,7 +54,7 @@ describe("openDAW.add", () => {
         expect(synth.clapId).toBe("com.test.synth")
         expect(synth.url).toBe("opfs:/wclap/a")
         expect(synth.label).toBe("Test Synth")
-        expect(synth.parameters).toEqual([])
+        expect(() => synth.parameters).toThrow(/has no parameters yet: await device.ready()/)
         expect(() => synth.parameter("Cutoff")).toThrow(/has no parameters yet: await device.ready()/)
         const unit = synth.audioUnit
         const fx = await api.add("wclap:com.test.fx", unit)

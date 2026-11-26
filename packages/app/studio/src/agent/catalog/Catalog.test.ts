@@ -170,6 +170,8 @@ const cards = new CatalogCards({
     describePlugin: async ({wclap: {info: {clapId}}}) => clapId === "com.acme.verb"
         ? Option.wrap({parameters: [{path: "Decay", id: 7, value: 2, text: "2.0 s", min: 0.1, max: 20, default: 2},
             {path: "Filter/Type", id: 9, value: 1, text: "LP", min: 0, max: 2, default: 0, kind: "enum", steps: "0=HP|1=LP|2=BP"},
+            {path: "Shaper/Shape", id: 11, value: 0, text: "Off", min: 0, max: 1, default: 0, kind: "stepped",
+                steps: Array.from({length: 40}, (_, index) => `${index}=Shape ${index}`).join("|")},
             {path: "FX A1 -#3032550496", id: 3032550496, value: 0, min: 0, max: 1, default: 0},
             {path: "FX A1 -#3032550497", id: 3032550497, value: 0, min: 0, max: 1, default: 0}], presets: ["Hall"]})
         : Option.None
@@ -378,7 +380,9 @@ describe("CatalogCards", () => {
         expect(filter).toContain("Filter/Type")
         expect(filter).not.toContain("- Decay")
         expect((await cards.card("wclap:com.acme.verb", "bp|decay")).unwrap()).toMatch(/- Decay[\s\S]*- Filter\/Type/)
-        expect((await cards.card("wclap:com.acme.verb", "chorus")).unwrap()).toContain("none of 4 matches 'chorus'")
+        expect((await cards.card("wclap:com.acme.verb", "chorus")).unwrap()).toContain("none of 5 matches 'chorus'")
+        expect(verb).toContain("11=Shape 11|… 28 more: search \"Shape\"}")
+        expect((await cards.card("wclap:com.acme.verb", "shape")).unwrap()).toContain("38=Shape 38|39=Shape 39}")
         expect(WclapCardParameters.isPlaceholder({path: "Osc 1/Pitch"})).toBe(false)
         expect(WclapCardParameters.isPlaceholder({path: "Param 12"})).toBe(true)
     })

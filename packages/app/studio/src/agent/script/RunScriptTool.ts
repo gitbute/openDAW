@@ -4,14 +4,14 @@ import {AgentScriptRunner, ScriptRunError, ScriptRunResult} from "./AgentScriptR
 
 const Description = [
     "Run TypeScript against the openDAW scripting API (global `openDAW`).",
-    "`const project = await openDAW.getProject()` gives a copy of the live project to read and edit (the same copy for every call in one run).",
-    "Top-level await and return are allowed: return a value to inspect state (API objects expand to their getters, output is capped).",
-    "console.log output is captured. The code is type-checked first: type errors come back with line, column and a code excerpt and nothing runs.",
+    "`const project = await openDAW.getProject()` gives a copy of the live project to edit (the same copy for every call in one run).",
+    "Top-level await and return are allowed: return a value to inspect state (API objects expand to getters, output is capped).",
+    "console.log is captured. The code is type-checked first: type errors come back with line, column and excerpt and nothing runs.",
     "apply=true commits all edits as ONE undo step, only if the script completes without throwing",
     "and the project did not change meanwhile. apply=false is a dry run: nothing reaches the live project.",
-    "Samples from openDAW.addSample the applied project does not use are discarded.",
-    "'notices': renames, solo/mute left on.",
-    "No need to call openInStudio(); newProject() cannot be opened from here. Use api_reference for API docs."
+    "openDAW.addSample samples the applied project does not use are discarded.",
+    "'notices': renames, solo/mute left on. 'plugins': counts per new WebCLAP (device_reference search lists).",
+    "openDAW.add is typed by id. No openInStudio() needed. Docs: api_reference."
 ].join(" ")
 
 const InputSchema: JsonObject = {
@@ -24,7 +24,17 @@ const InputSchema: JsonObject = {
     additionalProperties: false
 }
 
-const errorJson = ({message, line, column, excerpt}: ScriptRunError): JsonObject =>
+const MaxLogChars = 20_000
+
+// keeps the answer far below the tool-result limit
+const cappedLogs = (logs: ReadonlyArray<string>): ReadonlyArray<string> => {
+    let total = 0
+    const kept = logs.filter(line => (total += line.length) <= MaxLogChars)
+    return kept.length === logs.length ? logs
+        : [...kept, `[${logs.length - kept.length} more log lines dropped past ${MaxLogChars} chars: log less, or return a summary]`]
+}
+
+const errorJson =({message, line, column, excerpt}: ScriptRunError): JsonObject =>
     ({message, line: line ?? null, ...(isDefined(column) ? {column} : {}), ...(isDefined(excerpt) ? {excerpt} : {})})
 
 const toJson = (result: ScriptRunResult): JsonObject => ({
@@ -33,7 +43,7 @@ const toJson = (result: ScriptRunResult): JsonObject => ({
     diagnostics: result.diagnostics.map(({line, column, message, excerpt}) =>
         ({line, column, message, ...(isDefined(excerpt) ? {excerpt} : {})})),
     error: isNull(result.error) ? null : errorJson(result.error),
-    logs: result.logs,
+    logs: cappedLogs(result.logs),
     returned: result.returned,
     applied: result.applied,
     changeSummary: result.changeSummary,

@@ -1,9 +1,10 @@
 import {describe, expect, it} from "vitest"
 import {existsSync, readFileSync} from "node:fs"
+import {dirname, join} from "node:path"
 import {fileURLToPath} from "node:url"
 import ts from "typescript"
 import {BoxEditing} from "@opendaw/lib-box"
-import {asInstanceOf, Option, panic, UUID} from "@opendaw/lib-std"
+import {asInstanceOf, Option, Optional, panic, UUID} from "@opendaw/lib-std"
 import {ProjectSkeleton} from "@opendaw/studio-adapters"
 import {ApparatDeviceBox, ProjectMetaBox, SelectionBox} from "@opendaw/studio-boxes"
 import {AgentScriptExecutor, ScriptHostProtocol} from "@opendaw/studio-scripting"
@@ -16,17 +17,24 @@ import {AgentScriptEnvironment, AgentScriptRunner} from "./AgentScriptRunner"
 import {createRunScriptTool} from "./RunScriptTool"
 
 // Monaco's TS worker cannot run under vitest. The runner takes its compiler as a seam, so these tests compile with
-// the typescript package: transpile-only for runtime cases, a real program (library.d.ts, plus the generated API
-// declarations when present) for type errors. Execution runs the real worker-side executor in-process.
+// the typescript package: transpile-only for runtime cases, a real program (the ES2023 lib, library.d.ts, plus the
+// generated API declarations when present) for type errors. Execution runs the real worker-side executor in-process.
 
 const scriptingSource = fileURLToPath(new URL("../../../../../studio/scripting/src/", import.meta.url))
 const library = readFileSync(`${scriptingSource}library.d.ts`, "utf-8")
 const declarationsPath = `${scriptingSource}api.declaration.d.ts`
 const declarations = existsSync(declarationsPath) ? readFileSync(declarationsPath, "utf-8") : null
+const libDirectory = dirname(ts.getDefaultLibFilePath({}))
+
+// the ES lib files as the editor's worker serves them, by bare name
+const libFile = (fileName: string): Optional<string> => {
+    const path = join(libDirectory, fileName.replace(/^\//, ""))
+    return /^\/lib\.[\w.]+\.d\.ts$/.test(fileName) && existsSync(path) ? readFileSync(path, "utf-8") : undefined
+}
 
 const compilerOptions: ts.CompilerOptions = {
     target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Node10,
-    noLib: true, strict: true, sourceMap: true, moduleDetection: ts.ModuleDetectionKind.Force
+    lib: ["lib.es2023.d.ts"], strict: true, sourceMap: true, moduleDetection: ts.ModuleDetectionKind.Force
 }
 
 const transpile = async (code: string): Promise<ScriptCompilation> => {
@@ -40,17 +48,18 @@ const typecheck = async (code: string): Promise<ScriptCompilation> => {
     const outputs: Array<{ name: string, text: string }> = []
     const host: ts.CompilerHost = {
         getSourceFile: (fileName, version) => {
-            const text = files.get(fileName)
+            const text = files.get(fileName) ?? libFile(fileName)
             return text === undefined ? undefined : ts.createSourceFile(fileName, text, version)
         },
         writeFile: (name, text) => outputs.push({name, text}),
-        getDefaultLibFileName: () => "/library.d.ts",
+        getDefaultLibFileName: () => "/lib.es2023.d.ts",
+        getDefaultLibLocation: () => "/",
         getCurrentDirectory: () => "/",
         getCanonicalFileName: fileName => fileName,
         useCaseSensitiveFileNames: () => true,
         getNewLine: () => "\n",
-        fileExists: fileName => files.has(fileName),
-        readFile: fileName => files.get(fileName)
+        fileExists: fileName => files.has(fileName) || libFile(fileName) !== undefined,
+        readFile: fileName => files.get(fileName) ?? libFile(fileName)
     }
     const program = ts.createProgram(Array.from(files.keys()), compilerOptions, host)
     const source = program.getSourceFile("/main.ts")
@@ -131,6 +140,21 @@ describe("AgentScriptRunner", () => {
         expect(result.diagnostics).toEqual([])
         expect(result.ok).toBe(true)
         expect(result.returned).toBe(2)
+    })
+
+    it("type-checks against the full ES library (RegExp, reflection, newer array methods)", async () => {
+        const live = createLive()
+        const result = await new AgentScriptRunner(live.environment({compile: typecheck})).run({
+            code: [
+                "const names = Object.getOwnPropertyNames(Object.getPrototypeOf([]))",
+                "const hit = /^map$/i.test(names.find(name => name === \"map\") ?? \"\")",
+                "const last = [1, 2, 3].findLast(value => value < 3)",
+                "return [hit, last, Object.fromEntries([[\"a\", 1]]).a, \"a-b\".replaceAll(\"-\", \"+\")]"
+            ].join("\n"),
+            apply: false
+        })
+        expect(result.diagnostics).toEqual([])
+        expect(result).toMatchObject({ok: true, returned: [true, 2, 1, "a+b"]})
     })
 
     it.skipIf(declarations === null)("type-checks against the scripting API declarations", async () => {

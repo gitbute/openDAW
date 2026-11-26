@@ -116,7 +116,8 @@ export namespace CatalogTools {
         name: "api_reference",
         description: "openDAW scripting API reference. No topic: compact index of guide chapters and entry points. " +
             "Topic: a guide chapter (number or title) or a symbol/member (NoteRegion, AudioUnit, Project.addInstrumentUnit) " +
-            "returning the chapter or the declaration with JSDoc.",
+            "returning the chapter or the declaration with JSDoc; 'members:<Type>' (members:WclapEffect) lists all its " +
+            "properties and methods, inherited ones included.",
         inputSchema: {
             type: "object",
             additionalProperties: false,

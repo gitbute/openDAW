@@ -851,7 +851,7 @@ export interface WaveshaperEffect extends AudioEffect {
  * Scriptable audio effect. See {@link ScriptDevice}
  * @group Audio Effects
  */
-export interface WerkstattEffect extends AudioEffect, ScriptDevice {
+export interface WerkstattEffect extends AudioEffect, ScriptDevice, ScriptSidechainHost {
     /** Always "Werkstatt" */
     readonly key: "Werkstatt"
 }
@@ -1073,6 +1073,42 @@ export interface ScriptSample {
 }
 
 /**
+ * A `// @sidechain <name>` declared by a Werkstatt or Apparat script: the external signal the script reads.
+ * Point it at what it listens to, e.g. ducking keyed to the kick: `werkstatt.sidechain("key").source = kick`
+ * @group Script Devices
+ */
+export interface ScriptSidechain {
+    /** Name as declared in the script */
+    readonly label: string
+    /** Declaration order */
+    readonly index: int
+    /** The tapped source (null = none, the script reads silence) */
+    source: Nullable<SideChainSource>
+}
+
+/**
+ * Werkstatt and Apparat code can declare external inputs with `// @sidechain <name>`; these route a source into them
+ * @group Script Devices
+ */
+export interface ScriptSidechainHost {
+    /** The declared sidechain inputs (empty when the code declares none) */
+    readonly sidechains: ReadonlyArray<ScriptSidechain>
+    /** Find a sidechain input by its declared name */
+    sidechain(label: string): ScriptSidechain
+    /**
+     * The first declared sidechain's source, the shortcut for code with one `// @sidechain`. Reading gives null when
+     * none is declared, setting then throws
+     * @example
+     * ```ts
+     * const ducker = unit.addAudioEffect("Werkstatt")
+     * ducker.code = "// @sidechain key\n..."
+     * ducker.sideChain = kick // a unit, an instrument or an effect
+     * ```
+     */
+    sideChain: Nullable<SideChainSource>
+}
+
+/**
  * Common surface of the scriptable devices Werkstatt, Apparat and Spielwerk
  * @group Script Devices
  */
@@ -1135,7 +1171,10 @@ export interface WclapParameter {
     readonly max: float
     /** The plugin's default */
     readonly defaultValue: float
-    /** The value as the plugin shows it; null until {@link WclapDevice.ready} or after `value` changed to a value not shown yet */
+    /**
+     * The value as the plugin shows it; null after `value` changed to a value not shown yet ({@link WclapParameter.format}).
+     * Throws a RangeError until {@link WclapDevice.ready} or {@link WclapDevice.loadPreset} ran in this script
+     */
     readonly text: Nullable<string>
     /** "continuous", "stepped" (integer steps), "enum" (named choices) or "bypass" */
     readonly kind: "continuous" | "stepped" | "enum" | "bypass"
@@ -1143,7 +1182,8 @@ export interface WclapParameter {
     readonly steps: ReadonlyArray<WclapStep>
     /**
      * Set the value from a text as the plugin shows it: a step's text ("Saw", "1/16"), else the plugin's own parser
-     * ("-18 dB", "250 ms"). Returns the value
+     * ("-18 dB", "250 ms"). Returns the value. A text outside the parameter's range (or one the plugin reads as a
+     * different number, "26 dB" as "-24 dB") throws a RangeError naming the range and sets nothing
      */
     setText(text: string): Promise<float>
     /** The plugin's text for a value (default: the current one) */
@@ -1167,7 +1207,7 @@ export interface WclapDevice {
     readonly clapId: string
     /** Where the bundle is stored (an opfs: url) */
     readonly url: string
-    /** Parameters reported by the plugin (empty until loaded, see {@link WclapDevice.ready}) */
+    /** Parameters reported by the plugin; a plugin not loaded yet throws a RangeError: await {@link WclapDevice.ready} first */
     readonly parameters: ReadonlyArray<WclapParameter>
     /**
      * Find a parameter by its id, path ("Envelope 2/Decay") or label (exact, then case-insensitive).
@@ -1840,7 +1880,7 @@ export interface Cubed extends Instrument {
  * Scriptable instrument. See {@link ScriptDevice}
  * @group Instruments
  */
-export interface Apparat extends Instrument, ScriptDevice {
+export interface Apparat extends Instrument, ScriptDevice, ScriptSidechainHost {
     /** Always "Apparat" */
     readonly key: "Apparat"
 }
@@ -1946,6 +1986,24 @@ export type AnyInstrument = Instruments[keyof Instruments]
  * @group Devices
  */
 export type AnyDevice = AnyInstrument | AnyMIDIEffect | AnyAudioEffect
+
+/**
+ * Instrument keys {@link Api.add} takes as `stock:<Key>`
+ * @group Devices
+ */
+export type StockInstrumentKey = Exclude<keyof Instruments, "Wclap">
+
+/**
+ * Audio effect keys {@link Api.add} takes as `stock:<Key>`
+ * @group Devices
+ */
+export type StockAudioEffectKey = Exclude<keyof AudioEffects, "Wclap">
+
+/**
+ * MIDI effect keys {@link Api.add} takes as `stock:<Key>`
+ * @group Devices
+ */
+export type StockMIDIEffectKey = Exclude<keyof MIDIEffects, "WclapMidi">
 
 /**
  * Anything with automatable parameters
@@ -3495,19 +3553,28 @@ export interface Api {
      * downloaded and stored by the studio) or `community:<slug>` (a community Apparat, Werkstatt or Spielwerk script).
      * An instrument (also an instrument or rack preset, a soundfont) becomes a new instrument unit of the project;
      * an effect (also an effect or chain preset) is inserted into the unit's audio or MIDI chain.
-     * Returns the created device; an instrument's unit is `device.audioUnit`
+     * Returns the created device, typed by the id: `stock:<Key>` its device type, `wclap:` a {@link WclapInstrument}
+     * (project) or {@link WclapEffect} / {@link WclapMIDIEffect} (unit), `community:` an {@link Apparat} (project) or
+     * a {@link WerkstattEffect} / {@link SpielwerkEffect} (unit), `soundfont:` a {@link Soundfont}; an instrument's unit is `device.audioUnit`
      * @param id - Catalogue id
      * @param target - The project for instruments, a unit for effects
      * @param index - Chain position for effects (default: end of chain)
      * @example
      * ```ts
-     * const synth = await openDAW.add("stock:Korpus", project)
-     * const reverb = await openDAW.add("stock:DattorroReverb", synth.audioUnit)
-     * const plugin = await openDAW.add("wclap:<clapId>", synth.audioUnit, 0)
+     * const synth = await openDAW.add("stock:Korpus", project) // Korpus
+     * const reverb = await openDAW.add("stock:DattorroReverb", synth.audioUnit) // DattorroReverbEffect
+     * const plugin = await openDAW.add("wclap:<clapId>", synth.audioUnit, 0) // WclapEffect | WclapMIDIEffect
      * await plugin.ready() // its parameters, in this run
      * ```
      */
-    add(id: `wclap:${string}`, target: Project | AnyAudioUnit, index?: int): Promise<AnyWclapDevice>
+    add<K extends StockInstrumentKey>(id: `stock:${K}`, target: Project, index?: int): Promise<Instruments[K]>
+    add<K extends StockAudioEffectKey>(id: `stock:${K}`, target: AnyAudioUnit, index?: int): Promise<AudioEffects[K]>
+    add<K extends StockMIDIEffectKey>(id: `stock:${K}`, target: AnyAudioUnit, index?: int): Promise<MIDIEffects[K]>
+    add(id: `wclap:${string}`, target: Project, index?: int): Promise<WclapInstrument>
+    add(id: `wclap:${string}`, target: AnyAudioUnit, index?: int): Promise<WclapEffect | WclapMIDIEffect>
+    add(id: `community:${string}`, target: Project, index?: int): Promise<Apparat>
+    add(id: `community:${string}`, target: AnyAudioUnit, index?: int): Promise<WerkstattEffect | SpielwerkEffect>
+    add(id: `soundfont:${string}`, target: Project, index?: int): Promise<Soundfont>
     add(id: string, target: Project | AnyAudioUnit, index?: int): Promise<AnyDevice>
     /**
      * The first audio effect of this type in a chain, typed (no casts needed), optionally matched by its label; null if none

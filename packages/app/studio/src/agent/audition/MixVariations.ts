@@ -4,6 +4,7 @@ import {InstrumentFactories, ProjectSkeleton} from "@opendaw/studio-adapters"
 import {ApiImpl, InstrumentAudioUnit, Instruments, ProjectImpl, ScriptHostProtocol} from "@opendaw/studio-scripting"
 import {Project, ProjectEnv} from "@opendaw/studio-core"
 import type {JsonObject, JsonValue} from "@opendaw/studio-codex"
+import type {AgentRender} from "@/agent/listen/AgentRender"
 import {AuditionSandbox} from "./AuditionSandbox"
 import {AuditionSpec, SoundSpec} from "./AuditionSpec"
 
@@ -26,7 +27,7 @@ export namespace MixVariations {
         additionalProperties: false,
         description: "Project only. A/B inside the real arrangement: renders the requested bars once as they are ('current') and once per"
             + " variation, each a copy of the project where only this unit's instrument changes (the live project is never touched),"
-            + " loudness-matched, with the same stems and numbers. A variation with 'device' swaps the instrument (stock key,"
+            + " matched on the unit's own stem loudness, with the same stems and numbers (descriptors of the unit with fields ['descriptors']). A variation with 'device' swaps the instrument (stock key,"
             + " 'wclap:<clapId>' or 'preset:<uuid>' from browse; notes, effects, sends and automation of other devices stay),"
             + " without it 'preset', 'code' and 'params' apply to the unit's current instrument.",
         properties: {
@@ -99,7 +100,8 @@ export namespace MixVariations {
         carrier.remove()
     }
 
-    const vary = async (host: ScriptHostProtocol, scripted: ProjectImpl, unit: InstrumentAudioUnit, {device, preset, code, params}: SoundSpec): Promise<void> => {
+    const vary = async (host: ScriptHostProtocol, scripted: ProjectImpl, unit: InstrumentAudioUnit, {device, preset, code, params}: SoundSpec,
+                        warnings: Optional<Array<string>>): Promise<void> => {
         const label = unit.label
         const api = new ApiImpl(host)
         const target = device?.replace(/^stock:/, "")
@@ -121,16 +123,16 @@ export namespace MixVariations {
             current.code = code
         }
         if (current.key === "Wclap") {
-            await AuditionSandbox.applyWclapParams(current, params, `params (${label})`)
+            await AuditionSandbox.applyWclapParams(current, params, `params (${label})`, warnings)
         } else {
-            AuditionSandbox.applyParams(current, params, `params (${label})`)
+            AuditionSandbox.applyParams(current, params, `params (${label})`, warnings)
         }
         if (unit.label !== label) {unit.label = label}
     }
 
-    /** The live project's copy with the variation applied, as a project the offline renderer takes. */
+    /** The live project's copy with the variation applied; unknown parameter paths land in `warnings` when given. */
     export const build = async (host: ScriptHostProtocol, env: ProjectEnv, source: Project, unitLabel: string,
-                                sound: SoundSpec): Promise<Project> => {
+                                sound: SoundSpec, warnings?: Array<string>): Promise<Project> => {
         const scripted = new ProjectImpl(host, ProjectSkeleton.decode(source.toArrayBuffer() as ArrayBuffer), "A/B")
         const unit = scripted.findInstrumentUnit(unitLabel)
         if (unit === null) {
@@ -138,10 +140,24 @@ export namespace MixVariations {
             return panic(`'${unitLabel}' is no instrument unit. Instrument units: ${labels}`)
         }
         if (NotePlayers.includes(unit.instrument.key)) {return panic(`'${unitLabel}' plays audio regions (${unit.instrument.key}), it has no instrument to swap`)}
-        await vary(host, scripted, unit, sound)
+        await vary(host, scripted, unit, sound, warnings)
         const skeleton = ProjectSkeleton.decode(ProjectSkeleton.encode(scripted.context.skeleton.boxGraph))
         return Project.fromSkeleton(env, skeleton)
     }
 
     export const renderSeconds = (variations: int, seconds: number): number => (variations + 1) * seconds
+
+    /** The render with one unit's stem scaled by `factor`, also inside the mix (past a master limiter only approximately). */
+    export const matchUnit = (render: AgentRender, unit: string, factor: number): AgentRender => {
+        const lower = unit.toLowerCase()
+        const stem = render.stems.find(entry => entry.label.toLowerCase() === lower)
+        if (!isDefined(stem)) {return render}
+        const mix = render.mix.map((channel, index) => {
+            const own = stem.channels[index] ?? stem.channels[0]
+            return channel.map((sample, frame) => sample + (factor - 1) * (own?.[frame] ?? 0))
+        })
+        const stems = render.stems.map(entry => entry === stem
+            ? {...entry, channels: entry.channels.map(channel => channel.map(sample => sample * factor))} : entry)
+        return {...render, mix, stems}
+    }
 }

@@ -72,6 +72,30 @@ describe("WebCLAP devices in one script", () => {
         expect(host.wclapQueries.filter(query => query.type === "describe")).toHaveLength(2)
     })
 
+    it("refuses out-of-range and misread texts and asks for ready() before texts", async () => {
+        const {api, host, project} = createFixture()
+        // a plugin that wraps "4.5 s" around to 0.5 s
+        host.wclap = query => query.type === "parse" && query.text === "4.5 s" ? {...Empty, value: 0.5} : fakePlugin(query)
+        host.additions.set("wclap:com.test.mno", {type: "wclap", role: "instrument", url: "opfs:/wclap/m", clapId: "com.test.mno", name: "MNO"})
+        const synth = await api.add("wclap:com.test.mno", project)
+        expect(() => synth.parameters).toThrow(/await device.ready\(\)/)
+        await synth.ready()
+        const decay = synth.parameter("Envelope 2/Decay")
+        await expect(decay.setText("9 s")).rejects.toThrow("'9 s' is out of range (0.000 s to 5.000 s)")
+        expect(decay.value).toBeCloseTo(0.2)
+        await expect(decay.setText("4.5 s")).rejects.toThrow("the plugin read it as '0.500 s'")
+        expect(decay.value).toBeCloseTo(0.2)
+        expect(await decay.setText("4 s")).toBeCloseTo(4)
+        project.openInStudio()
+        const reopened = await api.getProject()
+        const plugin = reopened.instrumentUnits[0].instrument
+        if (plugin.key !== "Wclap") {throw new Error("expected the WebCLAP")}
+        expect(plugin.parameters).toHaveLength(4)
+        expect(() => plugin.parameter(3).text).toThrow(/await device.ready\(\)/)
+        await plugin.ready()
+        expect(plugin.parameter(3).text).toBe("4.000 s")
+    })
+
     it("keeps the parameter boxes the studio would create, so its later report finds them", async () => {
         const {api, host, project} = createFixture()
         host.wclap = fakePlugin

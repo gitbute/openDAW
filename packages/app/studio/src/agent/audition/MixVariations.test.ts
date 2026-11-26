@@ -3,6 +3,7 @@ import {isDefined, Option, Terminable, UUID} from "@opendaw/lib-std"
 import {NanoDeviceBox, NoteEventBox, ReverbDeviceBox, VaporisateurDeviceBox} from "@opendaw/studio-boxes"
 import type {ScriptHostProtocol} from "@opendaw/studio-scripting"
 import type {Project, ProjectEnv} from "@opendaw/studio-core"
+import type {AgentRender} from "@/agent/listen/AgentRender"
 
 if (!isDefined(Reflect.get(globalThis, "AudioWorkletNode"))) {
     Reflect.set(globalThis, "AudioWorkletNode", class {})
@@ -69,6 +70,18 @@ describe("MixVariations", () => {
             .rejects.toThrow(/no instrument unit/)
         await expect(MixVariations.build(host, createEnv(), source, AuditionSandbox.UnitLabel, {device: "Moog", preset: undefined, code: undefined, params: []}))
             .rejects.toThrow(/Unknown instrument/)
+    })
+    it("scales one unit's stem and its share of the mix", () => {
+        const bass = new Float32Array([0.1, 0.2]), lead = new Float32Array([0.3, 0.3])
+        const mix = new Float32Array([0.4, 0.5])
+        const render = {
+            mix: [mix, mix], stems: [{label: "Bass", channels: [bass, bass]}, {label: "Lead", channels: [lead, lead]}]
+        } as unknown as AgentRender
+        const matched = MixVariations.matchUnit(render, "bass", 2)
+        expect(Array.from(matched.mix[1])).toEqual([0.5, 0.7].map(value => expect.closeTo(value, 5)))
+        expect(Array.from(matched.stems[0].channels[0])).toEqual([0.2, 0.4].map(value => expect.closeTo(value, 5)))
+        expect(matched.stems[1]).toBe(render.stems[1])
+        expect(MixVariations.matchUnit(render, "Pad", 2)).toBe(render)
     })
     it("parses variations and rejects empty or duplicate ones", () => {
         expect(MixVariations.parse({unit: "Bass", variations: [{label: "a", device: "wclap:org.surge-synth-team.surge-xt"}]}).result().variations[0].sound.device)

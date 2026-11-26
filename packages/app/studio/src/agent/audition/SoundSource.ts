@@ -171,7 +171,8 @@ export namespace SoundSource {
         const elapsed = (): number => (performance.now() - timer.started) / 1000
         const failure = (error: string, deviceErrors: ReadonlyArray<string> = []): AuditionOutcome =>
             ({label, render: undefined, error, deviceErrors, warnings: [], seconds: elapsed()})
-        const built = await Promises.tryCatch(AuditionSandbox.build(host, env(), {sound, effects, notes, bpm, bars}))
+        const setupWarnings: Array<string> = []
+        const built = await Promises.tryCatch(AuditionSandbox.build(host, env(), {sound, effects, notes, bpm, bars}, setupWarnings))
         if (built.status === "rejected") {return failure(`Setup failed: ${AuditionSandbox.describeError(built.error)}`)}
         const project = built.value
         const scriptErrors = AuditionSandbox.scriptErrors(project)
@@ -185,7 +186,8 @@ export namespace SoundSource {
             {engine: engine ?? AgentRenderer.offlineEngine}))
         project.terminate()
         if (rendered.status === "rejected") {return failure(`Render failed: ${AuditionSandbox.describeError(rendered.error)}`)}
-        return {label, render: rendered.value, error: undefined, ...splitWarnings(rendered.value.warnings), seconds: elapsed()}
+        const {deviceErrors, warnings} = splitWarnings(rendered.value.warnings)
+        return {label, render: rendered.value, error: undefined, deviceErrors, warnings: [...setupWarnings, ...warnings], seconds: elapsed()}
     }
 
     type Zoom = { readonly window: Optional<FrameWindow>, readonly notes: ReadonlyArray<SoundNote> }

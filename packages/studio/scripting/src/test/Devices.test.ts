@@ -1,6 +1,6 @@
 import {describe, expect, it} from "vitest"
 import {Mixing} from "@opendaw/lib-dsp"
-import {createFixture, sample} from "./Fixture"
+import {createFixture, impl, sample} from "./Fixture"
 import {AudioEffects, MIDIEffects} from "../Api"
 
 describe("Devices", () => {
@@ -204,6 +204,32 @@ describe("Devices", () => {
         nested.sideChain = composite
         expect(nested.sideChain).toBe(composite)
         expect(nested.audioUnit).toBe(bass)
+    })
+
+    it("routes sources into the '// @sidechain' inputs of Werkstatt and Apparat code", () => {
+        const {project} = createFixture()
+        const kick = project.addInstrumentUnit("Vaporisateur", {label: "Kick"})
+        const bass = project.addInstrumentUnit("Nano", {label: "Bass"})
+        const ducker = bass.addAudioEffect("Werkstatt")
+        expect(ducker.sideChain).toBeNull()
+        expect(() => ducker.sideChain = kick).toThrow(/declares no sidechain/)
+        ducker.code = "// @sidechain key\n// @sidechain other\nclass Processor { process() {} }"
+        expect(ducker.sidechains.map(({label, index}) => [label, index])).toEqual([["key", 0], ["other", 1]])
+        ducker.sideChain = kick
+        expect(ducker.sidechain("key").source).toBe(kick)
+        ducker.sidechain("other").source = kick.instrument
+        expect(ducker.sidechain("other").source).toBe(kick.instrument)
+        expect(() => ducker.sidechain("nope")).toThrow("Declared: key, other")
+        const pad = project.addInstrumentUnit("Apparat", {label: "Pad"})
+        pad.instrument.code = "// @sidechain env\nclass Processor { process() {} }"
+        pad.instrument.sideChain = bass
+        expect(pad.instrument.sideChain).toBe(bass)
+        ducker.code = "// @sidechain key\nclass Processor { process() {} }"
+        expect(ducker.sidechains).toHaveLength(1)
+        expect(ducker.sideChain).toBe(kick)
+        ducker.sideChain = null
+        expect(ducker.sideChain).toBeNull()
+        expect(impl(project).validate()).toBeUndefined()
     })
 
     it("hosts composites with entries", () => {

@@ -562,15 +562,24 @@ export class WclapBridges {
                 return {value, text: this.#valueText(loaded, info.id, value) ?? String(value)}
             })
         }
+        const coarse = this.#sweep(loaded, info, STEP_SWEEP, maxSteps)
+        if (!isDefined(coarse) || coarse.length * 4 <= STEP_SWEEP) {return coarse ?? []}
+        // many choices (Surge's filter and waveshaper types): sweep finer so narrow ones are not skipped
+        return this.#sweep(loaded, info, Math.max(STEP_SWEEP, maxSteps * 4), maxSteps) ?? []
+    }
+
+    // the distinct texts across `samples` points, undefined when there are more than `maxSteps`
+    #sweep(loaded: Loaded, info: WclapParamInfo, samples: number, maxSteps: number): Optional<ReadonlyArray<WclapParamStep>> {
+        const span = info.max - info.min
         const runs: Array<{ text: string, from: number, to: number }> = []
-        for (let index = 0; index <= STEP_SWEEP; index++) {
-            const value = info.min + span * index / STEP_SWEEP
+        for (let index = 0; index <= samples; index++) {
+            const value = info.min + span * index / samples
             const text = this.#valueText(loaded, info.id, value) ?? String(value)
             const last = runs.at(-1)
             if (isDefined(last) && last.text === text) {
                 last.to = value
             } else {
-                if (runs.length === maxSteps) {return []}
+                if (runs.length === maxSteps) {return undefined}
                 runs.push({text, from: value, to: value})
             }
         }
