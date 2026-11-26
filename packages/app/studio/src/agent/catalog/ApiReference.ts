@@ -1,5 +1,5 @@
 import {isDefined, Option, Optional} from "@opendaw/lib-std"
-import {Declaration, DeclarationIndex, Declarations, ResolvedMember} from "./Declarations"
+import {Declaration, DeclarationIndex, DeclarationMember, Declarations, ResolvedMember} from "./Declarations"
 
 export type GuideChapter = {
     readonly order: number
@@ -41,6 +41,15 @@ const editDistance = (first: string, second: string): number => {
 const matchScore = (key: string, word: string): number => key === word ? 4 : key.startsWith(word) ? 3
     : key.includes(word) ? 2 : word.length > 3 && Math.abs(key.length - word.length) <= 2 && editDistance(key, word) <= 2 ? 1 : 0
 
+const MaxMemberSummary = 90
+
+const memberLine = ({name, type, doc, readonly, method}: DeclarationMember): string => {
+    const summary = Declarations.plainLinks(Declarations.summaryOf(doc))
+    const short = summary.length > MaxMemberSummary ? `${summary.slice(0, MaxMemberSummary - 1)}…` : summary
+    const signature = method ? `${name}${type}` : `${readonly ? "readonly " : ""}${name}: ${type}`
+    return `- ${signature}${short.length > 0 ? ` // ${short}` : ""}`
+}
+
 const EntryPoints: ReadonlyArray<string> = [
     ...FullEntryPoints, "AudioUnit", "InstrumentAudioUnit", "ScriptDevice", "NoteTrack", "NoteEventOwner",
     "AudioTrack", "ValueTrack", "TempoTrack", "Modulators", "Modulator"
@@ -68,7 +77,7 @@ export class ApiReference {
         }))
         return [
             "openDAW scripting API (TypeScript, runs in a worker; global `openDAW`, no imports).",
-            "api_reference({topic}) with a guide chapter (number or title) or a symbol (`NoteRegion`, `Project.addInstrumentUnit`).",
+            "api_reference({topic}): a guide chapter, a symbol (`NoteRegion`, `Project.addInstrumentUnit`) or `members:<Type>` (all, inherited too).",
             "Devices (Instruments, AudioEffects, MIDIEffects): device_reference({device}). Asset ids: browse({kind}).",
             `Guide: ${chapters}`,
             "Entry points:",
@@ -79,6 +88,8 @@ export class ApiReference {
     lookup(topic: string): Option<string> {
         const query = topic.trim()
         if (query.length === 0) {return Option.wrap(this.overview())}
+        const listing = /^members?[:\s]+([\w$]+)$|^([\w$]+)\.\*$/i.exec(query)
+        if (isDefined(listing)) {return this.membersOf(listing[1] ?? listing[2]).map(text => ApiReference.cap(text))}
         const chapter = (): Option<string> =>
             this.#chapter(query).map(found => `Guide chapter ${found.order}: ${found.title}\n\n${found.body}`)
         const explicitChapter = /^(guide|chapter)\b|^\d+$/i.test(query)
@@ -102,6 +113,36 @@ export class ApiReference {
             .map(({name}) => name)
             .filter((name, index, names) => names.indexOf(name) === index)
             .slice(0, 20)
+    }
+
+    /** Every property and method of a type with its inherited ones, one line each, grouped by the declaring type. */
+    membersOf(name: string): Option<string> {
+        return this.#index.find(name).map(declaration => {
+            const alternatives = this.#index.unionOf(declaration.name)
+            if (alternatives.length > 0) {
+                return `${declaration.name} is one of: ${alternatives.join(" | ")}. ` +
+                    `Members of each: api_reference("members:${alternatives[0]}")`
+            }
+            const seen = new Set<string>()
+            const visited = new Set<string>()
+            const sections: Array<string> = []
+            const walk = (current: Declaration): void => {
+                if (visited.has(current.name)) {return}
+                visited.add(current.name)
+                const fresh = current.members.filter(member => !seen.has(member.name))
+                fresh.forEach(member => seen.add(member.name))
+                if (fresh.length > 0) {
+                    const title = current === declaration ? "own" : `from ${current.name}`
+                    sections.push(`${title}:`, ...fresh.map(member => memberLine(member)))
+                }
+                current.parents.forEach(parent => this.#index.find(parent).ifSome(walk))
+            }
+            walk(declaration)
+            const parents = declaration.parents.length > 0 ? ` (extends ${declaration.parents.join(", ")})` : ""
+            const summary = Declarations.plainLinks(Declarations.summaryOf(declaration.doc))
+            return [`${declaration.kind} ${declaration.name}${parents}${summary.length > 0 ? `: ${summary}` : ""}`,
+                ...(sections.length > 0 ? sections : ["no members"])].join("\n")
+        })
     }
 
     static cap(text: string): string {
@@ -133,7 +174,7 @@ export class ApiReference {
         if (isDefined(member)) {return this.#members(owner, this.#index.resolveMember(owner, member))}
         return this.#index.find(query).map(declaration => {
             const parents = declaration.parents.length > 0
-                ? `\n// extends ${declaration.parents.join(", ")} (look these up for inherited members)` : ""
+                ? `\n// extends ${declaration.parents.join(", ")} (api_reference("members:${declaration.name}") lists every member)` : ""
             return `${declaration.text}${parents}`
         }).match({
             none: () => this.#members(undefined, this.#index.membersNamed(query).slice(0, MaxMemberMatches)),
