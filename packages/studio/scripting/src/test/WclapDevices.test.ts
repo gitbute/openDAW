@@ -1,4 +1,5 @@
 import {describe, expect, it} from "vitest"
+import {UUID} from "@opendaw/lib-std"
 import {ScriptWclapAnswer, ScriptWclapParameter, ScriptWclapQuery} from "../ScriptHostProtocol"
 import {createFixture, impl} from "./Fixture"
 
@@ -79,8 +80,13 @@ describe("WebCLAP devices in one script", () => {
         await synth.ready()
         await synth.ready()
         expect(synth.parameters).toHaveLength(4)
-        const uuids = synth.parameters.map(parameter => parameter.uuid)
-        expect(new Set(uuids).size).toBe(4)
-        expect(uuids[0].slice(0, 8)).not.toBe(synth.uuid.slice(0, 8))
+        const studioUuid = (device: string, id: number): string => {
+            const bytes = new Uint8Array(UUID.parse(device))
+            const view = new DataView(bytes.buffer)
+            view.setUint32(0, view.getUint32(0) ^ id)
+            bytes[15] ^= 0xA5
+            return UUID.toString(bytes as UUID.Bytes)
+        }
+        expect(synth.parameters.map(parameter => parameter.uuid)).toEqual(synth.parameters.map(parameter => studioUuid(synth.uuid, parameter.id)))
     })
 })
