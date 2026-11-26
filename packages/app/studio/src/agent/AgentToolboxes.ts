@@ -2,7 +2,7 @@ import {Optional} from "@opendaw/lib-std"
 import type {AgentTool, AgentToolbox} from "@opendaw/studio-codex"
 import type {Project} from "@opendaw/studio-core"
 import type {StudioService} from "@/service/StudioService"
-import {AGENT_DEVELOPER_INSTRUCTIONS} from "@/agent/AgentInstructions"
+import {agentInstructions} from "@/agent/AgentInstructions"
 import {BarClock, createInspectNotesTool, createInspectProjectTool, PianoRollRenderer} from "@/agent/inspect"
 import {createListenTool} from "@/agent/listen/ListenTool"
 import {renderPianoRollPng} from "@/agent/listen/PianoRollView"
@@ -16,9 +16,8 @@ import {StudioScriptHost} from "@/script/StudioScriptHost"
 import type {AgentBackend} from "@/codex/AgentBackend"
 
 export namespace AgentToolboxes {
-    // one prompt for both backends for now, the hook is where per-backend wording goes
-    export const developerInstructions = (_backend: AgentBackend = "codex"): string =>
-        `${AGENT_DEVELOPER_INSTRUCTIONS}
+    export const developerInstructions = (backend: AgentBackend = "codex"): string =>
+        `${agentInstructions(backend)}
 
 DEVICE PALETTE (all available; device_reference({device}) for parameters)
 ${CatalogToolbox.devices().palette()}
