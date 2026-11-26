@@ -178,12 +178,14 @@ export class ClaudeAgentHub {
         this.#idleTimers.delete(threadId)
     }
 
+    // a cold Claude Code start can fail the first probe, so a missing account is probed once more and never cached
     #runProbe(): Promise<ClaudeProbe> {
         const cached = this.#probe
         if (isDefined(cached) && Date.now() - cached.time < this.#probeMillis) {return cached.result}
-        const result = this.#probeOnce()
+        const result = this.#probeOnce().then(probe => probe.account.status === "missing" ? this.#probeOnce() : probe)
         this.#probe = {time: Date.now(), result}
-        result.catch(() => {if (this.#probe?.result === result) {this.#probe = undefined}})
+        const forget = () => {if (this.#probe?.result === result) {this.#probe = undefined}}
+        result.then(probe => {if (probe.account.status === "missing") {forget()}}, forget)
         return result
     }
 

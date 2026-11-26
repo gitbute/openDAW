@@ -571,8 +571,9 @@ export const CodexAgentPanel = ({lifecycle, service}: Construct) => {
     const updateHeader = () => {
         const state = panelState()
         const connection = controller.connectionState.getValue()
-        status.className = `status ${state}`
-        const text = state === "ready" ? "Ready"
+        const working = state === "ready" && turnRunning()
+        status.className = `status ${state}${working ? " working" : ""}`
+        const text = working ? "Working…" : state === "ready" ? "Ready"
             : state === "connecting" ? "Connecting…"
                 : state === "offline" ? (connection === "closing" ? "Closing…" : "Offline")
                     : state === "login" ? "Signing in…" : "Signed out"
@@ -701,6 +702,7 @@ export const CodexAgentPanel = ({lifecycle, service}: Construct) => {
         controller.selectedModel.subscribe(updateAll),
         controller.selectedEffort.subscribe(updateHeader),
         controller.turnRunning.subscribe(() => {
+            updateHeader()
             updateComposer()
             updateTranscript()
         }),
