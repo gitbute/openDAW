@@ -268,6 +268,63 @@ check (per-hit kick tail and bass pitch vs key/chords), per-beat phase metric, r
 summary on load, automation by text/native value, StereoTool level warning, hardstyle/psy one-shots, Neural Demux
 for references (split a reference track, transcribe its bassline).
 
+## Live run 2026-11-26 (3): 16 bars lofi hip hop (Claude, Opus 5.5 high), after round 2
+
+Regression found and fixed first: round 2 switched Monaco to `lib: ["es2023"]` and emptied `library.d.ts`; Monaco's
+worker cannot load those libs, so Math/Array/Number/Error were missing and every script failed (64 type errors).
+Fix `514efeee9`: restored `noLib` + our own `library.d.ts`, added RegExp test/exec, RegExpExecArray,
+Object.getPrototypeOf/getOwnPropertyNames/fromEntries, String split(RegExp)/match/replace/padStart/padEnd.
+Lesson: tests type-check with their own TS host (lib.es2023), not Monaco; a Monaco-level test is missing.
+
+Prompt: "make 16 bars of lofi hip hop: dusty, warm and jazzy, with a lazy swung beat, mellow chords and a bit of
+vinyl character. release quality." ~12 min, $4.48. Result: Rhodes (Tubular preset), walking synth bass with
+approach notes, vibes melody (8-bar question/answer), 909/library drums with hand-coded swing, two own Werkstatt
+devices (vinyl crackle, wow & flutter), drum/music buses, sidechain ducking from a Playfield slot, true-peak
+limiter. Tried Signalsmith chorus and TapElectric (dropped: wow not measurable). 0 failed scripts.
+
+Trace (`node scripts/agent/trace-errors.mjs 2026-11-26T23:22:00+01:00`): 70 calls, 3 errors (was ~34 in ~600):
+preset renamed the unit to "DL RHODES4" -> listen stem "Rhodes" unknown; `api_reference("members:AuxSend")` not
+found (different type name); `output` on `AnyDevice` (union typing).
+
+### Agent feedback (lofi)
+
+Worked well: run_script type-check + changeSummary/notices/plugins; Werkstatt/Apparat + Dsp library (both custom
+devices compiled first time; Dsp.random deterministic, Smoother, Svf, Halfband, Lfo); sidechain to a Playfield slot
+(`duck.sideChain = drums.instrument.slot(36)`); listen project mode (per-stem LUFS, per-bar GR, loudnessDiagnosis,
+swing measured on stems, scriptLoad, stem-budget hint); relate with band in one call; setText echoes resulting
+text (caught clamping); typed findAudioEffect(unit, "Compressor").
+
+Friction (by cost):
+- `openDAW.add("preset:...", project)` returns AnyDevice (5 type errors on .output/.addAudioEffect/.noteTracks);
+  had to use addInstrumentUnit + applyPreset, which silently renamed the unit ("DL RHODES4"). Return the unit for
+  instrument presets; keep the label or report the rename in notices.
+- TapElectric opaque: texts without units ("Wobble Depth 0.05"), "Saturation" shows "1.0000" at 0, default EQ1
+  +17.4 dB at 20 Hz, Drift Depth silently clamped 0.25 -> 0.2. Cards should state units, real ranges, risky defaults.
+- listen 'sound' cannot vary effect parameters per variation: two identical renders, no warning.
+- probe dropped the base chain when one variation was given.
+- No per-device level meter inside a chain (drum bus lost ~4 dB, couldn't find where).
+- WebCLAP limiters not metered: loudnessDiagnosis called the glue compressor "the limiter".
+- Sample library audition slow: browse lists names only; built a temporary 16-pad Playfield to compare kicks/snares.
+  Want 'sound' to accept sample:<id>, or browse to return descriptors (pitch, decay, centroid, peak).
+- Pitch octave hint wrong on chords ("plays 2-3 octaves below" on every chord audition): suppress for polyphony.
+- Chord track shapes are raw 12-bit masks (computed 1171 for 7b9, 1189 for 9sus by hand): want named shapes.
+- `.find(e => e.key === "Werkstatt")` needs as any; findAudioEffect for "Werkstatt"/"Wclap" should return typed devices.
+- inspect_notes shows a downbeat 4 ticks early as step 16 of the previous bar.
+- device_reference for Werkstatt/Apparat too long (views guide + manual): want a compact mode.
+- Tubular presets are a black box (no brightness macro per preset).
+Missing information: tonal-balance target for the genre without importing a reference; whether a quiet layer is
+noticeable in the mix (vinyl at -43 LUFS under -13 LUFS); wow/flutter depth in cents and rate; no sampled Rhodes,
+upright bass or jazz guitar soundfont.
+
+Top 5 wishes (lofi):
+1. Real sampled instruments and audition-friendly samples: multisampled Rhodes/Wurli, felt piano, upright bass,
+   nylon/jazz guitar soundfonts, vinyl and room-tone textures; 'sound' playback of sample: ids; descriptors in browse.
+2. Gain staging and GR across chains: level in/out per device, GR meters for WebCLAP compressors/limiters.
+3. Built-in genre reference curves (lofi, boom bap, ...) for `reference` without an imported track.
+4. A characterised tape/vinyl stage (stock device with units: wow/flutter cents, drive dB, head bump, hiss dB) or
+   the same on the TapElectric card; wow/flutter depth in cents in the movement descriptors.
+5. Groove tooling: named templates (MPC 60 54-66%, Dilla late snare / early kick) per Playfield pad, humanize on regions.
+
 ## Deferred
 
 `agent-core` package extraction and renames, transcript storage v2, mastering/matchering for the agent,
