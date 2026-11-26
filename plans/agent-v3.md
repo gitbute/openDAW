@@ -202,6 +202,52 @@ Top 5 wishes:
 5. Mastering visibility: GR metering for WebCLAP limiters in the diagnosis, an output ceiling on the Maximizer,
    short-term loudness target check; hardstyle one-shots and a reference track.
 
+### Trace analysis (hardstyle session, from 21:08)
+
+Script: `node scripts/agent/trace-errors.mjs <ISO start time>` (reads
+`~/.claude/projects/*opendaw-claude-agent*/**/*.jsonl`, groups tool calls and errors). Results:
+
+| Tool | Calls | Real errors |
+|---|---|---|
+| run_script | 64 | ~9 (dry runs with `applied:false` are not errors) |
+| listen | 55 | 0 |
+| device_reference | 19 | 0 |
+| api_reference | 30 | 1 |
+| WebFetch / WebSearch | 103 / 74 | 13 (reddit, web.archive.org, SSL: blocked sites) |
+
+Findings:
+1. Type-checker lacks standard library pieces: `RegExp.test` (3x), `Object.getPrototypeOf`,
+   `Object.getOwnPropertyNames` (2x). The script TS config needs the full ES lib.
+2. The agent explores objects by reflection (key lists of kick/unit/delay/project, prototype chains) because
+   api_reference/types don't answer "what can this object do" quickly. It writes `openDAW.add(...) as any`
+   everywhere: the return type doesn't help it.
+3. About 8 scripts only dump Surge parameters because the card is truncated and `device_reference` `search` was
+   never used. One produced a 66,099-character result that exceeded the SDK's tool-result limit (saved to a file
+   the agent couldn't read).
+4. Sidechain for script devices missing: `Property 'sideChain' does not exist on type 'WerkstattEffect'`,
+   `api_reference("ScriptSidechain")` not found.
+5. `param.text` reads `null` before `ready()`, no error.
+6. One agent typo (`scr`), harmless.
+Good: listen 55 calls, 0 errors; relate, overlay, pitch.tail, swap, fields stable.
+
+## Next round (planned, one agent, tight scope)
+
+1. Complete standard library for the run_script type-checker (RegExp, Object reflection, etc.).
+2. `openDAW.add` returns a typed device per id kind (no `as any`), and a compact result instead of the
+   full parameter dump (counts + how to search).
+3. `setText` reports out-of-range values (clamp + notice, or throw) instead of wrapping; `.text` / parameter
+   access before `ready()` throws a clear error.
+4. Stepped parameters list all values; truncated cards point to `search`.
+5. Sidechain source settable from scripts for Werkstatt and Apparat `@sidechain` (SidechainBox -> track/unit).
+6. `swap` loudness-matches the swapped unit, not the whole mix; returns the requested descriptors.
+7. Unknown parameter paths/labels in listen/swap/sound produce a warning.
+8. `inspect_project` shows WebCLAP plugin name, loaded preset and changed parameters.
+9. `api_reference` quick "members of X" lookup (properties/methods of a runtime type) to replace reflection.
+Later: GR metering for WebCLAP limiters (measure from audio in/out), Maximizer output ceiling, project-wide tuning
+check (per-hit kick tail and bass pitch vs key/chords), per-beat phase metric, relate ignore-ranges, preset content
+summary on load, automation by text/native value, StereoTool level warning, hardstyle/psy one-shots, Neural Demux
+for references (split a reference track, transcribe its bassline).
+
 ## Deferred
 
 `agent-core` package extraction and renames, transcript storage v2, mastering/matchering for the agent,
