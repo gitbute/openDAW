@@ -150,6 +150,58 @@ Top 5 wishes (ranked by the agent):
 Honourable mentions: @label must not rename units, userCode getter, terser pitch warnings, listen fields filter,
 typed effect lookup, per-bar RMS next to LUFS.
 
+## Live run 2026-11-26 (2): 8-bar festival hardstyle drop (Claude, Opus 5.5 high)
+
+Merged state adds agent/v3-feedback (relate + overlay, pitch.tail, loudnessDiagnosis, swap A/B in the mix,
+reference compare, fields, DSP Soft Clipper, WebCLAP card search, findAudioEffect, userCode, @label/solo notices).
+Prompt: "Create an exceptionally polished 8-bar festival hardstyle drop, inspired by the commercial rave energy of
+Harris & Ford." + use Surge XT from factory presets, kick tail pitch in key, no low-end smear (gaps and phase per
+beat), compare two lead candidates inside the mix, master loud and clean with true-peak safety, say what limits
+loudness. Session about $8.7, ~17 min. Trace usage (approximate, includes tail of the psy session): ready() 56,
+setText 35, loadPreset 26, relate 13, swap 11, overlay 5, fields 24, Soft Clipper 13, findAudioEffect 8,
+userCode 4, device_reference search 0, tool errors 34. WebFetch worked this time (206 calls).
+
+### Agent feedback
+
+Worked well: Surge XT add/ready/loadPreset/setText in one script; text values ("130 ms", "Concave", "LP 24 dB");
+octave hints in 'sound' (Anthemish 1/2, Sub 1 play an octave low); relate + overlay = best tool of the session
+(per-beat gap, overlap count, shared dB; overlay shows kick, gap, bass swell at a glance); pitch.tail (F#1 +6 cents,
+sweep ignored); loudnessDiagnosis answered "what limits loudness"; true-peak warning caught a miss; fields; script load.
+
+Clumsy / failed:
+- openDAW.add of a WebCLAP dumps every parameter into the run_script result: 5 Surge instances -> 66k chars,
+  truncated, couldn't see whether it applied. Want a compact summary by default.
+- setText silently wraps out-of-range values ("26 dB" drive -> -24 dB, layer near-silent at -64 LUFS). Clamp and
+  report, or throw.
+- param.text is null until await ready(), no error.
+- Surge card truncated ("375 more" params, "581 more" presets); stepped options (Waveshaper Type, Filter Type) list only "Off".
+- Presets carry hidden settings (Scream Lead: 1.1 kHz LP + two delays). Want a one-line preset summary on load
+  (active FX, filter types/cutoffs, octave, unison).
+- Unknown parameter paths silently ignored in listen ("A Play Mode" vs "A Common/A Play Mode").
+- Automating WebCLAP params needs setText -> read .value -> write normalized. Want automation by text/native value.
+- swap loudness-matches the whole mix, not the swapped unit (lead stems -6.6 / -18.2 / -23.5 LUFS -> meaningless);
+  swap returned no timbre descriptors although requested.
+- No API to set a Werkstatt/Apparat @sidechain source (SidechainBox created, nothing can point it at a track) ->
+  fell back to grid-locked volume shaping (fails for rolls).
+- run_script typechecker misses std lib pieces (RegExp.test, Object.getPrototypeOf).
+- StereoTool stereo control not level-compensated (0.8 -> leads bus -14 dB), card doesn't warn.
+- ZL Limiter not metered: dynamics/diagnosis only see Compressor and Maximizer.
+- Planned overlaps (kick fills) pollute relate's "worst" list; can't exclude bars.
+- inspect_project shows WebCLAP instruments only as "Wclap" (want plugin name, preset, changed params).
+
+Missing information: per-beat phase consistency of bass vs kick; per-hit kick tail pitch in the project checked
+against the chord track; hardstyle samples (kicks, screech FX, risers, chants); a reference track.
+
+Top 5 wishes:
+1. Sidechain routing for script devices from the API (ducking keyed to the kick, follows rolls and fills).
+2. swap and 'sound' matched on the unit's own loudness, with descriptors; swap effect/bus settings too.
+3. Project-level tuning check: per-hit kick tail pitch and bass pitch vs key/chord per position; per-beat phase
+   metric; ignore-ranges in relate.
+4. WebCLAP ergonomics: compact add() output, range errors from setText, full option lists for stepped params,
+   preset content summary on load, automation by text/native value, plugin name + preset in inspect_project.
+5. Mastering visibility: GR metering for WebCLAP limiters in the diagnosis, an output ceiling on the Maximizer,
+   short-term loudness target check; hardstyle one-shots and a reference track.
+
 ## Deferred
 
 `agent-core` package extraction and renames, transcript storage v2, mastering/matchering for the agent,
