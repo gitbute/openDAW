@@ -17,6 +17,7 @@ import {
     StepsModulatorBox,
     TrackBox,
     ValueEventBox,
+    WclapParameterBox,
     WerkstattParameterBox,
     WerkstattSampleBox
 } from "@opendaw/studio-boxes"
@@ -28,6 +29,7 @@ import {AudioEffectCompositeEntryImpl, AudioEffectImpls, CompositeBox} from "./d
 import {MIDIEffectImpls} from "./devices/MIDIEffects"
 import {InstrumentCompositeLayerImpl, InstrumentImpls, MIDIOutputParameterImpl, PlayfieldSlotImpl} from "./devices/Instruments"
 import {ScriptParameterImpl, ScriptSampleImpl} from "./devices/ScriptDevices"
+import {WclapParameterImpl} from "./devices/WclapDevices"
 import {AudioUnitImpls} from "./AudioUnits"
 import {SendImpl} from "./Sends"
 import {GrooveImpls} from "./Grooves"
@@ -74,6 +76,7 @@ export namespace Facades {
         if (box instanceof AuxSendBox) {return SendImpl.wrap(context, box)}
         if (box instanceof WerkstattParameterBox) {return ScriptParameterImpl.wrap(context, box)}
         if (box instanceof WerkstattSampleBox) {return ScriptSampleImpl.wrap(context, box)}
+        if (box instanceof WclapParameterBox) {return WclapParameterImpl.wrap(context, box)}
         if (box instanceof MIDIOutputParameterBox) {return MIDIOutputParameterImpl.wrap(context, box)}
         if (isGrooveBox(box)) {return GrooveImpls.wrap(context, box)}
         if (box instanceof LfoModulatorBox || box instanceof StepsModulatorBox

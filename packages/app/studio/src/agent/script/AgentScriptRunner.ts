@@ -1,6 +1,8 @@
-import {int, isDefined, isNull, Nullable, Option, Optional, Terminable, tryCatch} from "@opendaw/lib-std"
+import {int, isDefined, isNull, Nullable, Option, Optional, Terminable, tryCatch, UUID} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
-import type {JsonValue} from "@opendaw/studio-codex"
+import type {UpdateTask} from "@opendaw/lib-box"
+import type {BoxIO} from "@opendaw/studio-boxes"
+import type {JsonObject, JsonValue} from "@opendaw/studio-codex"
 import type {AgentScriptOutcome, ScriptExecutionContext} from "@opendaw/studio-scripting"
 import type {ScriptCompilation} from "@/script/ScriptCompiler"
 import type {ScriptDiagnostic} from "@/script/ScriptDiagnostics"
@@ -24,6 +26,7 @@ export type ScriptRunResult = {
     returned: JsonValue
     applied: boolean
     changeSummary: ReadonlyArray<string>
+    plugins: ReadonlyArray<JsonObject>
 }
 
 export interface AgentScriptEnvironment extends Terminable {
@@ -32,11 +35,19 @@ export interface AgentScriptEnvironment extends Terminable {
     target(): Option<ScriptEdits.Target>
     context(): ScriptExecutionContext
     discardUnusedSamples(): Promise<void>
+    // waits for the WebCLAP plugins an applied run created and describes them
+    settlePlugins(uuids: ReadonlyArray<UUID.Bytes>): Promise<ReadonlyArray<JsonObject>>
 }
 
 const Initial: ScriptRunResult = {
-    ok: false, stage: "typecheck", diagnostics: [], error: null, logs: [], returned: null, applied: false, changeSummary: []
+    ok: false, stage: "typecheck", diagnostics: [], error: null, logs: [], returned: null, applied: false, changeSummary: [],
+    plugins: []
 }
+
+const PluginBoxes: ReadonlyArray<string> = ["WclapDeviceBox", "WclapInstrumentBox", "WclapMidiEffectBox"]
+
+const createdPlugins = (updates: ReadonlyArray<UpdateTask<BoxIO.TypeMap>>): ReadonlyArray<UUID.Bytes> =>
+    updates.flatMap(update => update.type === "new" && PluginBoxes.includes(String(update.name)) ? [update.uuid] : [])
 
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error)
 
@@ -112,6 +123,9 @@ export class AgentScriptRunner implements Terminable {
             const detail = isDefined(changed) && changed.length > 0 ? ` (changed meanwhile: ${ScriptEdits.describeChanges(changed)})` : ""
             return refuse(`The project changed while the script ran${detail}, nothing was applied. Run it again.`)
         }
-        return {...done, ok: true, applied: true}
+        const created = createdPlugins(edits.updates)
+        if (created.length === 0) {return {...done, ok: true, applied: true}}
+        const plugins = await Promises.tryCatch(this.#environment.settlePlugins(created))
+        return {...done, ok: true, applied: true, plugins: plugins.status === "resolved" ? plugins.value : []}
     }
 }

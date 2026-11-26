@@ -4,6 +4,7 @@ import {
     CubedDeviceBox,
     InstrumentCompositeBox,
     InstrumentCompositeCellBox,
+    KorpusDeviceBox,
     MIDIOutputDeviceBox,
     MIDIOutputParameterBox,
     NanoDeviceBox,
@@ -14,7 +15,8 @@ import {
     SoundfontDeviceBox,
     SoundfontFileBox,
     TapeDeviceBox,
-    VaporisateurDeviceBox
+    VaporisateurDeviceBox,
+    WclapInstrumentBox
 } from "@opendaw/studio-boxes"
 import {BooleanField, Box, IndexedBox, Int32Field, PointerField, PointerTypes, StringField} from "@opendaw/lib-box"
 import {ClassicWaveform} from "@opendaw/lib-dsp"
@@ -35,6 +37,7 @@ import {
     InstrumentComposite,
     InstrumentCompositeLayer,
     Instruments,
+    Korpus,
     LayerInstruments,
     MIDIEffects,
     MIDIOutput,
@@ -59,7 +62,9 @@ import {
     Vaporisateur,
     VaporisateurLFO,
     VaporisateurNoise,
-    VaporisateurOscillator
+    VaporisateurOscillator,
+    WclapInstrument,
+    WclapParameter
 } from "../../Api"
 import {Context} from "../Context"
 import {Accessors, Facade, Props} from "../Common"
@@ -72,6 +77,7 @@ import {DeviceBoxes} from "./DeviceBoxes"
 import {AnyMIDIEffectImpl, MIDIEffectImpls} from "./MIDIEffects"
 import {AnyAudioEffectImpl, AudioEffectImpls} from "./AudioEffects"
 import {ScriptSupport} from "./ScriptDevices"
+import {WclapSupport} from "./WclapDevices"
 import {Facades} from "../Facades"
 import {TrackImpls} from "../timeline/Tracks"
 import {TrackType} from "@opendaw/studio-adapters"
@@ -110,7 +116,7 @@ export abstract class InstrumentFacade<B extends InstrumentDeviceBox = Instrumen
 
 export type AnyInstrumentImpl =
     | VaporisateurImpl | PlayfieldImpl | NanoImpl | SoundfontImpl | MIDIOutputImpl | TapeImpl | NeonImpl | TubularImpl | CubedImpl
-    | ApparatImpl | InstrumentCompositeImpl
+    | ApparatImpl | InstrumentCompositeImpl | KorpusImpl | WclapInstrumentImpl
 
 export class VaporisateurImpl extends InstrumentFacade<VaporisateurDeviceBox> implements Vaporisateur {
     readonly key = "Vaporisateur" as const
@@ -618,6 +624,54 @@ export class ApparatImpl extends InstrumentFacade<ApparatDeviceBox> implements A
     sample(label: string): ScriptSample {return this.#script.sample(label)}
 }
 
+export class KorpusImpl extends InstrumentFacade<KorpusDeviceBox> implements Korpus {
+    readonly key = "Korpus" as const
+    declare exciter: 0 | 1 | 2 | 3 | 4
+    declare intensity: unitValue
+    declare air: unitValue
+    declare position: unitValue
+    declare vibrato: unitValue
+    declare stroke: unitValue
+    declare objectA: 0 | 1 | 2 | 3 | 4 | 5
+    declare dampingA: unitValue
+    declare tuneA: int
+    declare widthA: unitValue
+    declare levelA: unitValue
+    declare objectB: 0 | 1 | 2 | 3 | 4 | 5 | 6
+    declare dampingB: unitValue
+    declare tuneB: float
+    declare widthB: unitValue
+    declare levelB: unitValue
+    declare routing: 0 | 1
+    declare couple: unitValue
+    declare volume: float
+
+    constructor(context: Context, box: KorpusDeviceBox) {
+        super(context, box)
+        this.bind({
+            exciter: box.exciter, intensity: box.intensity, air: box.air, position: box.position, vibrato: box.vibrato,
+            stroke: box.stroke, objectA: box.objectA, dampingA: box.dampingA, tuneA: box.tuneA, widthA: box.widthA,
+            levelA: box.levelA, objectB: box.objectB, dampingB: box.dampingB, tuneB: box.tuneB, widthB: box.widthB,
+            levelB: box.levelB, routing: box.routing, couple: box.couple, volume: box.volume
+        })
+    }
+}
+
+export class WclapInstrumentImpl extends InstrumentFacade<WclapInstrumentBox> implements WclapInstrument {
+    readonly key = "Wclap" as const
+    readonly #plugin: WclapSupport
+
+    constructor(context: Context, box: WclapInstrumentBox) {
+        super(context, box)
+        this.#plugin = new WclapSupport(context, box)
+    }
+
+    get clapId(): string {return this.#plugin.clapId}
+    get url(): string {return this.#plugin.url}
+    get parameters(): ReadonlyArray<WclapParameter> {return this.#plugin.parameters}
+    parameter(label: string): WclapParameter {return this.#plugin.parameter(label)}
+}
+
 export namespace InstrumentImpls {
     export const wrap = (context: Context, box: Box): AnyInstrumentImpl => context.facade(box, () => {
         if (box instanceof VaporisateurDeviceBox) {return new VaporisateurImpl(context, box)}
@@ -631,6 +685,8 @@ export namespace InstrumentImpls {
         if (box instanceof CubedDeviceBox) {return new CubedImpl(context, box)}
         if (box instanceof ApparatDeviceBox) {return new ApparatImpl(context, box)}
         if (box instanceof InstrumentCompositeBox) {return new InstrumentCompositeImpl(context, box)}
+        if (box instanceof KorpusDeviceBox) {return new KorpusImpl(context, box)}
+        if (box instanceof WclapInstrumentBox) {return new WclapInstrumentImpl(context, box)}
         return panic(`${box.name} is not a supported instrument`)
     }) as AnyInstrumentImpl
 

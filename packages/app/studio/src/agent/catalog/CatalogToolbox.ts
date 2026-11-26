@@ -1,95 +1,46 @@
-import {Option} from "@opendaw/lib-std"
-import {DeviceManualUrls, ScriptDsp} from "@opendaw/studio-adapters"
 import type {AgentToolbox} from "@opendaw/studio-codex"
-import declarations from "@opendaw/studio-scripting/api.declaration?raw"
-import guide01 from "@opendaw/studio-scripting/guide/01-getting-started.md?raw"
-import guide02 from "@opendaw/studio-scripting/guide/02-time-and-units.md?raw"
-import guide03 from "@opendaw/studio-scripting/guide/03-project-tree.md?raw"
-import guide04 from "@opendaw/studio-scripting/guide/04-parameters.md?raw"
-import guide05 from "@opendaw/studio-scripting/guide/05-automation-and-modulation.md?raw"
-import guide06 from "@opendaw/studio-scripting/guide/06-samples-and-audio.md?raw"
-import guide07 from "@opendaw/studio-scripting/guide/07-validation.md?raw"
-import guide08 from "@opendaw/studio-scripting/guide/08-globals.md?raw"
-import guide09 from "@opendaw/studio-scripting/guide/09-cookbook.md?raw"
-import apparatGuide from "@/ui/devices/instruments/apparat-starter-prompt.txt?raw"
-import werkstattGuide from "@/ui/devices/audio-effects/werkstatt-starter-prompt.txt?raw"
-import spielwerkGuide from "@/ui/devices/midi-effects/spielwerk-starter-prompt.txt?raw"
 import {TubularCartridges} from "@/ui/devices/instruments/TubularDeviceEditor/TubularCartridges"
 import type {StudioService} from "@/service/StudioService"
-import {ApiReference, GuideChapter} from "./ApiReference"
-import {DeviceCatalog, ManualLoader, ScriptDeviceDocs} from "./DeviceCatalog"
+import {ApiReference} from "./ApiReference"
+import {DeviceCatalog} from "./DeviceCatalog"
 import {AssetSources} from "./AssetCatalog"
 import {CatalogTools} from "./CatalogTools"
+import {CatalogCards} from "./CatalogCards"
+import {CatalogKnowledge} from "./CatalogKnowledge"
+import {CatalogSources} from "./CatalogSources"
 import {ScriptAssetHost} from "./ScriptAssetHost"
-import {ApparatExamples, SpielwerkExamples, WerkstattExamples} from "./ScriptExamples"
-
-const GuideFiles: ReadonlyArray<[string, string]> = [
-    ["01-getting-started", guide01], ["02-time-and-units", guide02], ["03-project-tree", guide03],
-    ["04-parameters", guide04], ["05-automation-and-modulation", guide05], ["06-samples-and-audio", guide06],
-    ["07-validation", guide07], ["08-globals", guide08], ["09-cookbook", guide09]
-]
-
-const ScriptDocs: Readonly<Record<string, ScriptDeviceDocs>> = {
-    Apparat: {guide: `${apparatGuide.trim()}\n\n${ScriptDsp.reference("Apparat")}`, examples: ApparatExamples},
-    Werkstatt: {guide: `${werkstattGuide.trim()}\n\n${ScriptDsp.reference("Werkstatt")}`, examples: WerkstattExamples},
-    Spielwerk: {guide: spielwerkGuide, examples: SpielwerkExamples}
-}
-
-const ManualUrls: Readonly<Record<string, string>> = {
-    ...DeviceManualUrls, Composite: DeviceManualUrls.AudioEffectComposite, StereoSplit: DeviceManualUrls.StereoComposite,
-    Cubed: "manuals/devices/instruments/cubed"
-}
-
-const ManualFiles: Readonly<Record<string, string>> = import.meta.glob<string>(
-    "../../../../manual/public/devices/**/*.md", {query: "?raw", import: "default", eager: true})
-
-const loadManual: ManualLoader = (key: string): Option<string> => {
-    const url = ManualUrls[key]
-    if (typeof url !== "string") {return Option.None}
-    return Option.wrap(ManualFiles[`../../../../manual/public/${url.replace(/^manuals\//, "")}.md`])
-}
+import {WclapPlugins} from "./WclapPlugins"
 
 export namespace CatalogToolbox {
     export const namespace = "catalog"
 
     export const sources = (service: StudioService): AssetSources => ({
+        devices: () => devices().entries
+            .filter(entry => entry.key !== "Wclap" && entry.key !== "WclapMidi")
+            .map(entry => ({key: entry.key, role: entry.category, brief: devices().describe(entry), tags: CatalogSources.tagsOf(entry.key)})),
         presets: () => ScriptAssetHost.presetEntries(service),
         samples: () => service.sampleService.list(),
-        soundfonts: () => service.soundfontService.list(),
+        soundfonts: CatalogSources.soundfonts,
+        scripts: CatalogSources.scripts,
+        wclaps: CatalogSources.wclaps,
         cartridges: () => TubularCartridges.get().load()
     })
 
-    class Knowledge {
-        readonly reference: ApiReference
-        readonly devices: DeviceCatalog
+    export const cards = (service: StudioService): CatalogCards => new CatalogCards({
+        wclaps: CatalogSources.wclaps, scripts: CatalogSources.scripts, loadScript: CatalogSources.loadScript,
+        loadedParameters: clapId => service.optProject.mapOr(project => WclapPlugins.parametersOf(project.boxGraph, clapId), [])
+    }, CatalogKnowledge.Topics)
 
-        constructor() {
-            this.reference = new ApiReference(declarations, GuideFiles.map(([name, markdown]) => GuideChapter.parse(name, markdown)))
-            this.devices = new DeviceCatalog(this.reference.declarations, ScriptDocs, loadManual)
-        }
-    }
-
-    let knowledge: Option<Knowledge> = Option.None
-
-    const shared = (): Knowledge => knowledge.match({
-        none: () => {
-            const created = new Knowledge()
-            knowledge = Option.wrap(created)
-            return created
-        },
-        some: existing => existing
-    })
-
-    export const reference = (): ApiReference => shared().reference
-    export const devices = (): DeviceCatalog => shared().devices
+    export const reference = (): ApiReference => CatalogKnowledge.reference()
+    export const devices = (): DeviceCatalog => CatalogKnowledge.devices()
 
     export const create = (service: StudioService): AgentToolbox => ({
         namespace,
-        description: "Read-only knowledge: scripting API reference, device parameter cards, and asset ids " +
-            "(presets, samples, soundfonts, DX7 cartridges) for scripts.",
+        description: "Read-only knowledge: scripting API reference, device and plugin cards, manual topics, and the " +
+            "catalogue (stock devices, presets, WebCLAPs, community scripts, soundfonts, samples, DX7 cartridges) for scripts.",
         tools: [
             CatalogTools.browse(sources(service)),
-            CatalogTools.deviceReference(devices()),
+            CatalogTools.deviceReference(devices(), cards(service)),
             CatalogTools.apiReference(reference())
         ]
     })

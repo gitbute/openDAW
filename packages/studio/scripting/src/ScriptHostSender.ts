@@ -3,7 +3,7 @@ import {AudioData} from "@opendaw/lib-dsp"
 import {UpdateTask} from "@opendaw/lib-box"
 import {BoxIO} from "@opendaw/studio-boxes"
 import {int} from "@opendaw/lib-std"
-import {MixdownRequest, ScriptHostProtocol, ScriptPreset} from "./ScriptHostProtocol"
+import {MixdownRequest, ScriptAddition, ScriptHostProtocol, ScriptPreset} from "./ScriptHostProtocol"
 import {Sample} from "./Api"
 
 export namespace ScriptHostSender {
@@ -41,6 +41,9 @@ export namespace ScriptHostSender {
             }
             fetchTubularVoice(cartridge: string, voice: int | string): Promise<Uint8Array> {
                 return dispatcher.dispatchAndReturn(this.fetchTubularVoice, cartridge, voice)
+            }
+            fetchAddition(id: string): Promise<ScriptAddition> {
+                return dispatcher.dispatchAndReturn(this.fetchAddition, id)
             }
         })
 }

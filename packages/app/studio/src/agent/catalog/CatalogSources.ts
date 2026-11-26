@@ -1,0 +1,37 @@
+import {ScriptCompiler} from "@opendaw/studio-adapters"
+import {CommunityAPI} from "@/opendaw-api/CommunityAPI"
+import {CommunityScript} from "@/opendaw-api/CommunityIndex"
+import {WclapDescriber} from "@/service/WclapDescriber"
+import {DeviceCatalog as BrowserCatalog} from "@/ui/browse/DeviceCatalog"
+import {DeviceTags} from "@/ui/browse/DeviceTags"
+import {ScriptCompilers} from "@/ui/devices/ScriptCompilers"
+import {SpotlightCreate} from "@/ui/spotlight/SpotlightCreate"
+import type {DeviceRole, WclapSource} from "./AssetCatalog"
+import type {ResolverSources} from "./CatalogResolver"
+
+// upstream's device browser sources (presets aside), shared by browse, openDAW.add and device_reference
+export namespace CatalogSources {
+    // scripting keys whose device browser key differs
+    const BrowserKeys: Readonly<Record<string, string>> = {Composite: "AudioEffectComposite", StereoSplit: "StereoComposite"}
+
+    export const tagsOf = (key: string): ReadonlyArray<string> => DeviceTags.of(BrowserKeys[key] ?? key)
+
+    const roleOf = (kind: WclapDescriber.Kind): DeviceRole => kind === "note-effect" ? "midi-effect" : kind
+
+    export const wclaps = async (): Promise<ReadonlyArray<WclapSource>> =>
+        (await SpotlightCreate.wclaps()).map(wclap => ({wclap, role: roleOf(WclapDescriber.kindOf(wclap.info))}))
+
+    export const scripts = async (): Promise<ReadonlyArray<CommunityScript>> => (await CommunityAPI.get().scripts()).scripts
+
+    export const soundfonts = (): Promise<ReadonlyArray<BrowserCatalog.SoundfontSource>> => BrowserCatalog.loadSoundfonts()
+
+    export const loadScript = async (script: CommunityScript): Promise<string> => {
+        const source = await CommunityAPI.get().loadSource(script)
+        if (script.target === "project") {return source}
+        return ScriptCompiler.create(ScriptCompilers[SpotlightCreate.scriptConfigs[script.target]]).stripHeader(source)
+    }
+
+    export const resolver = (fetchPreset: ResolverSources["fetchPreset"]): ResolverSources => ({
+        fetchPreset, soundfonts, wclaps, scripts, loadScript, storeWclap: SpotlightCreate.storeWclap
+    })
+}

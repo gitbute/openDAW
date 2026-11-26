@@ -303,7 +303,8 @@ export namespace AudioUnitImpls {
         return name
     }
 
-    export const createInstrumentUnit = (context: Context, key: keyof Instruments, label: Optional<string>): InstrumentAudioUnitImpl => {
+    export const createInstrumentUnit = (context: Context, key: keyof Instruments, label: Optional<string>,
+                                         allowPlugin: boolean = false): InstrumentAudioUnitImpl => {
         Guard.oneOf(key, Object.keys(InstrumentFactories.Named), "key")
         return context.edit(() => {
             const {boxGraph, mandatoryBoxes: {rootBox}} = context.skeleton
@@ -312,7 +313,7 @@ export namespace AudioUnitImpls {
             const audioUnitBox = AudioUnitFactory.create(context.skeleton, AudioUnitType.Instrument,
                 AudioUnitFactory.trackTypeToCapture(boxGraph, factory.trackType))
             const uniqueName = Strings.getUniqueName(existingNames, isDefined(label) ? Guard.string(label, "label") : factory.defaultName)
-            DeviceBoxes.createInstrument(boxGraph, key, audioUnitBox.input, uniqueName)
+            DeviceBoxes.createInstrument(boxGraph, key, audioUnitBox.input, uniqueName, allowPlugin)
             TrackBox.create(boxGraph, UUID.generate(), box => {
                 box.index.setValue(0)
                 box.type.setValue(factory.trackType)

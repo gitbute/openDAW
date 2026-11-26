@@ -1,8 +1,9 @@
 import {int, isDefined, Optional} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
 import {AgentTool, AgentToolResult, JsonObject, JsonValue} from "@opendaw/studio-codex"
-import {AssetCatalog, AssetKind, AssetKinds, AssetSources} from "./AssetCatalog"
+import {AssetCatalog, AssetKind, AssetKinds, AssetOrigin, AssetOrigins, AssetSources} from "./AssetCatalog"
 import {DeviceCatalog} from "./DeviceCatalog"
+import {CatalogCards} from "./CatalogCards"
 import {ApiReference} from "./ApiReference"
 
 const optString = (args: JsonObject, key: string): Optional<string> => {
@@ -18,54 +19,79 @@ const optInt = (args: JsonObject, key: string): Optional<int> => {
 const isAssetKind = (value: Optional<string>): value is AssetKind =>
     isDefined(value) && AssetKinds.some(kind => kind === value)
 
+const isAssetOrigin = (value: Optional<string>): value is AssetOrigin =>
+    isDefined(value) && AssetOrigins.some(origin => origin === value)
+
 export namespace CatalogTools {
     export const browse = (sources: AssetSources): AgentTool => ({
         name: "browse",
-        description: "List assets the studio knows with ids exactly as a script needs them: presets (stock+user, " +
-            "apply with openDAW.applyPreset), samples, soundfonts, cartridges (Tubular DX7 voices). " +
-            "Every result carries a one-line `usage` example.",
+        description: "Search the studio's whole catalogue with ids exactly as a script needs them: stock devices " +
+            "(stock:<Key>), presets (preset:<uuid>, stock and user, with tags), WebCLAP plugins (wclap:<clapId>), " +
+            "community device scripts (community:<slug>), soundfonts (soundfont:<uuid>), samples (sample:<uuid>) and " +
+            "Tubular DX7 cartridges. kind instrument/audio-effect/midi-effect returns everything that can fill that slot. " +
+            "Add any device id with `await openDAW.add(id, project | unit, index?)` in run_script; every result carries `usage`.",
         inputSchema: {
             type: "object",
             additionalProperties: false,
-            required: ["kind"],
             properties: {
-                kind: {type: "string", enum: [...AssetKinds], description: "What to list"},
-                query: {type: "string", description: "Words that must all appear in name/description/device"},
-                device: {type: "string", description: "Presets only: device key, e.g. Vaporisateur, Compressor"},
+                kind: {type: "string", enum: [...AssetKinds], description: "What to list (default: everything)"},
+                source: {type: "string", enum: [...AssetOrigins], description: "Where it comes from"},
+                query: {type: "string", description: "Words that must all appear in name/description/vendor/author/tags"},
+                tags: {type: "array", items: {type: "string"}, description: "Tags every result must have, e.g. [\"reverb\"]"},
+                device: {type: "string", description: "Host device key, e.g. Vaporisateur, Compressor, Apparat, Wclap"},
                 limit: {type: "integer", minimum: 1, maximum: AssetCatalog.MaxLimit, description: "Max items (default 30)"}
             }
         },
         execute: async (args: JsonObject): Promise<AgentToolResult> => {
             const kind = optString(args, "kind")
-            if (!isAssetKind(kind)) {return AgentToolResult.failure(`kind must be one of ${AssetKinds.join(", ")}`)}
+            if (isDefined(kind) && !isAssetKind(kind)) {return AgentToolResult.failure(`kind must be one of ${AssetKinds.join(", ")}`)}
+            const source = optString(args, "source")
+            if (isDefined(source) && !isAssetOrigin(source)) {
+                return AgentToolResult.failure(`source must be one of ${AssetOrigins.join(", ")}`)
+            }
+            const tags: Optional<JsonValue> = args.tags
             const listed = await Promises.tryCatch(AssetCatalog.browse(sources, {
-                kind, query: optString(args, "query"), device: optString(args, "device"), limit: optInt(args, "limit")
+                kind: isAssetKind(kind) ? kind : undefined, source: isAssetOrigin(source) ? source : undefined,
+                query: optString(args, "query"), device: optString(args, "device"), limit: optInt(args, "limit"),
+                tags: Array.isArray(tags) ? tags.filter((tag: JsonValue): tag is string => typeof tag === "string") : undefined
             }))
             return listed.status === "resolved"
                 ? AgentToolResult.json(listed.value)
-                : AgentToolResult.failure(`Cannot list ${kind}: ${String(listed.error)}`)
+                : AgentToolResult.failure(`Cannot browse: ${String(listed.error)}`)
         }
     })
 
-    export const deviceReference = (catalog: DeviceCatalog): AgentTool => ({
+    export const deviceReference = (catalog: DeviceCatalog, cards: CatalogCards): AgentTool => ({
         name: "device_reference",
         description: "Compact card for a device type (instrument, audio or MIDI effect): how to create it in a script, " +
             "every automatable parameter path with type, range, unit, default and meaning. Apparat/Werkstatt/Spielwerk " +
-            "cards include the full programming guide and example names (pass `example` for code). The user manual " +
-            "(what the device is for, how it is used, typical sounds) is always appended. No device: list all.",
+            "cards include the full programming guide (keyAt/chordAt, @sidechain, @latency, custom views) and example names " +
+            "(pass `example` for code). The user manual is always appended. Also takes browse ids: wclap:<clapId> " +
+            "(plugin card with its parameters once loaded), community:<slug> (script card with its declarations), and " +
+            "manual:<slug> for manual topics (grooves, key-and-chords, mastering, ...). No device: list all.",
         inputSchema: {
             type: "object",
             additionalProperties: false,
             properties: {
-                device: {type: "string", description: "Device key, e.g. Vaporisateur, Tubular, Compressor, Apparat"},
+                device: {type: "string", description: "Device key (Vaporisateur, Compressor, Apparat) or id (stock:, wclap:, community:, manual:)"},
                 example: {type: "string", description: "Script devices only: example name to return its code"}
             }
         },
         execute: async (args: JsonObject): Promise<AgentToolResult> => {
-            const device = optString(args, "device")
-            if (!isDefined(device)) {return AgentToolResult.text(catalog.listing())}
+            const requested = optString(args, "device")
+            const listing = (): string => `${catalog.listing()}\n${cards.topicListing()}`
+            if (!isDefined(requested)) {return AgentToolResult.text(listing())}
+            const device = requested.replace(/^stock:/, "")
+            if (cards.handles(device)) {
+                const card = await Promises.tryCatch(cards.card(device))
+                if (card.status === "rejected") {return AgentToolResult.failure(`Cannot load '${device}': ${String(card.error)}`)}
+                return card.value.match({
+                    none: () => AgentToolResult.failure(`Unknown id '${device}'. Find ids with browse.\n${cards.topicListing()}`),
+                    some: text => AgentToolResult.text(text)
+                })
+            }
             return catalog.find(device).match({
-                none: () => Promise.resolve(AgentToolResult.text(`Unknown device '${device}'.\n${catalog.listing()}`)),
+                none: () => Promise.resolve(AgentToolResult.text(`Unknown device '${device}'.\n${listing()}`)),
                 some: async entry => {
                     const example = optString(args, "example")
                     if (isDefined(example)) {

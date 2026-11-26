@@ -41,7 +41,7 @@ const assertMirrored = (facade: object) => {
 describe("Schema parity", () => {
     it("mirrors every automatable instrument parameter", () => {
         const {project} = createFixture()
-        const keys: ReadonlyArray<keyof Instruments> = ["Vaporisateur", "Playfield", "Nano", "Soundfont", "MIDIOutput", "Tape", "Neon", "Tubular", "Cubed", "Apparat", "InstrumentComposite"]
+        const keys: ReadonlyArray<keyof Instruments> = ["Vaporisateur", "Playfield", "Nano", "Soundfont", "MIDIOutput", "Tape", "Neon", "Tubular", "Cubed", "Apparat", "InstrumentComposite", "Korpus"]
         const plain: Record<string, ReadonlyArray<string>> = {}
         keys.forEach(key => {plain[key] = assertMirrored(project.addInstrumentUnit(key).instrument)})
         expect(plain).toEqual({
@@ -59,7 +59,8 @@ describe("Schema parity", () => {
                 ...Array.from({length: 64}, (_, step) => `patterns.${pattern}.steps.${step}`)
             ]).flat(),
             Apparat: [],
-            InstrumentComposite: []
+            InstrumentComposite: [],
+            Korpus: []
         })
     })
 

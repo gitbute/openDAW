@@ -1,6 +1,6 @@
 import {BooleanField, Constraints, Float32Field, Int32Field, PointerTypes, PrimitiveField, PrimitiveValues, StringField} from "@opendaw/lib-box"
 import {AudioData} from "@opendaw/lib-dsp"
-import {isDefined, Option, panic} from "@opendaw/lib-std"
+import {isDefined, Option, panic, tryCatch} from "@opendaw/lib-std"
 import {
     AnyDevice,
     ApiImpl,
@@ -10,6 +10,7 @@ import {
     MIDIEffects,
     Project,
     Sample,
+    ScriptAddition,
     ScriptHostProtocol,
     ScriptPreset
 } from "@opendaw/studio-scripting"
@@ -83,6 +84,7 @@ class DetachedHost implements ScriptHostProtocol {
     saveFile(): Promise<void> {return this.#reject()}
     fetchPreset(): Promise<ScriptPreset> {return this.#reject()}
     fetchTubularVoice(): Promise<Uint8Array> {return this.#reject()}
+    fetchAddition(): Promise<ScriptAddition> {return this.#reject()}
     #reject<T>(): Promise<T> {return Promise.reject(new Error("The device probe has no studio"))}
 }
 
@@ -145,16 +147,20 @@ export class DeviceProbe {
             }))
     }
 
+    // None for devices a script cannot create by key (WebCLAP hosts)
     create(category: DeviceCategory, key: string): Option<AnyDevice> {
         const unit = this.#project.addInstrumentUnit("Vaporisateur")
-        switch (category) {
-            case "instrument":
-                return Option.wrap(unit.setInstrument(key as keyof Instruments))
-            case "audio-effect":
-                return Option.wrap(unit.addAudioEffect(key as keyof AudioEffects))
-            case "midi-effect":
-                return Option.wrap(unit.addMIDIEffect(key as keyof MIDIEffects))
-        }
+        const created = tryCatch((): AnyDevice => {
+            switch (category) {
+                case "instrument":
+                    return unit.setInstrument(key as keyof Instruments)
+                case "audio-effect":
+                    return unit.addAudioEffect(key as keyof AudioEffects)
+                case "midi-effect":
+                    return unit.addMIDIEffect(key as keyof MIDIEffects)
+            }
+        })
+        return created.status === "success" ? Option.wrap(created.value) : Option.None
     }
 
     parts(device: AnyDevice): Option<ProbedPart> {

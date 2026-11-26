@@ -75,7 +75,10 @@ const createLive = () => {
         addSample: () => panic("unexpected addSample"),
         listSamples: async () => [],
         renderMixdown: () => panic("unexpected renderMixdown"),
-        saveFile: () => panic("unexpected saveFile")
+        saveFile: () => panic("unexpected saveFile"),
+        fetchPreset: () => panic("unexpected fetchPreset"),
+        fetchTubularVoice: () => panic("unexpected fetchTubularVoice"),
+        fetchAddition: async (id: string) => ({type: "wclap", role: "audio-effect", url: "opfs:/wclap/x", clapId: id.slice(6), name: "Plug"})
     }
     const executor = new AgentScriptExecutor(host)
     const calls = {executed: 0}
@@ -88,6 +91,7 @@ const createLive = () => {
         target: () => Option.wrap({boxGraph, editing, loadScriptDevices: () => {}}),
         context: () => ({sampleRate: 48000, baseFrequency: 440}),
         discardUnusedSamples: async () => {},
+        settlePlugins: async () => [],
         terminate: () => {},
         ...overrides
     })
@@ -353,6 +357,26 @@ describe("AgentScriptRunner", () => {
         await runner.run({code: "const project = await openDAW.getProject()\nproject.bpm = 99", apply: false})
         await runner.run({code: "const project = await openDAW.getProject()\nproject.bpm = 101", apply: true})
         expect(bpmAtDiscard).toEqual([120, 120, 120, 101])
+    })
+
+    it("waits for the WebCLAPs an applied run added and reports them", async () => {
+        const live = createLive()
+        const settled: Array<number> = []
+        const runner = new AgentScriptRunner(live.environment({
+            settlePlugins: async uuids => {
+                settled.push(uuids.length)
+                return uuids.map(uuid => ({uuid: UUID.toString(uuid), state: "ready", parameters: [{label: "Mix", value: 0.5}]}))
+            }
+        }))
+        const code = "const project = await openDAW.getProject()\nconst unit = project.addInstrumentUnit('Nano')\n" +
+            "await openDAW.add('wclap:com.test.fx', unit)"
+        const dry = await runner.run({code, apply: false})
+        expect(dry.plugins).toEqual([])
+        const applied = await runner.run({code, apply: true})
+        expect(applied).toMatchObject({ok: true, applied: true, plugins: [{state: "ready", parameters: [{label: "Mix", value: 0.5}]}]})
+        expect(settled).toEqual([1])
+        const json = (await createRunScriptTool(runner).execute({code: "return 1", apply: true})).content
+        expect(JSON.stringify(json)).not.toContain("plugins")
     })
 
     it("keeps the run result when discarding fails", async () => {

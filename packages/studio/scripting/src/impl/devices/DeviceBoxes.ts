@@ -31,6 +31,8 @@ import {
     WaveshaperDeviceBox,
     WerkstattDeviceBox,
     RootBox,
+    WclapDeviceBox,
+    WclapMidiEffectBox,
     ZeitgeistDeviceBox
 } from "@opendaw/studio-boxes"
 import {InstrumentFactories} from "@opendaw/studio-adapters"
@@ -38,13 +40,14 @@ import {AudioEffects, Instruments, MIDIEffects} from "../../Api"
 
 export type MIDIEffectBox =
     | ArpeggioDeviceBox | PitchDeviceBox | NoteFilterDeviceBox | ScaleMatrixDeviceBox | VelocityDeviceBox | ZeitgeistDeviceBox
-    | SpielwerkDeviceBox
+    | SpielwerkDeviceBox | WclapMidiEffectBox
 
 export type AudioEffectBox =
     | AutotuneDeviceBox | CompressorDeviceBox | ConvolverDeviceBox | CrusherDeviceBox | DattorroReverbDeviceBox
     | DelayDeviceBox | FoldDeviceBox | GateDeviceBox | MaximizerDeviceBox | NeuralAmpDeviceBox | RevampDeviceBox
     | ReverbDeviceBox | StereoToolDeviceBox | TidalDeviceBox | VocoderDeviceBox | WaveshaperDeviceBox
     | WerkstattDeviceBox | AudioEffectCompositeBox | StereoCompositeBox | FrequencySplitBox | AudioSinkDeviceBox
+    | WclapDeviceBox
 
 export namespace DeviceBoxes {
     const STEREO_ENTRY_COUNT = 2
@@ -53,7 +56,7 @@ export namespace DeviceBoxes {
     export const MIDIEffectLabels: Record<keyof MIDIEffects, string> = {
         Arpeggio: "Arpeggio", Pitch: "Pitch", NoteFilter: "Note Filter", ScaleMatrix: "Scale Matrix", Velocity: "Velocity",
         Zeitgeist: "Zeitgeist",
-        Spielwerk: "Spielwerk"
+        Spielwerk: "Spielwerk", WclapMidi: "WebCLAP"
     }
 
     export const AudioEffectLabels: Record<keyof AudioEffects, string> = {
@@ -61,7 +64,7 @@ export namespace DeviceBoxes {
         DattorroReverb: "Dattorro Reverb", Delay: "Delay", Fold: "Fold", Gate: "Gate", Maximizer: "Maximizer",
         NeuralAmp: "Tone3000", Revamp: "Revamp", Reverb: "Reverb", StereoTool: "Stereo Tool", Tidal: "Tidal",
         Vocoder: "Vocoder", Waveshaper: "Waveshaper", Werkstatt: "Werkstatt", Composite: "FX Composite",
-        StereoSplit: "Stereo Split", FrequencySplit: "Frequency Split", Sink: "Sink"
+        StereoSplit: "Stereo Split", FrequencySplit: "Frequency Split", Sink: "Sink", Wclap: "WebCLAP"
     }
 
     export const midiEffectKeyOf = (boxName: string): keyof MIDIEffects => {
@@ -73,6 +76,7 @@ export namespace DeviceBoxes {
             case "VelocityDeviceBox": return "Velocity"
             case "ZeitgeistDeviceBox": return "Zeitgeist"
             case "SpielwerkDeviceBox": return "Spielwerk"
+            case "WclapMidiEffectBox": return "WclapMidi"
             default: return panic(`Unknown midi-effect box '${boxName}'`)
         }
     }
@@ -100,6 +104,7 @@ export namespace DeviceBoxes {
             case "StereoCompositeBox": return "StereoSplit"
             case "FrequencySplitBox": return "FrequencySplit"
             case "AudioSinkDeviceBox": return "Sink"
+            case "WclapDeviceBox": return "Wclap"
             default: return panic(`Unknown audio-effect box '${boxName}'`)
         }
     }
@@ -117,13 +122,15 @@ export namespace DeviceBoxes {
             case "CubedDeviceBox": return "Cubed"
             case "ApparatDeviceBox": return "Apparat"
             case "InstrumentCompositeBox": return "InstrumentComposite"
+            case "KorpusDeviceBox": return "Korpus"
+            case "WclapInstrumentBox": return "Wclap"
             default: return panic(`Unknown instrument box '${boxName}'`)
         }
     }
 
     export const isMIDIEffectBox = (boxName: string): boolean =>
         ["ArpeggioDeviceBox", "PitchDeviceBox", "NoteFilterDeviceBox", "ScaleMatrixDeviceBox", "VelocityDeviceBox", "ZeitgeistDeviceBox",
-            "SpielwerkDeviceBox"]
+            "SpielwerkDeviceBox", "WclapMidiEffectBox"]
             .includes(boxName)
 
     export const isAudioEffectBox = (boxName: string): boolean =>
@@ -131,18 +138,23 @@ export namespace DeviceBoxes {
             "DattorroReverbDeviceBox", "DelayDeviceBox", "FoldDeviceBox", "GateDeviceBox", "MaximizerDeviceBox",
             "NeuralAmpDeviceBox", "RevampDeviceBox", "ReverbDeviceBox", "StereoToolDeviceBox", "TidalDeviceBox",
             "VocoderDeviceBox", "WaveshaperDeviceBox", "WerkstattDeviceBox", "AudioEffectCompositeBox",
-            "StereoCompositeBox", "FrequencySplitBox", "AudioSinkDeviceBox"].includes(boxName)
+            "StereoCompositeBox", "FrequencySplitBox", "AudioSinkDeviceBox", "WclapDeviceBox"].includes(boxName)
 
     export const isInstrumentBox = (boxName: string): boolean =>
         ["VaporisateurDeviceBox", "PlayfieldDeviceBox", "NanoDeviceBox", "SoundfontDeviceBox",
             "MIDIOutputDeviceBox", "TapeDeviceBox", "NeonDeviceBox", "TubularDeviceBox", "CubedDeviceBox", "ApparatDeviceBox",
-            "InstrumentCompositeBox"]
+            "InstrumentCompositeBox", "KorpusDeviceBox", "WclapInstrumentBox"]
             .includes(boxName)
+
+    export const PluginByAdd = "WebCLAP devices are created with openDAW.add(\"wclap:<clapId>\", projectOrUnit), " +
+        "find the ids with the browse tool"
 
     export const createInstrument = (boxGraph: BoxGraph,
                                      key: keyof Instruments,
                                      host: Field<Pointers.InstrumentHost | Pointers.AudioOutput>,
-                                     label: string) => {
+                                     label: string,
+                                     allowPlugin: boolean = false) => {
+        if (key === "Wclap" && !allowPlugin) {return panic(new TypeError(PluginByAdd))}
         const factory = InstrumentFactories.Named[key]
         return factory.create(boxGraph, host, label, factory.defaultIcon)
     }
@@ -199,6 +211,8 @@ export namespace DeviceBoxes {
                     box.index.setValue(index)
                     box.host.refer(host)
                 })
+            case "WclapMidi":
+                return panic(new TypeError(PluginByAdd))
             default:
                 return Unhandled(key)
         }
@@ -365,10 +379,28 @@ export namespace DeviceBoxes {
                 Arrays.create(entryIndex => createCompositeEntry(boxGraph, composite.entries, entryIndex), FREQUENCY_SPLIT_ENTRY_COUNT)
                 return composite
             }
+            case "Wclap":
+                return panic(new TypeError(PluginByAdd))
             default:
                 return Unhandled(key)
         }
     }
+
+    export const createWclapMIDIEffect = (boxGraph: BoxGraph, host: Field<Pointers.MIDIEffectHost>,
+                                          index: int, label: string): WclapMidiEffectBox =>
+        WclapMidiEffectBox.create(boxGraph, UUID.generate(), box => {
+            box.label.setValue(label)
+            box.index.setValue(index)
+            box.host.refer(host)
+        })
+
+    export const createWclapAudioEffect = (boxGraph: BoxGraph, host: Field<Pointers.AudioEffectHost>,
+                                           index: int, label: string): WclapDeviceBox =>
+        WclapDeviceBox.create(boxGraph, UUID.generate(), box => {
+            box.label.setValue(label)
+            box.index.setValue(index)
+            box.host.refer(host)
+        })
 
     export const createCompositeEntry = (boxGraph: BoxGraph,
                                          entries: Field<Pointers.AudioEffectCompositeCell>,
