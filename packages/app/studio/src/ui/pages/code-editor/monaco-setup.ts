@@ -16,7 +16,7 @@ tsDefaults.setCompilerOptions({
     module: monaco.languages.typescript.ModuleKind.ESNext,
     moduleResolution: monaco.languages.typescript.ModuleResolutionKind.NodeJs,
     allowJs: true,
-    lib: ["es2023"],
+    noLib: true,
     checkJs: false,
     strict: true,
     jsx: monaco.languages.typescript.JsxEmit.Preserve,
