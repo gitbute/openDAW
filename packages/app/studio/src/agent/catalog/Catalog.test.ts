@@ -167,7 +167,9 @@ const resolverSources: ResolverSources = {
 
 const cards = new CatalogCards({
     wclaps: sources.wclaps, scripts: sources.scripts, loadScript: resolverSources.loadScript,
-    loadedParameters: clapId => clapId === "com.acme.verb" ? [{label: "Decay", value: 2, min: 0.1, max: 20, default: 2}] : []
+    describePlugin: async ({wclap: {info: {clapId}}}) => clapId === "com.acme.verb"
+        ? Option.wrap({parameters: [{path: "Decay", id: 7, value: 2, text: "2.0 s", min: 0.1, max: 20, default: 2}], presets: ["Hall"]})
+        : Option.None
 }, [{slug: "grooves", title: "Grooves", markdown: "# Grooves\n\nShuffle and swing."}])
 
 const itemsOf = (result: JsonObject): ReadonlyArray<Record<string, unknown>> => result.items as ReadonlyArray<Record<string, unknown>>
@@ -355,10 +357,11 @@ describe("CatalogCards", () => {
         expect(verb).toContain("# Acme Verb (WebCLAP audio-effect, wclap:com.acme.verb)")
         expect(verb).toContain("vendor: Acme | features: audio-effect, reverb")
         expect(verb).toContain("openDAW.add(\"wclap:com.acme.verb\", unit, index?)")
-        expect(verb).toContain("- Decay: 0.1..20, default 2")
+        expect(verb).toContain("- Decay [7]: 2 \"2.0 s\" (0.1..20, default 2)")
+        expect(verb).toContain("presets (await plugin.loadPreset(\"<name>\")): Hall")
         const synth = (await cards.card("wclap:com.acme.synth")).unwrap()
         expect(synth).toContain("openDAW.add(\"wclap:com.acme.synth\", project)")
-        expect(synth).toContain("parameters: unknown until the plugin is loaded")
+        expect(synth).toContain("parameters: unknown (the plugin could not be loaded here)")
         expect((await cards.card("wclap:nope")).isEmpty()).toBe(true)
     })
 

@@ -3,9 +3,11 @@ import {BoxIO} from "@opendaw/studio-boxes"
 import {ProjectSkeleton} from "@opendaw/studio-adapters"
 import {Arrays, Func, isDefined, Nullable, Optional, panic, Provider, tryCatch} from "@opendaw/lib-std"
 import {Sample} from "../Api"
+import {ScriptHostProtocol} from "../ScriptHostProtocol"
 
 export class Context {
     readonly #skeleton: ProjectSkeleton
+    readonly #host: ScriptHostProtocol
     readonly #facades: WeakMap<Box, object>
     readonly #samples: Map<string, Sample>
     readonly #tasks: Array<UpdateTask<BoxIO.TypeMap>>
@@ -13,8 +15,9 @@ export class Context {
     #memos: WeakMap<object, unknown>
     #origin: Nullable<Int8Array>
 
-    constructor(skeleton: ProjectSkeleton) {
+    constructor(skeleton: ProjectSkeleton, host: ScriptHostProtocol) {
         this.#skeleton = skeleton
+        this.#host = host
         this.#facades = new WeakMap<Box, object>()
         this.#samples = new Map<string, Sample>()
         this.#tasks = []
@@ -67,6 +70,7 @@ export class Context {
     }
 
     get skeleton(): ProjectSkeleton {return this.#skeleton}
+    get host(): ScriptHostProtocol {return this.#host}
     get samples(): Map<string, Sample> {return this.#samples}
     get boxGraph(): BoxGraph<BoxIO.TypeMap> {return this.#skeleton.boxGraph}
 

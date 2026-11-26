@@ -8,6 +8,7 @@ import {StudioScriptHost} from "@/script/StudioScriptHost"
 import {AgentScriptRunner} from "./AgentScriptRunner"
 import {AgentScriptWorkerClient} from "./AgentScriptWorkerClient"
 import {WclapPlugins} from "@/agent/catalog/WclapPlugins"
+import {WclapInspection} from "@/agent/catalog/WclapInspection"
 
 const loadMonacoSetup = dynamicImportWithRetry(() => import("@/ui/pages/code-editor/monaco-setup"))
 
@@ -48,7 +49,8 @@ export namespace AgentScriptStudio {
             settlePlugins: uuids => service.optProject.match({
                 none: () => Promise.resolve([]),
                 some: project => WclapPlugins.settle(project.boxGraph,
-                    (uuid, listener) => project.engine.subscribeWclapStatus(uuid, listener), uuids)
+                    (uuid, listener) => project.engine.subscribeWclapStatus(uuid, listener), uuids, undefined,
+                    box => WclapInspection.views(box.url.getValue(), box.clapId.getValue(), WclapPlugins.values(box)))
             }),
             terminate: () => client.terminate()
         })

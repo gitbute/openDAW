@@ -78,7 +78,8 @@ const createLive = () => {
         saveFile: () => panic("unexpected saveFile"),
         fetchPreset: () => panic("unexpected fetchPreset"),
         fetchTubularVoice: () => panic("unexpected fetchTubularVoice"),
-        fetchAddition: async (id: string) => ({type: "wclap", role: "audio-effect", url: "opfs:/wclap/x", clapId: id.slice(6), name: "Plug"})
+        fetchAddition: async (id: string) => ({type: "wclap", role: "audio-effect", url: "opfs:/wclap/x", clapId: id.slice(6), name: "Plug"}),
+        queryWclap: () => panic("unexpected queryWclap")
     }
     const executor = new AgentScriptExecutor(host)
     const calls = {executed: 0}

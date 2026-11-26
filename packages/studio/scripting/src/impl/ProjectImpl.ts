@@ -135,7 +135,7 @@ export class ProjectImpl implements Project {
     declare readonly loop: LoopArea
 
     constructor(protocol: ScriptHostProtocol, skeleton: ProjectSkeleton, name: string) {
-        this.#context = new Context(skeleton)
+        this.#context = new Context(skeleton, protocol)
         this.#protocol = protocol
         this.#name = name
         this.#timeSignature = new TimeSignatureImpl(this.#context)

@@ -37,7 +37,8 @@ const unavailable = (): Promise<never> => Promise.reject(new Error("not availabl
 const host: ScriptHostProtocol = {
     openProject: () => {}, applyUpdates: () => {}, hasProject: () => Promise.resolve(false), fetchProject: unavailable,
     showInfo: () => Promise.resolve(), addSample: unavailable, listSamples: unavailable, renderMixdown: unavailable,
-    saveFile: unavailable, fetchPreset: unavailable, fetchTubularVoice: unavailable, fetchAddition: unavailable
+    saveFile: unavailable, fetchPreset: unavailable, fetchTubularVoice: unavailable, fetchAddition: unavailable,
+    queryWclap: unavailable
 }
 
 type Captured = { frames: number, notes: number, cutoff: number, effects: ReadonlyArray<string>, apparatCode: string }

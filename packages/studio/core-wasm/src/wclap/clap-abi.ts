@@ -204,6 +204,52 @@ export namespace ClapAbi {
         export const FLUSH = 20
     }
 
+    // clap_preset_discovery_factory_t and the structs the host hands its providers (preset-discovery.h)
+    export namespace PresetDiscovery {
+        export const LOCATION_PLUGIN = 1
+        export namespace Factory {
+            export const COUNT = 0
+            export const GET_DESCRIPTOR = 4
+            export const CREATE = 8
+        }
+        export namespace Descriptor {
+            export const ID = 12
+        }
+        export namespace Provider {
+            export const INIT = 8
+            export const DESTROY = 12
+            export const GET_METADATA = 16
+        }
+        export namespace Indexer {
+            export const SIZE = 48
+            export const NAME = 12
+            export const VENDOR = 16
+            export const URL = 20
+            export const VERSION = 24
+            export const DECLARE_FILETYPE = 32
+            export const DECLARE_LOCATION = 36
+            export const DECLARE_SOUNDPACK = 40
+            export const GET_EXTENSION = 44
+        }
+        export namespace Location {
+            export const KIND = 8
+            export const LOCATION = 12
+        }
+        export namespace Receiver {
+            export const SIZE = 44
+            export const ON_ERROR = 4
+            export const BEGIN_PRESET = 8
+            export const ADD_PLUGIN_ID = 12
+            export const SET_SOUNDPACK_ID = 16
+            export const SET_FLAGS = 20
+            export const ADD_CREATOR = 24
+            export const SET_DESCRIPTION = 28
+            export const SET_TIMESTAMPS = 32
+            export const ADD_FEATURE = 36
+            export const ADD_EXTRA_INFO = 40
+        }
+    }
+
     export namespace ParamFlags {
         export const IS_STEPPED = 1 << 0
         export const IS_HIDDEN = 1 << 2

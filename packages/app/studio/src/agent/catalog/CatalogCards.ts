@@ -3,14 +3,26 @@ import type {JsonObject} from "@opendaw/studio-codex"
 import type {CommunityScript} from "@/opendaw-api/CommunityIndex"
 import type {WclapSource} from "./AssetCatalog"
 import {CatalogResolver} from "./CatalogResolver"
+import {WclapFacts} from "./WclapFacts"
+import {WclapPlugins} from "./WclapPlugins"
 
 export interface CardSources {
     wclaps(): Promise<ReadonlyArray<WclapSource>>
     scripts(): Promise<ReadonlyArray<CommunityScript>>
     loadScript(script: CommunityScript): Promise<string>
-    // the parameters a loaded plugin with this clap id reported in the open project
-    loadedParameters(clapId: string): ReadonlyArray<JsonObject>
+    // the plugin's parameters (WclapPlugins.describe) and presets, from an instance of its own or the open project
+    describePlugin(source: WclapSource): Promise<Option<PluginDescription>>
 }
+
+export type PluginDescription = { readonly parameters: ReadonlyArray<JsonObject>, readonly presets: ReadonlyArray<string> }
+
+const MaxCardParameters = 200
+const MaxCardPresets = 60
+
+const parameterLine = ({path, id, value, text, min, max, default: defaultValue, kind, steps}: JsonObject): string =>
+    `- ${String(path)} [${String(id)}]: ${String(value)}${typeof text === "string" ? ` "${text}"` : ""} ` +
+    `(${String(min)}..${String(max)}, default ${String(defaultValue)})` +
+    (typeof kind === "string" ? ` ${kind}` : "") + (typeof steps === "string" ? ` {${steps}}` : "")
 
 export type ManualTopic = { readonly slug: string, readonly title: string, readonly markdown: string }
 
@@ -40,8 +52,11 @@ export class CatalogCards {
         const separator = id.indexOf(":")
         const key = id.slice(separator + 1).trim()
         switch (id.slice(0, separator)) {
-            case "wclap":
-                return (await CatalogResolver.findWclap(this.#sources, key)).map(source => this.#wclapCard(source))
+            case "wclap": {
+                const source = await CatalogResolver.findWclap(this.#sources, key)
+                if (source.isEmpty()) {return Option.None}
+                return Option.wrap(await this.#wclapCard(source.unwrap()))
+            }
             case "community": {
                 const script = await CatalogResolver.findScript(this.#sources, key)
                 if (script.isEmpty()) {return Option.None}
@@ -54,24 +69,31 @@ export class CatalogCards {
         }
     }
 
-    #wclapCard({wclap: {name, description, info, local, license}, role}: WclapSource): string {
+    async #wclapCard(source: WclapSource): Promise<string> {
+        const {wclap: {name, description, info, local, license}, role} = source
         const target = role === "instrument" ? "project" : "unit, index?"
         const features = info.features.filter(feature => !feature.startsWith("opendaw:"))
-        const parameters = this.#sources.loadedParameters(info.clapId)
+        const described = await this.#sources.describePlugin(source)
         const lines = [
             `# ${name} (WebCLAP ${role}, wclap:${info.clapId})`,
             `vendor: ${info.vendor} | features: ${features.join(", ")} | ${local ? "stored on this device" : "openDAW catalogue"}` +
             (license.length > 0 ? ` | license: ${license}` : ""),
             description,
-            `create: const plugin = await openDAW.add("wclap:${info.clapId}", ${target}) (the studio downloads and loads it after apply)`
+            `create: const plugin = await openDAW.add("wclap:${info.clapId}", ${target}); await plugin.ready() (parameters in the same run)`,
+            ...WclapFacts.of(info.clapId)
         ]
-        if (parameters.length > 0) {
-            lines.push("parameters (label: min..max, default):",
-                ...parameters.map(({label, min, max, default: value}) => `- ${String(label)}: ${String(min)}..${String(max)}, default ${String(value)}`),
-                "set: plugin.parameter(\"<label>\").value = x | automate: unit.addValueTrack(plugin.parameter(\"<label>\"), \"value\")")
+        if (described.isEmpty()) {
+            lines.push("parameters: unknown (the plugin could not be loaded here); await plugin.ready() in a script lists them")
         } else {
-            lines.push("parameters: unknown until the plugin is loaded in the project. run_script lists them in `plugins` " +
-                "after the run that adds it; then plugin.parameter(\"<label>\").value = x and unit.addValueTrack(plugin.parameter(\"<label>\"), \"value\")")
+            const {parameters, presets} = described.unwrap()
+            lines.push(`parameters (path [id]: value "text" (min..max, default) kind {value=text steps}), values in the plugin's own units:`,
+                ...parameters.slice(0, MaxCardParameters).map(parameterLine),
+                ...(parameters.length > MaxCardParameters ? [`… ${parameters.length - MaxCardParameters} more: plugin.parameters`] : []),
+                `set: ${WclapPlugins.Usage}`,
+                presets.length > 0
+                    ? `presets (await plugin.loadPreset("<name>")): ${presets.slice(0, MaxCardPresets).join(", ")}` +
+                    (presets.length > MaxCardPresets ? `, … ${presets.length - MaxCardPresets} more: await plugin.presets()` : "")
+                    : "presets: none the studio can read (neither clap.preset-discovery nor preset files in the bundle)")
         }
         lines.push("how the studio hosts WebCLAPs: device_reference({device: \"Wclap\"})")
         return lines.filter(line => line.length > 0).join("\n")
