@@ -50,7 +50,7 @@ const missingAccount: CodexAccountState = {
 export class ClaudeSession {
     readonly #transport: ClaudeTransport
     readonly #queue: AgentToolQueue
-    readonly #instructions: string
+    #instructions: string
     readonly #traceSink: Optional<CodexTraceSink>
     readonly #createId: () => string
     readonly #listeners: Set<(event: CodexSessionEvent) => void>
@@ -102,6 +102,8 @@ export class ClaudeSession {
         this.#release()
         this.#transport.close()
     }
+
+    useInstructions(text: string): void {this.#instructions = text}
 
     async readAccount(): Promise<CodexAccountState> {
         const probe = await this.#runProbe()

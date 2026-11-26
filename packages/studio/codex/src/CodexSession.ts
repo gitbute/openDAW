@@ -188,7 +188,7 @@ export class CodexSession {
     readonly #account: CodexAccount
     readonly #clientInfo: CodexClientInfo
     readonly #serviceName: string
-    readonly #developerInstructions: string
+    #developerInstructions: string
     readonly #dynamicTools: CodexDynamicTools
     readonly #models: CodexModels
     readonly #traceSink: Optional<CodexTraceSink>
@@ -264,6 +264,9 @@ export class CodexSession {
         this.#activeTurnId = undefined
         await this.#rpc.disconnect()
     }
+
+    // applies to threads started from now on, a resumed Codex thread keeps its own
+    useInstructions(text: string): void {this.#developerInstructions = text}
 
     async readAccount(): Promise<CodexAccountState> {
         return this.#account.readAccount()

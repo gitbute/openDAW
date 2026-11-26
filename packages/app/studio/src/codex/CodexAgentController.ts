@@ -25,7 +25,6 @@ import {
     MutableObservableOption,
     Nullable,
     Optional,
-    Provider,
     Terminable
 } from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
@@ -86,6 +85,8 @@ export type CodexAgentSession = {
     connect(): Promise<CodexInitializeResponse>
     disconnect(): Promise<void>
     subscribe(listener: (event: CodexSessionEvent) => void): Unsubscribe
+    // the instructions for threads started, resumed or forked from now on
+    useInstructions(text: string): void
     readAccount(): Promise<CodexAccountState>
     listModels(): Promise<ReadonlyArray<CodexModel>>
     startChatGPTLogin(): Promise<CodexLogin>
@@ -106,7 +107,8 @@ export type CodexAgentControllerOptions = {
     readonly createClaudeSession?: CodexAgentSessionFactory
     readonly appServerUrl?: () => string
     readonly createToolboxes?: (project: Project) => ReadonlyArray<AgentToolbox>
-    readonly developerInstructions?: Provider<string>
+    // awaited before a thread opens, so the catalogue loads once before the first turn
+    readonly developerInstructions?: (backend: AgentBackend) => Promise<string>
     readonly preferences?: CodexModelPreferences
     readonly claudePreferences?: CodexModelPreferences
     readonly backendStore?: AgentBackendStore
@@ -172,11 +174,10 @@ const defaultAppServerUrl = (): string => {
     return `${protocol}//${window.location.host}/codex-app-server`
 }
 
-const createSession = (url: string, toolboxes: ReadonlyArray<AgentToolbox>, traceSink: CodexTraceSink,
-                       developerInstructions?: string): CodexAgentSession => {
+const createSession = (url: string, toolboxes: ReadonlyArray<AgentToolbox>, traceSink: CodexTraceSink): CodexAgentSession => {
     const transport = new WebSocketCodexTransport(url, undefined, traceSink)
     const rpc = new CodexRpcClient(transport, traceSink)
-    return new CodexSession({rpc, toolboxes, traceSink, developerInstructions})
+    return new CodexSession({rpc, toolboxes, traceSink})
 }
 
 export class CodexAgentController {
@@ -198,6 +199,7 @@ export class CodexAgentController {
     readonly queuedImages = new DefaultObservableValue<ReadonlyArray<string>>([])
 
     readonly #factories: Record<AgentBackend, CodexAgentSessionFactory>
+    readonly #instructions: Optional<(backend: AgentBackend) => Promise<string>>
     readonly #appServerUrl: () => string
     readonly #traceSink: CodexTraceSink
     readonly #modelSelectionSubscription: Terminable
@@ -235,11 +237,11 @@ export class CodexAgentController {
         const createToolboxes = options.createToolboxes ?? (() => [])
         this.#factories = {
             codex: options.createSession ?? ((project, traceSink) =>
-                createSession(this.#appServerUrl(), createToolboxes(project), traceSink, options.developerInstructions?.())),
-            claude: options.createClaudeSession ?? ((project, traceSink) => new ClaudeSession({
-                toolboxes: createToolboxes(project), developerInstructions: options.developerInstructions?.(), traceSink
-            }))
+                createSession(this.#appServerUrl(), createToolboxes(project), traceSink)),
+            claude: options.createClaudeSession ?? ((project, traceSink) =>
+                new ClaudeSession({toolboxes: createToolboxes(project), traceSink}))
         }
+        this.#instructions = options.developerInstructions
         this.#backendStore = options.backendStore ?? AgentBackend.local
         this.backend = new DefaultObservableValue<AgentBackend>(this.#backendStore.load().unwrapOrElse("codex"))
         this.#preferences = {
@@ -371,6 +373,7 @@ export class CodexAgentController {
             }
         }
         if (!this.#isCurrent(generation, session) || !this.appServerUsable.getValue()) {return}
+        void this.#instructions?.(this.backend.getValue())
         await this.#refreshAccountAndModels(generation, session)
     }
 
@@ -591,6 +594,11 @@ export class CodexAgentController {
     }
 
     async #openThread(generation: number, session: CodexAgentSession, userId: string, model: string): Promise<void> {
+        if (isDefined(this.#instructions)) {
+            const instructions = await this.#instructions(this.backend.getValue())
+            if (!this.#isCurrent(generation, session)) {return}
+            session.useInstructions(instructions)
+        }
         const previous = this.#lastThreadId
         if (isDefined(previous)) {
             const backend = this.backend.getValue()

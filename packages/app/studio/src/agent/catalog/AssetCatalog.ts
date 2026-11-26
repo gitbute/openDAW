@@ -94,10 +94,14 @@ export namespace AssetCatalog {
     const tokens = (query: Optional<string>): ReadonlyArray<string> =>
         isDefined(query) ? query.toLowerCase().split(/\s+/).filter(token => token.length > 0) : []
 
-    const matches = (haystack: ReadonlyArray<string>, needles: ReadonlyArray<string>): boolean => {
+    // how many of the query words appear
+    const score = (haystack: ReadonlyArray<string>, needles: ReadonlyArray<string>): int => {
         const text = haystack.join(" ").toLowerCase()
-        return needles.every(needle => text.includes(needle))
+        return needles.filter(needle => text.includes(needle)).length
     }
+
+    const matches = (haystack: ReadonlyArray<string>, needles: ReadonlyArray<string>): boolean =>
+        needles.length === 0 || score(haystack, needles) > 0
 
     const deviceOf = (entry: PresetEntry): string => {
         switch (entry.category) {
@@ -254,7 +258,9 @@ export namespace AssetCatalog {
     }
 
     const compare = (needles: ReadonlyArray<string>) => (left: Item, right: Item): int => {
-        const named = needles.length === 0 ? 0 : Number(matches([right.name], needles)) - Number(matches([left.name], needles))
+        const hits = score(right.haystack, needles) - score(left.haystack, needles)
+        if (hits !== 0) {return hits}
+        const named = score([right.name], needles) - score([left.name], needles)
         if (named !== 0) {return named}
         const group = Groups.indexOf(left.group) - Groups.indexOf(right.group)
         if (group !== 0) {return group}

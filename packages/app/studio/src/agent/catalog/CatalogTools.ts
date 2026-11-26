@@ -29,6 +29,8 @@ export namespace CatalogTools {
             "(stock:<Key>), presets (preset:<uuid>, stock and user, with tags), WebCLAP plugins (wclap:<clapId>), " +
             "community device scripts (community:<slug>), soundfonts (soundfont:<uuid>), samples (sample:<uuid>) and " +
             "Tubular DX7 cartridges. kind instrument/audio-effect/midi-effect returns everything that can fill that slot. " +
+            "A kind without a query lists everything of that kind (raise limit to see all), so list a slot instead of " +
+            "guessing keywords. query matches any of its words, ranked by how many match. " +
             "Add any device id with `await openDAW.add(id, project | unit, index?)` in run_script; every result carries `usage`.",
         inputSchema: {
             type: "object",
@@ -36,7 +38,7 @@ export namespace CatalogTools {
             properties: {
                 kind: {type: "string", enum: [...AssetKinds], description: "What to list (default: everything)"},
                 source: {type: "string", enum: [...AssetOrigins], description: "Where it comes from"},
-                query: {type: "string", description: "Words that must all appear in name/description/vendor/author/tags"},
+                query: {type: "string", description: "Words matched against name/description/vendor/author/tags; any word matches, more matches rank first"},
                 tags: {type: "array", items: {type: "string"}, description: "Tags every result must have, e.g. [\"reverb\"]"},
                 device: {type: "string", description: "Host device key, e.g. Vaporisateur, Compressor, Apparat, Wclap"},
                 limit: {type: "integer", minimum: 1, maximum: AssetCatalog.MaxLimit, description: "Max items (default 30)"}
