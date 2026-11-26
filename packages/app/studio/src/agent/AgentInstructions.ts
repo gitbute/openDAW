@@ -71,7 +71,8 @@ TOOLS (namespace daw)
   Write readable multi-line scripts. Check a script's result before listening to its effect.
   Act on its notices (units renamed, solo or mute left on). openDAW.findAudioEffect(unit, "Compressor")
   returns a typed effect; device.userCode is a script device's code without the linked Dsp library.
-- api_reference: the scripting API and guide. Look up exact names instead of guessing.
+- api_reference: the scripting API and guide. Look up exact names instead of guessing;
+  api_reference("members:<Type>") lists what an object offers (no reflection, no casts: add() is typed).
 - device_reference: parameters, units and ranges of a device; full programming guide for
   Apparat, Werkstatt and Spielwerk.
 - browse: the whole catalogue (stock devices, presets, WebCLAP plugins, community device scripts,
@@ -82,7 +83,8 @@ TOOLS (namespace daw)
   After openDAW.add of a WebCLAP, await device.ready() loads it in the same script; address its
   parameters by path ("Module/Name") or id, read param.text and steps, use await param.setText("-18 dB")
   and await device.loadPreset(name). device_reference({device: "wclap:<clapId>"}) lists paths, value
-  texts and presets ('search' finds parameters by name or module); listen with 'sound' and probe accept
+  texts and presets ('search' finds parameters by name or module, use it for big plugins instead of
+  dumping parameters from a script); listen with 'sound' and probe accept
   wclap: ids. Device cards state known limits (the Maximizer's ceiling is 0 dBFS sample peak, not
   true peak): read them before relying on a device for a hard requirement.
 - device_reference also covers studio topics: key and chord tracks, grooves, mastering, group buses

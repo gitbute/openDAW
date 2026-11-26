@@ -243,6 +243,26 @@ Good: listen 55 calls, 0 errors; relate, overlay, pitch.tail, swap, fields stabl
 7. Unknown parameter paths/labels in listen/swap/sound produce a warning.
 8. `inspect_project` shows WebCLAP plugin name, loaded preset and changed parameters.
 9. `api_reference` quick "members of X" lookup (properties/methods of a runtime type) to replace reflection.
+
+Status (agent/v3-round2):
+1. Done. Monaco compiles with `lib: ["es2023"]`; `library.d.ts` keeps only console and timers; the generated
+   declarations drop typed-array generics (the editor's TS is 5.4). Also changes the user's code editor (same defaults).
+2. Done. `add` overloads per id (`stock:<Key>` typed, `wclap:` instrument/effect by target, `community:`, `soundfont:`);
+   run results carry plugin summaries (counts, up to 10 changed params, search hint), logs capped at 20k chars.
+3. Done, as a RangeError (no clamp): out of range, or a number the plugin reads differently in the same unit; nothing
+   is set. `.text` and `.parameters` throw until `ready()`/`loadPreset()` in the script.
+4. Done, untested on Surge itself (no bundle in tests): inspector steps up to 128 (was 33, Surge's lists were dropped),
+   finer sweep for many choices; unsearched cards show 12 steps + the search to see all.
+5. Done. `sidechains`, `sidechain(name).source`, `sideChain` (first) on WerkstattEffect and Apparat; cards, inspect
+   ("key <- Kick") and api_reference (`ScriptSidechain`).
+6. Done. gainToMatchDb matches the unit's own stem to its 'current' loudness (mix numbers stay raw, views scale the
+   stem inside the mix); descriptors per variation with fields ['descriptors'] or the unit listed in stems.
+7. Done. Unknown paths/labels in sound/swap render without them and warn (with the known paths); two entries setting one
+   WebCLAP parameter warn. The trace showed the agent passing both spellings; nothing was silently dropped before
+   (it failed the variation).
+8. Done. `plugin: {name, clapId, preset, parameters, changed}`; the preset is known only while the plugin holds the
+   state the agent's loadPreset produced (fingerprint, this session).
+9. Done. `api_reference("members:<Type>")` / `"<Type>.*"`; unions list their alternatives.
 Later: GR metering for WebCLAP limiters (measure from audio in/out), Maximizer output ceiling, project-wide tuning
 check (per-hit kick tail and bass pitch vs key/chords), per-beat phase metric, relate ignore-ranges, preset content
 summary on load, automation by text/native value, StereoTool level warning, hardstyle/psy one-shots, Neural Demux
