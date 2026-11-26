@@ -18,7 +18,8 @@ const AnalysisKeys: Readonly<Record<string, ListenField>> = {
 }
 
 const VariationKeys: Readonly<Record<string, ListenField>> = {
-    unit: "stems", masking: "masking", relations: "relations", loudnessDiagnosis: "diagnosis", dynamics: "dynamics"
+    unit: "stems", masking: "masking", relations: "relations", loudnessDiagnosis: "diagnosis", dynamics: "dynamics",
+    sound: "descriptors"
 }
 
 const FactKeys: Readonly<Record<string, ListenField>> = {

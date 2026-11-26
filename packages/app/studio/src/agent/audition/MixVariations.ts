@@ -4,6 +4,7 @@ import {InstrumentFactories, ProjectSkeleton} from "@opendaw/studio-adapters"
 import {ApiImpl, InstrumentAudioUnit, Instruments, ProjectImpl, ScriptHostProtocol} from "@opendaw/studio-scripting"
 import {Project, ProjectEnv} from "@opendaw/studio-core"
 import type {JsonObject, JsonValue} from "@opendaw/studio-codex"
+import type {AgentRender} from "@/agent/listen/AgentRender"
 import {AuditionSandbox} from "./AuditionSandbox"
 import {AuditionSpec, SoundSpec} from "./AuditionSpec"
 
@@ -26,7 +27,7 @@ export namespace MixVariations {
         additionalProperties: false,
         description: "Project only. A/B inside the real arrangement: renders the requested bars once as they are ('current') and once per"
             + " variation, each a copy of the project where only this unit's instrument changes (the live project is never touched),"
-            + " loudness-matched, with the same stems and numbers. A variation with 'device' swaps the instrument (stock key,"
+            + " matched on the unit's own stem loudness, with the same stems and numbers (descriptors of the unit with fields ['descriptors']). A variation with 'device' swaps the instrument (stock key,"
             + " 'wclap:<clapId>' or 'preset:<uuid>' from browse; notes, effects, sends and automation of other devices stay),"
             + " without it 'preset', 'code' and 'params' apply to the unit's current instrument.",
         properties: {
@@ -144,4 +145,18 @@ export namespace MixVariations {
     }
 
     export const renderSeconds = (variations: int, seconds: number): number => (variations + 1) * seconds
+
+    /** The render with one unit's stem scaled by `factor`, also inside the mix (past a master limiter only approximately). */
+    export const matchUnit = (render: AgentRender, unit: string, factor: number): AgentRender => {
+        const lower = unit.toLowerCase()
+        const stem = render.stems.find(entry => entry.label.toLowerCase() === lower)
+        if (!isDefined(stem)) {return render}
+        const mix = render.mix.map((channel, index) => {
+            const own = stem.channels[index] ?? stem.channels[0]
+            return channel.map((sample, frame) => sample + (factor - 1) * (own?.[frame] ?? 0))
+        })
+        const stems = render.stems.map(entry => entry === stem
+            ? {...entry, channels: entry.channels.map(channel => channel.map(sample => sample * factor))} : entry)
+        return {...render, mix, stems}
+    }
 }

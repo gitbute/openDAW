@@ -329,21 +329,32 @@ describe("listen tool", () => {
                 return variationProject
             },
             render: async (target: Project, request: AgentRenderRequest) => ({...fakeRender(request), warnings: [], lufs: levels.get(target)} as AgentRender),
-            analyze: (render: AgentRender) => ({
-                mix: {lufs: Reflect.get(render, "lufs"), spectrumRegionsDb: {}, thirdOctaveDb: []},
-                stems: [{label: "Bass", lufs: -12}, {label: "Lead", lufs: -20}],
-                masking: [{pair: ["Bass", "Lead"]}, {pair: ["Lead", "Pad"]}]
-            })
+            // the mix moves by 3 dB, the swapped unit's own stem by 5 dB: the match follows the stem
+            analyze: (render: AgentRender, _window, describe) => {
+                const lufs: number = Reflect.get(render, "lufs")
+                return describe
+                    ? {mix: {lufs}, stems: render.stems.map(stem => ({label: stem.label, sound: {brightness: lufs}}))}
+                    : {
+                        mix: {lufs, spectrumRegionsDb: {}, thirdOctaveDb: []},
+                        stems: [{label: "Bass", lufs: lufs === -10 ? -12 : -7}, {label: "Lead", lufs: -20}],
+                        masking: [{pair: ["Bass", "Lead"]}, {pair: ["Lead", "Pad"]}]
+                    }
+            }
         }))
         const result = await tool.execute({bars: {from: 1, to: 2}, swap: {unit: "Bass", variations: [{label: "nano", device: "Nano"}]}})
         expect(result.ok).toBe(true)
         expect(built).toEqual(["Bass:Nano"])
         expect(terminated).toBe(1)
         const variations = payloadOf(result).variations as ReadonlyArray<JsonObject>
-        expect(variations.map(({label, gainToMatchDb}) => [label, gainToMatchDb])).toEqual([["current", 0], ["nano", -3]])
-        expect(variations[1].unit).toEqual({label: "Bass", lufs: -12})
+        expect(variations.map(({label, gainToMatchDb}) => [label, gainToMatchDb])).toEqual([["current", 0], ["nano", -5]])
+        expect(variations[1].unit).toEqual({label: "Bass", lufs: -7})
+        expect(variations[1].sound).toBeUndefined()
         expect(variations[1].masking).toEqual([{pair: ["Bass", "Lead"]}])
         expect(typeof variations[1].renderSeconds).toBe("number")
+        const described = await tool.execute({bars: {from: 1, to: 2}, fields: ["descriptors"], swap: {unit: "Bass", variations: [{label: "nano", device: "Nano"}]}})
+        const withSound = payloadOf(described).variations as ReadonlyArray<JsonObject>
+        expect(withSound.map(({sound}) => sound)).toEqual([{brightness: -10}, {brightness: -7}])
+        expect(withSound[1].unit).toBeUndefined()
         const failing = await createListenTool(createDeps({buildVariation: async () => {throw new Error("'Bass' is no instrument unit")}}))
             .execute({swap: {unit: "Bass", variations: [{label: "x", device: "Nano"}]}})
         expect((payloadOf(failing).variations as ReadonlyArray<JsonObject>)[1]).toEqual({label: "x", error: "Setup failed: 'Bass' is no instrument unit"})

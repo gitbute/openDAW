@@ -89,7 +89,7 @@ export namespace ListenTool {
         "'relate' measures how two channels follow each other in time:", ChannelRelation.Legend,
         "'reference' (sample:<uuid> of a WAV the user imported, see browse kind sample) adds analysis.reference;", ReferenceCompare.Legend,
         "'swap' is A/B inside the real mix: variations of one unit's instrument, preset, code or params render with the whole",
-        "arrangement, loudness-matched, each with the mix, the unit's stem, its masking, relations, dynamics and render time",
+        "arrangement, matched on the unit's own stem loudness, each with the mix, the unit's stem, its masking, relations, dynamics and render time",
         "(a rough CPU figure for plugins), without building test units. 'fields' trims the answer to the parts you need.",
         "Sound descriptors measure what makes a sound: per 'sound' variation, and in the project only for the stems you list by label",
         `(or with 'focus'; the mix when no stems render; up to ${DescribeBudgetSeconds} stem-seconds): ${SoundDescriptors.summaries().join("; ")}.`,
@@ -387,7 +387,8 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
         const overlay = ListenTool.overlayChannels(viewOf, relate)
         const overlaid = overlay.length === 1 && overlay[0] === ListenTool.MixTarget ? [swap.unit, ListenTool.MixTarget] : overlay
         const variations = [{label: MixVariations.CurrentLabel, sound: undefined}, ...swap.variations]
-        type Rendered = { label: string, render: Optional<AgentRender>, error: Optional<string>, seconds: number }
+        const notes: Array<string> = []
+        type Rendered ={ label: string, render: Optional<AgentRender>, error: Optional<string>, seconds: number }
         const rendered: Array<Rendered> = []
         for (const {label, sound} of variations) {
             const built = isDefined(sound) ? await Promises.tryCatch(buildVariation(source, swap.unit, sound)) : undefined
@@ -404,47 +405,57 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
                 ? {label, render: result.value, error: undefined, seconds: elapsed}
                 : {label, render: undefined, error: `Render failed: ${ListenTool.describeError(result.error)}`, seconds: elapsed})
         }
+        const unitLower = swap.unit.toLowerCase()
+        const wantsDescriptors = (fields?.includes("descriptors") ?? false)
+            || (Array.isArray(listedStems) && listedStems.some(label => label.toLowerCase() === unitLower))
+        const describe = wantsDescriptors && renders * seconds <= ListenTool.DescribeBudgetSeconds
+        if (wantsDescriptors && !describe) {
+            notes.push(`Descriptors skipped: ${renders} renders x ${Math.round(seconds)} s exceed ${ListenTool.DescribeBudgetSeconds} stem-seconds; pass fewer bars.`)
+        }
         const measured = rendered.map(entry => {
-            if (!isDefined(entry.render)) {return {...entry, analysis: undefined}}
+            if (!isDefined(entry.render)) {return {...entry, analysis: undefined, sound: undefined}}
             const {render: result} = entry
             const analysed = tryCatch(() => analyze(result, undefined, false, {detail: "summary", perNoteChannel: undefined, relate}))
-            return {...entry, analysis: analysed.status === "success" ? analysed.value : undefined}
+            const unitRender = result.stems.find(stem => stem.label.toLowerCase() === unitLower)
+            const described = describe && isDefined(unitRender)
+                ? tryCatch(() => analyze({...result, stems: [unitRender]}, undefined, true, {detail: "summary", perNoteChannel: undefined}))
+                : undefined
+            const stems = described?.status === "success" && Array.isArray(described.value.stems) ? described.value.stems : []
+            const sound = stems.flatMap(stem => CodexJson.isJsonObject(stem) && isDefined(stem.sound) ? [stem.sound] : []).at(0)
+            return {...entry, analysis: analysed.status === "success" ? analysed.value : undefined, sound}
         })
-        const lufsOf = (analysis: Optional<JsonObject>): Optional<number> => {
-            const mix = analysis?.mix
-            const lufs = CodexJson.isJsonObject(mix) ? mix.lufs : undefined
-            return typeof lufs === "number" && Number.isFinite(lufs) ? lufs : undefined
-        }
-        const quietest = measured.reduce<Optional<number>>((min, {analysis}) => {
-            const lufs = lufsOf(analysis)
-            return isDefined(lufs) && (!isDefined(min) || lufs < min) ? lufs : min
-        }, undefined)
+        const finite = (value: Optional<JsonValue>): Optional<number> =>
+            typeof value === "number" && Number.isFinite(value) ? value : undefined
+        const unitStemOf = (analysis: Optional<JsonObject>): Optional<JsonObject> => (Array.isArray(analysis?.stems) ? analysis.stems : [])
+            .find((stem): stem is JsonObject => CodexJson.isJsonObject(stem) && typeof stem.label === "string" && stem.label.toLowerCase() === unitLower)
+        const unitLufsOf = (analysis: Optional<JsonObject>): Optional<number> => finite(unitStemOf(analysis)?.lufs)
+        // the unit's own stem, matched to its loudness in 'current' (the mix stays as rendered)
+        const reference = unitLufsOf(measured.find(entry => entry.label === MixVariations.CurrentLabel)?.analysis)
+            ?? measured.reduce<Optional<number>>((min, {analysis}) => {
+                const lufs = unitLufsOf(analysis)
+                return isDefined(lufs) && (!isDefined(min) || lufs < min) ? lufs : min
+            }, undefined)
         const pickKeys = (value: Optional<JsonValue>, keys: ReadonlyArray<string>): Optional<JsonObject> =>
             CodexJson.isJsonObject(value) ? Object.fromEntries(Object.entries(value).filter(([key]) => keys.includes(key))) : undefined
         const currentSeconds = rendered.find(entry => entry.label === MixVariations.CurrentLabel && isDefined(entry.render))?.seconds
-        const unitLower = swap.unit.toLowerCase()
         const images: Array<string> = []
-        const notes: Array<string> = []
         const requested = viewsOf(viewKeys)
         if (requested.length > 0 && !supportsImages()) {notes.push("The current model does not accept images; views were skipped.")}
         const summaries: Array<JsonValue> = []
-        for (const {label, render: result, error, seconds: elapsed, analysis} of measured) {
+        for (const {label, render: result, error, seconds: elapsed, analysis, sound} of measured) {
             if (!isDefined(result) || !isDefined(analysis)) {
                 summaries.push({label, error: error ?? "analysis failed"})
                 continue
             }
-            const lufs = lufsOf(analysis)
-            const gain = isDefined(lufs) && isDefined(quietest) ? Math.round((quietest - lufs) * 10) / 10 : null
-            const stemList = Array.isArray(analysis.stems) ? analysis.stems : []
-            const unitStem = stemList.find(stem => CodexJson.isJsonObject(stem) && typeof stem.label === "string" && stem.label.toLowerCase() === unitLower)
+            const lufs = unitLufsOf(analysis)
+            const gain = isDefined(lufs) && isDefined(reference) ? Math.round((reference - lufs) * 10) / 10 : null
+            const unitStem = unitStemOf(analysis)
             const masking = (Array.isArray(analysis.masking) ? analysis.masking : []).filter(entry => JSON.stringify(entry).toLowerCase().includes(`"${unitLower}"`))
             const dynamics = (result.dynamics ?? []).filter(reading => reading.unit === "Master" || reading.unit.toLowerCase() === unitLower)
                 .map(({unit, device, grAvgDb, grMaxDb, reducingShare}) => ({unit, device, grAvgDb, grMaxDb, reducingShare}))
             const indices: Array<int> = []
             if (requested.length > 0 && supportsImages() && isDefined(gain)) {
-                const factor = 10 ** (gain / 20)
-                const scale = (channels: ReadonlyArray<Float32Array>) => channels.map(channel => channel.map(sample => sample * factor))
-                const matched: AgentRender = {...result, mix: scale(result.mix), stems: result.stems.map(stem => ({...stem, channels: scale(stem.channels)}))}
+                const matched = MixVariations.matchUnit(result, swap.unit, 10 ** (gain / 20))
                 for (const view of requested) {
                     const image = await Promises.tryCatch(view.render({
                         render: matched, notes: [], compact: false, title: `${label} (${gain.toFixed(1)} dB)`,
@@ -465,6 +476,7 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
                     ? {renderVsCurrent: Math.round(elapsed / currentSeconds * 100) / 100} : {}),
                 mix: pickKeys(analysis.mix, ["lufs", "truePeakDbtp", "crestDb", "lra", "lufsPerBar", "rmsPerBar", "lowRmsPerBar", "spectrumRegionsDb"]) ?? null,
                 unit: isDefined(unitStem) ? unitStem : null,
+                ...(isDefined(sound) ? {sound} : {}),
                 masking,
                 ...(isDefined(analysis.relations) ? {relations: analysis.relations} : {}),
                 ...(isDefined(analysis.loudnessDiagnosis) ? {loudnessDiagnosis: analysis.loudnessDiagnosis} : {}),
@@ -475,7 +487,7 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
         }
         const payload: JsonObject = {
             range: {bars: {from: bars.from, to: bars.to}, seconds: Math.round(seconds * 100) / 100},
-            swap: {unit: swap.unit, note: `'${MixVariations.CurrentLabel}' is the project as it is; gainToMatchDb brings each mix to the quietest, views are drawn matched; renderSeconds is the offline render's wall time (renderVsCurrent above 1 = the swapped device costs more CPU)`},
+            swap: {unit: swap.unit, note: `'${MixVariations.CurrentLabel}' is the project as it is; gainToMatchDb is the gain on '${swap.unit}' that brings its own stem to its loudness in '${MixVariations.CurrentLabel}' (mix numbers are as rendered, views draw the unit matched inside the mix); 'sound' holds its descriptors when 'fields' asks for descriptors; renderSeconds is the offline render's wall time (renderVsCurrent above 1 = the swapped device costs more CPU)`},
             variations: summaries,
             ...(notes.length > 0 ? {notes} : {})
         }
