@@ -467,6 +467,7 @@ export class WerkstattEffectImpl extends AudioEffectFacade<WerkstattDeviceBox> i
 
     get code(): string {return this.#script.code}
     set code(source: string) {this.#script.code = source}
+    get userCode(): string {return this.#script.userCode}
     get parameters(): ReadonlyArray<ScriptParameter> {return this.#script.parameters}
     get samples(): ReadonlyArray<ScriptSample> {return this.#script.samples}
     parameter(label: string): ScriptParameter {return this.#script.parameter(label)}

@@ -1,7 +1,7 @@
 import {AudioData} from "@opendaw/lib-dsp"
 import {ProjectSkeleton} from "@opendaw/studio-adapters"
-import {int, isDefined, isNull, panic} from "@opendaw/lib-std"
-import {AnyAudioUnit, AnyDevice, AnyWclapDevice, Api, Project, Sample, Tubular} from "../Api"
+import {int, isDefined, isNull, Nullable, panic} from "@opendaw/lib-std"
+import {AnyAudioEffect, AnyAudioUnit, AnyDevice, AnyWclapDevice, Api, AudioEffectHost, AudioEffects, Project, Sample, Tubular} from "../Api"
 import {ScriptHostProtocol} from "../ScriptHostProtocol"
 import {ProjectImpl} from "./ProjectImpl"
 import {Guard} from "./Guard"
@@ -21,6 +21,14 @@ export class ApiImpl implements Api {
     }
 
     hasProject(): Promise<boolean> {return this.#protocol.hasProject()}
+
+    findAudioEffect<K extends keyof AudioEffects>(host: AudioEffectHost, key: K, label?: string): Nullable<AudioEffects[K]> {
+        const effects = host?.audioEffects
+        if (!Array.isArray(effects)) {return panic(new TypeError("findAudioEffect: expected a unit, slot or layer with audio effects"))}
+        const name = isDefined(label) ? Guard.string(label, "label") : undefined
+        return effects.find((effect: AnyAudioEffect): effect is AudioEffects[K] =>
+            effect.key === key && (!isDefined(name) || effect.label === name)) ?? null
+    }
 
     showInfo(headline: string, message: string): Promise<void> {
         return this.#protocol.showInfo(Guard.string(headline, "headline"), Guard.string(message, "message"))
