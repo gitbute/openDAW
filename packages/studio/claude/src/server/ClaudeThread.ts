@@ -228,18 +228,15 @@ export class ClaudeThread {
     }
 
     async #pump(): Promise<void> {
-        let error: Nullable<string> = null
         const iterator = this.#query[Symbol.asyncIterator]()
-        while (true) {
-            const step = await iterator.next().then(
-                (result): PumpStep => ({kind: "next", result}), (reason: unknown): PumpStep => ({kind: "failed", reason}))
-            if (step.kind === "failed") {
-                error = CodexJson.errorMessage(step.reason)
-                break
-            }
-            if (step.result.done === true) {break}
+        const next = () => iterator.next().then(
+            (result): PumpStep => ({kind: "next", result}), (reason: unknown): PumpStep => ({kind: "failed", reason}))
+        let step = await next()
+        while (step.kind === "next" && step.result.done !== true) {
             this.#onMessage(step.result.value)
+            step = await next()
         }
+        const error = step.kind === "failed" ? CodexJson.errorMessage(step.reason) : null
         this.#running = false
         if (!this.#closed) {
             this.#closed = true

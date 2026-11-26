@@ -2,6 +2,29 @@ import {describe, expect, it} from "vitest"
 import {CodexConversationSnapshot} from "@/codex/CodexConversationSnapshot"
 import type {CodexConversationEntry} from "@/codex/CodexAgentController"
 
+describe("CodexConversationSnapshot backends", () => {
+    const entries: ReadonlyArray<CodexConversationEntry> = [{type: "user", id: "user-1", text: "Hi"}]
+    it("reads a v1 thread id as the Codex thread", () => {
+        const decoded = CodexConversationSnapshot.decode(JSON.stringify({version: 1, threadId: "codex-1", entries})).unwrap()
+        expect(CodexConversationSnapshot.threadsOf(decoded)).toEqual({codex: "codex-1"})
+        expect(CodexConversationSnapshot.lastBackendOf(decoded)).toBe("codex")
+    })
+    it("stores a thread per backend and the last backend, keeping threadId for older readers", () => {
+        const snapshot = CodexConversationSnapshot.create("codex-1", entries, false, {codex: "codex-1", claude: "claude-1"}, "claude")
+        const json = JSON.parse(CodexConversationSnapshot.encode(snapshot))
+        expect(json).toMatchObject({version: 1, threadId: "codex-1", threads: {claude: "claude-1"}, lastBackend: "claude"})
+        const decoded = CodexConversationSnapshot.decode(JSON.stringify(json)).unwrap()
+        expect(CodexConversationSnapshot.threadsOf(decoded)).toEqual({codex: "codex-1", claude: "claude-1"})
+        expect(CodexConversationSnapshot.lastBackendOf(decoded)).toBe("claude")
+    })
+    it("keeps a Claude-only conversation", () => {
+        const snapshot = CodexConversationSnapshot.create(null, entries, false, {claude: "claude-1"}, "claude")
+        const decoded = CodexConversationSnapshot.decode(CodexConversationSnapshot.encode(snapshot)).unwrap()
+        expect(decoded.threadId).toBeNull()
+        expect(CodexConversationSnapshot.threadsOf(decoded)).toEqual({claude: "claude-1"})
+    })
+})
+
 describe("CodexConversationSnapshot", () => {
     it("settles running entries, drops image data and round-trips through JSON", () => {
         const entries: ReadonlyArray<CodexConversationEntry> = [

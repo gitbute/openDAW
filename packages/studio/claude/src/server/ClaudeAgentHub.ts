@@ -36,7 +36,8 @@ const defaultCwd = (): string => join(tmpdir(), "opendaw-claude-agent")
 
 const drain = async (messages: AsyncIterable<unknown>): Promise<void> => {
     const iterator = messages[Symbol.asyncIterator]()
-    while (await iterator.next().then(result => result.done !== true, () => false)) {}
+    let more = true
+    while (more) {more = await iterator.next().then(result => result.done !== true, () => false)}
 }
 
 // Owns the Agent SDK sessions. They outlive tab connections, so a reloaded tab can attach again.

@@ -2,12 +2,17 @@ import {isDefined, Nullable, Option, Optional, tryCatch} from "@opendaw/lib-std"
 import {CodexJson} from "@opendaw/studio-codex"
 import type {JsonObject, JsonValue} from "@opendaw/studio-codex"
 import type {CodexConversationEntry} from "./CodexAgentController"
+import {AgentBackend, AgentThreads} from "./AgentBackend"
 
 export type CodexConversationSnapshot = {
+    /** The Codex thread, kept as v1 wrote it. */
     readonly threadId: Nullable<string>
     readonly entries: ReadonlyArray<CodexConversationEntry>
     /** The project is a copy (Save As): continue in a fork of threadId instead of the thread itself. */
     readonly forkPending: boolean
+    readonly threads?: AgentThreads
+    /** The backend that ran the last turn, the other one gets a handoff digest first. */
+    readonly lastBackend?: Nullable<AgentBackend>
 }
 
 export type CodexConversationStore = {
@@ -65,11 +70,29 @@ export namespace CodexConversationSnapshot {
     }
 
     export const create = (threadId: Nullable<string>, entries: ReadonlyArray<CodexConversationEntry>,
-                           forkPending: boolean = false): CodexConversationSnapshot => {
+                           forkPending: boolean = false, threads: AgentThreads = {},
+                           lastBackend: Nullable<AgentBackend> = null): CodexConversationSnapshot => {
         const kept = entries.slice(-MaxEntries).map(entry => settle(entry))
         const trimmed = entries.length > MaxEntries && kept.at(0)?.type !== "notice"
         const notice: CodexConversationEntry = {type: "notice", id: "notice-trimmed", text: TrimmedNotice}
-        return {threadId, entries: trimmed ? [notice, ...kept.slice(1)] : kept, forkPending}
+        return {threadId, entries: trimmed ? [notice, ...kept.slice(1)] : kept, forkPending, ...extras(threads, lastBackend)}
+    }
+
+    const extras = (threads: AgentThreads, lastBackend: Nullable<AgentBackend>) => ({
+        ...(isDefined(threads.claude) ? {threads: {claude: threads.claude}} : {}),
+        ...(isDefined(lastBackend) ? {lastBackend} : {})
+    })
+
+    export const threadsOf = ({threadId, threads}: CodexConversationSnapshot): AgentThreads =>
+        isDefined(threadId) ? {...threads, codex: threadId} : threads ?? {}
+
+    export const lastBackendOf = (snapshot: CodexConversationSnapshot): Nullable<AgentBackend> =>
+        snapshot.lastBackend ?? (isDefined(snapshot.threadId) && snapshot.entries.length > 0 ? "codex" : null)
+
+    const decodeThreads = (value: Optional<JsonValue>): AgentThreads => {
+        if (!isJsonObject(value)) {return {}}
+        const {codex, claude} = value
+        return {...(isString(codex) ? {codex} : {}), ...(isString(claude) ? {claude} : {})}
     }
 
     const isString = (value: Optional<JsonValue>): value is string => typeof value === "string"
@@ -97,16 +120,25 @@ export namespace CodexConversationSnapshot {
         }
     }
 
-    export const encode = ({threadId, entries, forkPending}: CodexConversationSnapshot): string =>
-        JSON.stringify({version: Version, threadId, entries, ...(forkPending ? {forkPending} : {})})
+    export const encode = (snapshot: CodexConversationSnapshot): string => {
+        const {entries, forkPending, lastBackend} = snapshot
+        const threads = threadsOf(snapshot)
+        return JSON.stringify({
+            version: Version, threadId: threads.codex ?? null, entries, ...(forkPending ? {forkPending} : {}),
+            ...extras(threads, lastBackend ?? null)
+        })
+    }
 
     export const decode = (text: string): Option<CodexConversationSnapshot> => {
         const parsed = tryCatch((): JsonValue => JSON.parse(text))
         if (parsed.status === "failure") {return Option.None}
         const json = parsed.value
         if (!isJsonObject(json) || json.version !== Version || !Array.isArray(json.entries)) {return Option.None}
-        const threadId = isString(json.threadId) ? json.threadId : null
+        const threads = decodeThreads(json.threads)
+        const threadId = isString(json.threadId) ? json.threadId : threads.codex ?? null
         const entries = json.entries.filter(entry => isEntry(entry))
-        return Option.wrap({threadId, entries, forkPending: json.forkPending === true})
+        const storedBackend = json.lastBackend ?? null
+        const lastBackend = AgentBackend.is(storedBackend) ? storedBackend : null
+        return Option.wrap({threadId, entries, forkPending: json.forkPending === true, ...extras(threads, lastBackend)})
     }
 }

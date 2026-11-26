@@ -21,13 +21,17 @@ export namespace CodexModelPreferences {
         return Option.wrap({model, effort: typeof effort === "string" ? effort : null})
     }
 
-    export const local: CodexModelPreferences = {
+    export const ClaudeKey = "claude-agent-model"
+
+    export const localAt = (key: string): CodexModelPreferences => ({
         load: () => {
-            const stored = tryCatch(() => localStorage.getItem(Key))
+            const stored = tryCatch(() => localStorage.getItem(key))
             return stored.status === "success" ? decode(stored.value) : Option.None
         },
-        save: choice => {tryCatch(() => localStorage.setItem(Key, JSON.stringify(choice)))}
-    }
+        save: choice => {tryCatch(() => localStorage.setItem(key, JSON.stringify(choice)))}
+    })
+
+    export const local: CodexModelPreferences = localAt(Key)
 
     export const memory = (initial: Option<CodexModelChoice> = Option.None): CodexModelPreferences => {
         let current = initial

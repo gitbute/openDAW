@@ -16,6 +16,8 @@ import {CodexAgentController} from "@/codex/CodexAgentController"
 import type {CodexAgentSession} from "@/codex/CodexAgentController"
 import type {CodexConversationSnapshot, CodexConversationStore} from "@/codex/CodexConversationSnapshot"
 import {CodexModelPreferences} from "@/codex/CodexModelPreferences"
+import {AgentBackend} from "@/codex/AgentBackend"
+import {AgentHandoff} from "@/codex/AgentHandoff"
 
 const accountState: CodexAccountState = {
     account: {type: "chatgpt", email: "producer@example.com", planType: "plus"},
@@ -84,6 +86,7 @@ class FakeSession implements CodexAgentSession {
     readonly resumedThreads: Array<string> = []
     resumeFails = false
     connectFails = false
+    threadPrefix = "thread"
     connectCount = 0
     disconnectCount = 0
     listModelsCount = 0
@@ -130,7 +133,7 @@ class FakeSession implements CodexAgentSession {
 
     async startThread(options?: CodexStartThreadOptions): Promise<CodexThreadInfo> {
         this.startedThreads.push(options)
-        this.threadId = `thread-${this.startedThreads.length}`
+        this.threadId = `${this.threadPrefix}-${this.startedThreads.length}`
         const thread = {threadId: this.threadId, sessionId: "session-1"}
         this.emit({type: "threadStarted", thread})
         return thread
@@ -844,6 +847,118 @@ describe("CodexAgentController", () => {
         controller.bindProject(null)
         controller.bindProject(project())
         expect(created).toBe(2)
+        controller.dispose()
+    })
+})
+
+const claudeModels: ReadonlyArray<CodexModel> = [{
+    id: "claude-opus-5-5", model: "claude-opus-5-5", displayName: "Opus 5.5", description: "", hidden: false,
+    supportedReasoningEfforts: ["low", "medium", "high", "xhigh", "max"].map(reasoningEffort => ({reasoningEffort, description: ""})),
+    defaultReasoningEffort: "high", isDefault: true, inputModalities: ["text", "image"]
+}]
+
+const backendController = (store?: MemoryStore, initial: AgentBackend = "codex") => {
+    const codex = new FakeSession()
+    const claude = new FakeSession(claudeModels)
+    claude.threadPrefix = "claude"
+    const backendStore = AgentBackend.memory(Option.wrap(initial))
+    const codexPreferences = CodexModelPreferences.memory()
+    const claudePreferences = CodexModelPreferences.memory()
+    const controller = new CodexAgentController({
+        createSession: () => codex, createClaudeSession: () => claude, backendStore,
+        preferences: codexPreferences, claudePreferences
+    })
+    controller.bindProject(project(), store)
+    return {controller, codex, claude, backendStore, codexPreferences, claudePreferences}
+}
+
+const completeTurn = (session: FakeSession, threadId: string, text: string) => {
+    session.emit({type: "agentTextDelta", threadId, turnId: "turn-1", itemId: `${threadId}-answer`, text})
+    session.emit({type: "itemCompleted", threadId, turnId: "turn-1", item: {
+        type: "dynamicToolCall", id: `${threadId}-tool`, namespace: "daw", tool: "inspect_project", arguments: {}, success: true,
+        contentItems: [{type: "inputText", text: "{}"}]
+    }})
+    session.emit({type: "turnCompleted", threadId, turnId: "turn-1", status: "completed", error: null})
+}
+
+describe("CodexAgentController backends", () => {
+    it("switches backend in place, keeps a thread per backend and hands the transcript over once", async () => {
+        const store = new MemoryStore()
+        const {controller, codex, claude, backendStore} = backendController(store)
+        await tick()
+        await controller.ensureConnected()
+        await controller.send("Make a lo-fi beat")
+        completeTurn(codex, "thread-1", "Made an 8-bar beat at 84 bpm.")
+        await tick()
+        await controller.selectBackend("claude")
+        expect(controller.backend.getValue()).toBe("claude")
+        expect(backendStore.load().unwrap()).toBe("claude")
+        expect(codex.disconnectCount).toBe(1)
+        expect(claude.connectCount).toBe(1)
+        expect(controller.selectedModel.unwrapOrNull()).toBe("claude-opus-5-5")
+        expect(controller.selectedEffort.unwrapOrNull()).toBe("high")
+        expect(controller.conversation.getValue().map(entry => entry.type)).toEqual(["user", "assistant", "activity"])
+        await controller.send("Add a bassline")
+        const [handoff] = claude.startedTurns
+        expect(handoff.text.startsWith("[Handoff: this conversation ran on Codex so far. Digest:]")).toBe(true)
+        expect(handoff.text).toContain("- Make a lo-fi beat")
+        expect(handoff.text).toContain("- Made an 8-bar beat at 84 bpm.")
+        expect(handoff.text).toContain("Recent tool activity: Inspected project")
+        expect(handoff.text.endsWith("\n\nAdd a bassline")).toBe(true)
+        expect(handoff.text.length).toBeLessThan(AgentHandoff.MaxLength + 100)
+        expect(controller.conversation.getValue().at(-1)).toMatchObject({type: "user", text: "Add a bassline"})
+        completeTurn(claude, "claude-1", "Added a bassline.")
+        await tick()
+        await controller.send("Make it darker")
+        expect(claude.startedTurns.at(-1)?.text).toBe("Make it darker")
+        claude.emit({type: "turnCompleted", threadId: "claude-1", turnId: "turn-1", status: "completed", error: null})
+        await tick()
+        expect(store.snapshot.unwrap()).toMatchObject({threadId: "thread-1", threads: {claude: "claude-1"}, lastBackend: "claude"})
+        await controller.selectBackend("codex")
+        await controller.send("Back to you")
+        await tick()
+        expect(codex.resumedThreads).toEqual(["thread-1"])
+        expect(codex.startedTurns.at(-1)?.text.startsWith("[Handoff: this conversation ran on Claude so far.")).toBe(true)
+        controller.dispose()
+    })
+
+    it("restores the thread of each backend and resumes the selected one without a handoff", async () => {
+        const store = new MemoryStore()
+        store.snapshot = Option.wrap({
+            threadId: "codex-7", entries: [{type: "user", id: "user-1", text: "Old"}], forkPending: false,
+            threads: {claude: "claude-9"}, lastBackend: "claude"
+        })
+        const {controller, claude} = backendController(store, "claude")
+        await tick()
+        await controller.ensureConnected()
+        await controller.send("Continue")
+        await tick()
+        expect(claude.resumedThreads).toEqual(["claude-9"])
+        expect(claude.startedTurns.map(({text}) => text)).toEqual(["Continue"])
+        controller.dispose()
+    })
+
+    it("keeps model preferences per backend", async () => {
+        const {controller, codexPreferences, claudePreferences} = backendController()
+        await controller.ensureConnected()
+        controller.selectModel("model-beta")
+        await controller.selectBackend("claude")
+        controller.selectEffort("low")
+        expect(codexPreferences.load().unwrap()).toEqual({model: "model-beta", effort: "thorough"})
+        expect(claudePreferences.load().unwrap()).toEqual({model: "claude-opus-5-5", effort: "low"})
+        await controller.selectBackend("codex")
+        expect(controller.selectedModel.unwrapOrNull()).toBe("model-beta")
+        controller.dispose()
+    })
+
+    it("interrupts a running turn before switching", async () => {
+        const {controller, codex} = backendController()
+        await controller.ensureConnected()
+        await controller.send("Long job")
+        expect(controller.turnRunning.getValue()).toBe(true)
+        await controller.selectBackend("claude")
+        expect(codex.activeTurnId).toBeUndefined()
+        expect(controller.turnRunning.getValue()).toBe(false)
         controller.dispose()
     })
 })

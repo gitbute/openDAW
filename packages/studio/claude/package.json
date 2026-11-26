@@ -20,7 +20,8 @@
     "dist/**/*"
   ],
   "scripts": {
-    "build": "tsc",
+    "build": "tsc && npm run build:server",
+    "build:server": "esbuild src/server/index.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist/server/index.js --external:@anthropic-ai/claude-agent-sdk --external:ws --external:zod --external:vite",
     "lint": "eslint \"src/**/*.ts\" --ignore-pattern \"**/*.test.ts\"",
     "test": "vitest run --config vitest.config.ts"
   },
@@ -36,6 +37,7 @@
     "@opendaw/typescript-config": "^0.0.32",
     "@types/node": "^22.15.18",
     "@types/ws": "^8.18.1",
+    "esbuild": "^0.28.2",
     "vite": "^7.0.2"
   }
 }
