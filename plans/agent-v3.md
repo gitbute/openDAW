@@ -56,7 +56,41 @@ and a live smoke test.
   panel, per-backend threads, handoff digest, cost line. Smoke with a fake tab passed (Haiku, inspect_project).
 - Prompt: catalogue, openDAW.add, WebCLAP params, manual topics, key/chord tracks; per-backend image and subagent
   wording (`agentInstructions(backend)`).
-- Not yet done: a live run in the real panel (Codex regression + Claude full turn).
+- Later merges into agent/v3 (all local, nothing pushed):
+  - `agent/v3-catalog2`: whole catalogue (stock, 47 cloud + 5 community WebCLAPs, 22 community scripts) in the
+    prompt palette, async loading before the first turn; balanced sound-source order; browse any-word query;
+    Claude probe retry on cold start; "Working…" status.
+  - `agent/v3-wclap`: WebCLAP value text, kinds/steps, ids and paths, `device.ready()` in one script,
+    `loadPreset`, WebCLAP in probe and listen 'sound', OpenRB facts (via a main-thread plugin inspector).
+  - `agent/v3-tools`: all-or-nothing run_script with rollback, listen `detail`, dynamics/GR metering
+    (Compressor, Maximizer), pitch confidence, scale-mask docs, per-turn cost.
+  - `agent/v3-feedback`: relate + overlay (generic), pitch.tail, loudnessDiagnosis, swap A/B in the mix,
+    reference compare, fields, DSP Soft Clipper, WebCLAP card search, findAudioEffect, userCode, notices.
+  - `agent/v3-round2`: typed compact openDAW.add, setText range errors, stepped value lists, script sidechains,
+    swap on the unit's own loudness, unknown-path warnings, WebCLAP in inspect_project, api_reference members.
+  - `514efeee9`: fix for round 2's type-checker regression (see lofi run).
+- Live runs in the real panel with Claude: psytrance (32 bars + full track), melodic techno (8 bars, WebCLAPs),
+  hardstyle drop, lofi (see the run sections below). Codex was not re-tested live after the merge.
+
+## Where we stopped (2026-11-26, end of day)
+
+- agent/v3 head after this file's last commit; all work branches merged; worktrees under `.claude/worktrees/`
+  can be deleted. Next work: "Next round (3)" below.
+- Dev server: start it in its own window so it survives agent sessions:
+  `Start-Process pwsh -ArgumentList '-NoExit','-Command','npm run dev' -WorkingDirectory packages/app/studio`.
+  After merging library changes, rebuild libs first:
+  `npx turbo build --filter='!@opendaw/app-studio' --filter='!@opendaw/lab' --filter='!@opendaw/manual' --filter='!@opendaw/studio-matchering'`
+  (revert churn in `packages/studio/sdk/src/version.ts` and `crates/studio-boxes/src/registry.rs`).
+- Certificates: the mkcert root CA is installed in the Windows trust store and `certs/localhost*.pem` were
+  regenerated (old ones as `*.pem.old`). WebCLAP pages need the trusted certificate (service worker).
+- Browser storage: projects live in OPFS per origin (`https://localhost:8080`); the v2 projects were already gone
+  (storage empty before 2026-11-26), not recoverable. Agent tracks could be rebuilt by replaying run_script calls
+  from `~/.codex/sessions` (Codex) or the Claude JSONL traces.
+- Trace tools: `node scripts/agent/trace-errors.mjs <ISO start>` (errors grouped) and
+  `node scripts/agent/trace-profile.mjs <ISO start> [ISO end]` (time, result size, timeline per call).
+- Test flow used: new project, Agent tab, Claude, one style prompt, follow-ups, then the feedback prompt
+  ("…give us honest, concrete feedback as the agent who actually used it… rank your top 5 wishes. don't change
+  the project for this answer."), then both trace scripts.
 
 ## Running Claude
 
@@ -66,7 +100,8 @@ on the panel's backend chip. Uses the machine's Claude Code login, else `ANTHROP
 
 ## Open issues (Claude backend)
 
-- WebFetch is never offered by the installed Claude Code; research can search but not open pages.
+- WebFetch: was not offered on the first runs; worked in later runs (206 calls in the hardstyle session).
+  Reddit, web.archive.org and some forums are blocked for the fetchers.
 - The user's Claude Code plugins/skills still load into agent sessions despite `settingSources: []` (hooks could
   run); find the SDK option to exclude them.
 - Switching backend disconnects the previous session (threads are kept).
@@ -245,8 +280,10 @@ Good: listen 55 calls, 0 errors; relate, overlay, pitch.tail, swap, fields stabl
 9. `api_reference` quick "members of X" lookup (properties/methods of a runtime type) to replace reflection.
 
 Status (agent/v3-round2):
-1. Done. Monaco compiles with `lib: ["es2023"]`; `library.d.ts` keeps only console and timers; the generated
-   declarations drop typed-array generics (the editor's TS is 5.4). Also changes the user's code editor (same defaults).
+1. Done, then REVERTED: Monaco with `lib: ["es2023"]` and a stripped `library.d.ts` broke every live script (Math,
+   Array, Number, Error missing in Monaco's worker). `514efeee9` restored `noLib` + our own `library.d.ts` and added
+   RegExp test/exec, Object.getPrototypeOf/getOwnPropertyNames/fromEntries, string helpers. Typed-array generics
+   are still stripped from the generated declarations.
 2. Done. `add` overloads per id (`stock:<Key>` typed, `wclap:` instrument/effect by target, `community:`, `soundfont:`);
    run results carry plugin summaries (counts, up to 10 changed params, search hint), logs capped at 20k chars.
 3. Done, as a RangeError (no clamp): out of range, or a number the plugin reads differently in the same unit; nothing
@@ -335,6 +372,28 @@ Top 5 wishes (lofi):
 4. A characterised tape/vinyl stage (stock device with units: wow/flutter cents, drive dB, head bump, hiss dB) or
    the same on the TapElectric card; wow/flutter depth in cents in the movement descriptors.
 5. Groove tooling: named templates (MPC 60 54-66%, Dilla late snare / early kick) per Playfield pad, humanize on regions.
+
+## Next round (3) (planned, not started; one agent, tight scope)
+
+From the lofi trace and feedback, ordered by value:
+1. Context: compact mode for Apparat/Werkstatt device_reference (processor API + Dsp list by default; views
+   guide and manual only on request; today 49k + 47k chars), smaller browse default limits (samples limit 200 =
+   28k chars). Biggest lever for speed and cost (85% of wall time is model time; 17.7M cache-read tokens).
+2. `openDAW.add("preset:...", project)` for instrument presets returns the unit (typed), and presets don't
+   silently rename units (keep the label, or report the rename in notices).
+3. listen 'sound' accepts `sample:<id>` (audition library samples without temp units) and varies effect
+   parameters per variation (warn on identical variations); browse may return basic sample descriptors.
+4. probe keeps the base chain when one variation is given.
+5. Gain reduction for WebCLAP limiters/compressors measured from audio in/out (dynamics + loudnessDiagnosis);
+   optionally level in/out per device in a chain (sandbox prefix renders).
+6. Named chord shapes for the chord track ("7b9", "9sus4", ...) next to raw masks.
+7. Small: suppress octave hints for polyphonic auditions; inspect_notes shows early notes in their own bar;
+   findAudioEffect typed for "Werkstatt"/"Apparat"/"Wclap"; WebCLAP cards flag missing units and risky defaults
+   (TapElectric EQ1 +17.4 dB at 20 Hz); api_reference members for send types (AuxSend name).
+8. A Monaco-level type-check test (the editor's real compiler options + library.d.ts) so lib regressions are caught.
+Bigger topics to decide separately: sampled instruments / soundfonts (Rhodes, felt piano, upright bass, jazz
+guitar; licensing), genre reference curves, a characterised tape/vinyl device, groove templates (MPC, Dilla),
+Maximizer output ceiling, project-wide tuning/phase checks, Neural Demux for references, Codex re-test after merge.
 
 ## Deferred
 
