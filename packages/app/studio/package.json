@@ -22,6 +22,7 @@
     "@opendaw/lib-std": "^0.0.89",
     "@opendaw/studio-adapters": "^0.4.3",
     "@opendaw/studio-boxes": "^0.0.124",
+    "@opendaw/studio-claude": "^0.0.0",
     "@opendaw/studio-codex": "^0.0.0",
     "@opendaw/studio-core": "^0.3.5",
     "@opendaw/studio-core-wasm": "^0.1.5",

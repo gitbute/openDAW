@@ -1,4 +1,5 @@
 export type {
+    AgentUsage,
     CodexAccountEvent,
     CodexAccountRecord,
     CodexAccountState,
@@ -40,6 +41,7 @@ export {WebSocketCodexTransport, DEFAULT_CODEX_APP_SERVER_URL} from "./WebSocket
 export {CodexRpcClient} from "./CodexRpcClient"
 export {CodexDynamicTools, projectDynamicTools, validateCodexToolboxes} from "./CodexDynamicTools"
 export {AgentToolResult} from "./AgentTool"
+export {AgentToolQueue} from "./AgentToolQueue"
 export type {AgentTool, AgentToolbox, AgentToolContent} from "./AgentTool"
 export {CodexAccount} from "./CodexAccount"
 export {CodexContentGate} from "./CodexContentGate"
