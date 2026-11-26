@@ -48,6 +48,32 @@ Scope is deliberately small. Refactors wait until both work.
 This file, the prompt updates (new capabilities; per-backend image hint and subagent wording), integration
 and a live smoke test.
 
+## Status
+
+- Stream C merged (`19a9d2709`): catalogue-wide `browse`, `openDAW.add`, WebCLAP devices + parameters in scripts,
+  Korpus, `device_reference` for `wclap:`/`community:`/`manual:` ids, script-device docs (keyAt/chordAt, @sidechain).
+- Stream B merged: `@opendaw/studio-claude` (Vite plugin on `/claude-agent`, `ClaudeSession`), backend chip in the
+  panel, per-backend threads, handoff digest, cost line. Smoke with a fake tab passed (Haiku, inspect_project).
+- Prompt: catalogue, openDAW.add, WebCLAP params, manual topics, key/chord tracks; per-backend image and subagent
+  wording (`agentInstructions(backend)`).
+- Not yet done: a live run in the real panel (Codex regression + Claude full turn).
+
+## Running Claude
+
+Build the package once before the dev server (vite.config loads its build): `npm run build` in
+`packages/studio/claude` (or the turbo lib build), then `npm run dev` in `packages/app/studio` and pick Claude
+on the panel's backend chip. Uses the machine's Claude Code login, else `ANTHROPIC_API_KEY`.
+
+## Open issues (Claude backend)
+
+- WebFetch is never offered by the installed Claude Code; research can search but not open pages.
+- The user's Claude Code plugins/skills still load into agent sessions despite `settingSources: []` (hooks could
+  run); find the SDK option to exclude them.
+- Switching backend disconnects the previous session (threads are kept).
+- Same-machine, same-origin connections only.
+- Resume depends on Claude's history files under `~/.claude/projects/…opendaw-claude-agent`.
+- WebCLAP parameter cards before placement need the engine in the sandbox (skipped).
+
 ## Deferred
 
 `agent-core` package extraction and renames, transcript storage v2, mastering/matchering for the agent,
