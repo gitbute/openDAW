@@ -189,7 +189,8 @@ export namespace AgentRenderer {
             signature: span.signature,
             warnings,
             deviceLoad,
-            dynamics: DynamicsMeter.read(metered, recorded, span.barStartFrames, span.musicalFrames)
+            dynamics: DynamicsMeter.read(metered, recorded, span.barStartFrames, span.musicalFrames),
+            reductions: DynamicsMeter.series(metered, recorded, span.musicalFrames)
         }
     }
 }

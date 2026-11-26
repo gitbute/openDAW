@@ -1,14 +1,15 @@
 import {Attempt, Attempts, int, isDefined, Nullable, Option, Optional, Provider, tryCatch} from "@opendaw/lib-std"
-import {AudioMetrics, dbToGain} from "@opendaw/lib-dsp"
+import {AudioMetrics, dbToGain, hzToMidi} from "@opendaw/lib-dsp"
 import {Promises} from "@opendaw/lib-runtime"
 import type {JsonObject, JsonValue} from "@opendaw/studio-codex"
-import {AgentToolResult} from "@opendaw/studio-codex"
+import {AgentToolResult, CodexJson} from "@opendaw/studio-codex"
 import type {ScriptHostProtocol} from "@opendaw/studio-scripting"
 import type {ProjectEnv} from "@opendaw/studio-core"
 import {AgentRender, FrameWindow} from "@/agent/listen/AgentRender"
 import {AgentRenderEngine, AgentRenderer} from "@/agent/listen/AgentRenderer"
 import {ListenFocus} from "@/agent/listen/ListenFocus"
 import type {ListenView} from "@/agent/listen/ListenViews"
+import {ListenFields} from "@/agent/listen/ListenFields"
 import {SoundDescriptors} from "@/agent/analysis/SoundDescriptors"
 import {ListenAnalysis, ListenDetail} from "@/agent/analysis/ListenAnalysis"
 import type {SoundNote} from "@/agent/analysis/SoundTarget"
@@ -35,6 +36,8 @@ export type AuditionOutcome = {
     readonly error: Optional<string>
     readonly deviceErrors: ReadonlyArray<string>
     readonly warnings: ReadonlyArray<string>
+    // wall time of its setup and render, a rough CPU figure for its devices
+    readonly seconds: number
 }
 
 type Measured = {
@@ -134,14 +137,39 @@ export namespace SoundSource {
         }
     }
 
+    export const QuietLufs = -30
+
+    // a preset that plays octaves away from the notes or very quietly misleads a comparison; say so
+    export const hintsOf = (sound: JsonObject, notes: ReadonlyArray<AuditionNote>, {analysis: {loudness}, silent}: Measured): ReadonlyArray<string> => {
+        if (silent) {return []}
+        const hints: Array<string> = []
+        const {pitch} = sound
+        const hz = CodexJson.isJsonObject(pitch) ? pitch.hz : undefined
+        const sorted = notes.map(note => note.pitch).sort((first, second) => first - second)
+        const requested = sorted.at(sorted.length >> 1)
+        if (typeof hz === "number" && Number.isFinite(hz) && isDefined(requested)) {
+            const semitones = Math.round(hzToMidi(hz) - requested)
+            const octaves = Math.round(semitones / 12)
+            if (Math.abs(octaves) >= 1 && Math.abs(semitones - octaves * 12) <= 2) {
+                hints.push(`plays ${Math.abs(octaves)} octave${Math.abs(octaves) === 1 ? "" : "s"} ${octaves < 0 ? "below" : "above"} the notes (pitch.hz vs MIDI ${requested}): transpose the notes or the preset before judging it`)
+            }
+        }
+        if (loudness.integratedLufs < QuietLufs) {
+            hints.push(`quiet (${round(loudness.integratedLufs)} LUFS): judge it at gainToMatchDb, its level is not its quality`)
+        }
+        return hints
+    }
+
     export const failed = ({label, error, deviceErrors}: AuditionOutcome): JsonObject =>
         ({label, error: error ?? "not rendered", ...(deviceErrors.length > 0 ? {deviceErrors: [...deviceErrors]} : {})})
 
     const renderVariation = async ({host, env, engine}: SoundSourceDeps, {label, sound}: AuditionVariation,
                                    request: AuditionRequest): Promise<AuditionOutcome> => {
         const {effects, notes, bpm, bars} = request
+        const started = performance.now()
+        const elapsed = (): number => (performance.now() - started) / 1000
         const failure = (error: string, deviceErrors: ReadonlyArray<string> = []): AuditionOutcome =>
-            ({label, render: undefined, error, deviceErrors, warnings: []})
+            ({label, render: undefined, error, deviceErrors, warnings: [], seconds: elapsed()})
         const built = await Promises.tryCatch(AuditionSandbox.build(host, env(), {sound, effects, notes, bpm, bars}))
         if (built.status === "rejected") {return failure(`Setup failed: ${AuditionSandbox.describeError(built.error)}`)}
         const project = built.value
@@ -155,7 +183,7 @@ export namespace SoundSource {
             {engine: engine ?? AgentRenderer.offlineEngine}))
         project.terminate()
         if (rendered.status === "rejected") {return failure(`Render failed: ${AuditionSandbox.describeError(rendered.error)}`)}
-        return {label, render: rendered.value, error: undefined, ...splitWarnings(rendered.value.warnings)}
+        return {label, render: rendered.value, error: undefined, ...splitWarnings(rendered.value.warnings), seconds: elapsed()}
     }
 
     type Zoom = { readonly window: Optional<FrameWindow>, readonly notes: ReadonlyArray<SoundNote> }
@@ -202,7 +230,12 @@ export namespace SoundSource {
                 offsetSeconds: isDefined(window) ? window.startFrame / render.sampleRate : 0,
                 loudness: isDefined(window) ? undefined : entry.analysis.loudness
             })
-            const summary = {...summarize(entry, reference), sound}
+            const hints = hintsOf(sound, request.notes, entry)
+            const summary = {
+                ...summarize(entry, reference), sound,
+                ...(hints.length > 0 ? {hints} : {}),
+                renderSeconds: round(outcome.seconds, 2)
+            }
             if (views.length === 0 || !supportsImages || entry.silent) {
                 variations.push(summary)
                 continue
@@ -237,6 +270,6 @@ export namespace SoundSource {
             renderSeconds: Math.round(renderSeconds * 100) / 100,
             ...(notes.length > 0 ? {notes} : {})
         }
-        return AgentToolResult.withImages(AgentToolResult.json(payload), images)
+        return AgentToolResult.withImages(AgentToolResult.json(ListenFields.withPitchNote(payload)), images)
     }
 }

@@ -8,6 +8,8 @@ import {SpectrumView} from "./SpectrumView"
 import {MovementView} from "./MovementView"
 import {StereoView} from "./StereoView"
 import {ViewKit} from "./ViewKit"
+import {OverlayView} from "./OverlayView"
+import type {Band} from "@/agent/analysis/ChannelRelation"
 
 /** What a view draws: a render (already cut to the focus window when zoomed in) and the notes inside it. */
 export type ViewRequest = {
@@ -16,12 +18,17 @@ export type ViewRequest = {
     /** One of several sandbox variations: draw small, without stems. */
     readonly compact: boolean
     readonly title: Optional<string>
+    /** For a multi-channel view: the channels to draw together ('mix' or stem labels). */
+    readonly channels?: ReadonlyArray<string>
+    readonly band?: Band
 }
 
 export interface ListenView {
     readonly key: string
     /** The view draws note boundaries, so the caller has to find the notes. */
     readonly usesNotes?: boolean
+    /** One image for all requested channels instead of one per channel. */
+    readonly multiChannel?: boolean
     /** One line for the tool description: what the image shows. */
     readonly summary: string
     render(request: ViewRequest): Promise<string>
@@ -47,7 +54,8 @@ const Registry: ReadonlyArray<ListenView> = [
     ScopeView,
     SpectrumView,
     MovementView,
-    StereoView
+    StereoView,
+    OverlayView
 ]
 
 export namespace ListenViews {

@@ -69,7 +69,7 @@ export namespace AuditionSandbox {
     const isWclap = (device: string): device is `wclap:${string}` => device.startsWith("wclap:")
 
     // a WebCLAP loads for the sandbox (an instance of its own), its parameters by path, label or id, a text through the plugin
-    const applyWclapParams = async (device: AnyWclapDevice, settings: ReadonlyArray<ParamSetting>, subject: string): Promise<void> => {
+    export const applyWclapParams = async (device: AnyWclapDevice, settings: ReadonlyArray<ParamSetting>, subject: string): Promise<void> => {
         await device.ready()
         for (const {path, value} of settings) {
             const parameter = tryCatch(() => device.parameter(path))

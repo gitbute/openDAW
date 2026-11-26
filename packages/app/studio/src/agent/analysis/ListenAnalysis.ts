@@ -3,11 +3,17 @@ import {AudioMetrics} from "@opendaw/lib-dsp"
 import type {JsonObject, JsonValue} from "@opendaw/studio-codex"
 import {AgentRender, AgentRenderStem, FrameWindow} from "@/agent/listen/AgentRender"
 import {SoundDescriptors} from "./SoundDescriptors"
+import {ChannelRelation, RelateRequest} from "./ChannelRelation"
+import {LoudnessDiagnosis} from "./LoudnessDiagnosis"
 
 export type ListenDetail = "summary" | "full"
 
 // perNoteChannel: with a focus window and summary detail, only this channel gets per-note tables
-export type AnalyzeOptions = { readonly detail: ListenDetail, readonly perNoteChannel: Optional<string> }
+export type AnalyzeOptions = {
+    readonly detail: ListenDetail
+    readonly perNoteChannel: Optional<string>
+    readonly relate?: RelateRequest
+}
 
 const REGIONS: ReadonlyArray<readonly [string, number, number]> = [
     ["sub", 20, 60], ["low", 60, 250], ["lowMid", 250, 2000], ["highMid", 2000, 6000], ["high", 6000, 20000]]
@@ -33,6 +39,41 @@ const loudness = ({integratedLufs, loudnessRangeLu, truePeakDbtp, crestDb, maxSh
 const perBar = (channels: AudioMetrics.Channels, sampleRate: number, barStartFrames: ReadonlyArray<int>): JsonValue =>
     AudioMetrics.loudnessPerSegment(channels, sampleRate, barStartFrames)
         .map(segment => segment.silent ? null : round(segment.lufs))
+
+// unweighted RMS in dBFS per bar (K-weighting hides the sub, this does not); the last bar runs to musicalEnd
+const rmsPerBar = (channels: AudioMetrics.Channels, barStartFrames: ReadonlyArray<int>, musicalEnd: int): JsonValue =>
+    barStartFrames.map((start, index) => {
+        const end = Math.min(barStartFrames[index + 1] ?? musicalEnd, musicalEnd)
+        let sum = 0.0, count = 0
+        channels.forEach(channel => {
+            for (let frame = start; frame < Math.min(end, channel.length); frame++) {sum += channel[frame] * channel[frame]}
+            count += Math.max(0, Math.min(end, channel.length) - start)
+        })
+        const meanSquare = count > 0 ? sum / count : 0.0
+        return meanSquare > 1e-10 ? round(10 * Math.log10(meanSquare)) : null
+    })
+
+const musicalEndOf = ({sampleRate, tailSeconds}: AgentRender, frames: int): int => Math.max(0, frames - Math.round(tailSeconds * sampleRate))
+
+/** A rendered channel by label: 'mix' or a stem (case-insensitive). */
+const channelOf = ({mix, stems}: AgentRender, label: string): Optional<AudioMetrics.Channels> =>
+    label.trim().toLowerCase() === "mix" ? mix
+        : stems.find(stem => stem.label.toLowerCase() === label.trim().toLowerCase())?.channels
+
+const relationsOf = (render: AgentRender, request: Optional<RelateRequest>): Optional<JsonValue> => {
+    if (!isDefined(request) || request.pairs.length === 0) {return undefined}
+    const {sampleRate, barStartFrames, bars, stepSeconds} = render
+    const band = request.band ?? ChannelRelation.FullBand
+    return request.pairs.map(([first, second]): JsonValue => {
+        const firstChannels = channelOf(render, first), secondChannels = channelOf(render, second)
+        if (!isDefined(firstChannels) || !isDefined(secondChannels)) {
+            return {pair: [first, second], error: `not a rendered channel; channels: mix, ${render.stems.map(stem => stem.label).join(", ")}`}
+        }
+        const reading = ChannelRelation.read(firstChannels, secondChannels, [first, second], band, sampleRate, barStartFrames,
+            bars.from, 4 * stepSeconds * sampleRate)
+        return ChannelRelation.summarize(reading, sampleRate)
+    })
+}
 
 const timing = (onsets: ReadonlyArray<number>, stepSeconds: number): JsonValue => {
     if (onsets.length < 4) {return null}
@@ -97,11 +138,15 @@ export namespace ListenAnalysis {
 
     export const perBarOf = perBar
 
+    export const rmsPerBarOf = rmsPerBar
+
+    export const channelOfRender = channelOf
+
     export const DefaultOptions: AnalyzeOptions = {detail: "summary", perNoteChannel: undefined}
 
     /** With describe: sound descriptors (over the window when zoomed in) per stem, or for the mix when no stems rendered. */
     export const analyze = (render: AgentRender, window?: FrameWindow, describe: boolean = false,
-                            {detail, perNoteChannel}: AnalyzeOptions = DefaultOptions): JsonObject => {
+                            {detail, perNoteChannel, relate}: AnalyzeOptions = DefaultOptions): JsonObject => {
         const {sampleRate, mix, stems, barStartFrames, stepSeconds} = render
         const full = detail === "full"
         const perNote = (label: string): boolean => full
@@ -119,10 +164,15 @@ export namespace ListenAnalysis {
             })
             .sort((first, second) => second.score - first.score)
             .slice(0, 6)
+        const musicalEnd = musicalEndOf(render, AgentRender.frameCount(render))
+        const relations = relationsOf(render, relate)
+        const diagnosis = LoudnessDiagnosis.diagnose(render)
         return {
             mix: {
                 ...loudness(mixAnalysis.loudness),
                 lufsPerBar: perBar(mix, sampleRate, barStartFrames),
+                rmsPerBar: rmsPerBar(mix, barStartFrames, musicalEnd),
+                lowRmsPerBar: rmsPerBar([ChannelRelation.bandLimit(mix, sampleRate, ChannelRelation.LowBand)], barStartFrames, musicalEnd),
                 spectrumRegionsDb: regions(mixAnalysis.spectrum),
                 thirdOctaveDb: mixAnalysis.spectrum.map(band => [band.centerHz, round(band.db)]),
                 stereoBands: stereo(mixAnalysis.stereoBands),
@@ -145,6 +195,8 @@ export namespace ListenAnalysis {
                 }
             }),
             masking,
+            ...(isDefined(relations) ? {relations} : {}),
+            ...(isDefined(diagnosis) ? {loudnessDiagnosis: diagnosis} : {}),
             warnings: warnings(mixAnalysis, stems)
         }
     }

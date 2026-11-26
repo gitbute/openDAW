@@ -219,25 +219,88 @@ const noteRow = (pitch: NotePitch): ReadonlyArray<JsonValue> => pitch.pitched
 export const TuningCheck = "check tuning with one long held note through the same instrument and effects"
     + " (listen 'sound' with pattern 'sustain' at the part's root, no sidechain)"
 
-// Why centsOff of these notes is not a tuning error, or undefined when the readings can be trusted.
+export const PitchFlag = "see pitchNote"
+
+export const PitchNote = "A pitch 'warning' marks centsOff as unreliable: short, gain-modulated (ducked, tremolo) or"
+    + " filter-swept notes bias it by tens of cents, so do not retune from it; " + TuningCheck
+    + ". For swept percussion (kicks, toms) read pitch.tail: the frequency once the sweep has settled (afterMs from the hit)."
+
+// A short flag why centsOff of these notes is not a tuning error (PitchNote explains), undefined when it can be trusted.
 export const pitchWarning = (pitched: ReadonlyArray<NotePitch>): Optional<string> => {
     const confidence = MeasureMath.median(pitched.map(pitch => pitch.confidence))
     if (confidence >= TrustedConfidence) {return undefined}
     const share = (predicate: (pitch: NotePitch) => boolean): number => pitched.filter(predicate).length / pitched.length
     const seconds = MeasureMath.median(pitched.map(pitch => pitch.seconds))
     const causes = [
-        ...(seconds < ShortSeconds ? [`short (median ${Math.round(seconds * 1000)} ms)`] : []),
+        ...(seconds < ShortSeconds ? [`short ${Math.round(seconds * 1000)} ms`] : []),
         ...(share(pitch => pitch.riseDb > ModulatedRiseDb) >= 0.3
-            ? [`gain-modulated (ducking or tremolo, level rises ${round(MeasureMath.median(pitched.map(pitch => pitch.riseDb)), 0)} dB within notes)`] : []),
-        ...(share(pitch => pitch.sweep > SweptRatio) >= 0.3 ? ["filter-swept (the timbre changes within notes)"] : [])
+            ? [`gain-modulated +${round(MeasureMath.median(pitched.map(pitch => pitch.riseDb)), 0)} dB`] : []),
+        ...(share(pitch => pitch.sweep > SweptRatio) >= 0.3 ? ["filter-swept"] : [])
     ]
-    const why = causes.length > 0 ? `notes are ${causes.join(", ")}` : "the notes are weakly periodic"
-    return `centsOff is unreliable (confidence ${round(confidence, 2)}): ${why}, which biases the reading by tens of cents; do not retune from it, ${TuningCheck}`
+    return `centsOff unreliable (confidence ${round(confidence, 2)}: ${causes.length > 0 ? causes.join(", ") : "weakly periodic"}), ${PitchFlag}`
+}
+
+export type TailPitch = { readonly afterMs: number, readonly hz: number, readonly sweepCents: number }
+
+const TailHopSeconds = 0.005
+const TailFloor = 0.05
+const SettledCents = 35
+
+/** The pitch once a sweep has settled: frames from the end back while they stay near the final pitch. */
+export const analyseTail = (target: SoundTarget, note: SoundNote): Nullable<TailPitch> => {
+    const {sampleRate} = target
+    const {startFrame, endFrame} = MeasureMath.noteRegion(target.channels, note)
+    const mono = MeasureMath.mono(target.channels, startFrame, endFrame)
+    const tracker = new PitchYin.Tracker(mono, sampleRate)
+    const window = Math.min(mono.length, tracker.windowFrames(1.0 / PitchYin.MinHz))
+    if (mono.length < window || MeasureMath.rms(mono) < 1e-5) {return null}
+    const hop = Math.max(1, Math.round(TailHopSeconds * sampleRate))
+    const frames: Array<{ center: int, cents: number, rms: number }> = []
+    for (let center = window >> 1; center <= mono.length - (window >> 1); center += hop) {
+        const estimate = tracker.estimate(center)
+        if (!isDefined(estimate) || estimate.periodicity < PitchYin.VoicedPeriodicity) {continue}
+        frames.push({center, cents: centsOf(estimate.hz), rms: MeasureMath.rms(mono, center - (window >> 1), center + (window >> 1))})
+    }
+    const loudest = frames.reduce((max, frame) => Math.max(max, frame.rms), 0.0)
+    const audible = frames.filter(frame => frame.rms > loudest * TailFloor)
+    if (audible.length < 4) {return null}
+    const final = MeasureMath.median(audible.slice(audible.length >> 1).map(frame => frame.cents))
+    let settle = audible.length
+    while (settle > 0 && Math.abs(audible[settle - 1].cents - final) < SettledCents) {settle--}
+    const settled = audible.slice(settle)
+    if (settled.length < 3) {return null}
+    const cents = MeasureMath.median(settled.map(frame => frame.cents))
+    return {
+        afterMs: (settled[0].center - (window >> 1)) / sampleRate * 1000,
+        hz: 440.0 * Math.pow(2.0, cents / 1200.0),
+        sweepCents: audible[0].cents - cents
+    }
+}
+
+const SweptCents = 50
+const PercussiveSeconds = 0.6
+
+const tailSummary = (target: SoundTarget, analysed: ReadonlyArray<NotePitch>): Optional<JsonValue> => {
+    const percussive = analysed.filter(pitch => pitch.seconds < PercussiveSeconds || Math.abs(pitch.glideCents) > SweptCents)
+    if (percussive.length === 0) {return undefined}
+    const tails = MeasureMath.sample(target.notes.filter(note => percussive.some(pitch => pitch.note === note.index)), 8)
+        .map(note => analyseTail(target, note))
+        .filter((tail): tail is TailPitch => isDefined(tail))
+    if (tails.length === 0) {return undefined}
+    const sweep = MeasureMath.median(tails.map(tail => tail.sweepCents))
+    if (Math.abs(sweep) < SweptCents) {return undefined}
+    const hz = MeasureMath.median(tails.map(tail => tail.hz))
+    const midi = hzToMidi(hz)
+    return {
+        afterMs: round(MeasureMath.median(tails.map(tail => tail.afterMs)), 0),
+        name: noteName(hz), centsOff: round(100.0 * (midi - Math.round(midi)), 0), hz: roundHz(hz),
+        sweepCents: round(sweep, 0), notes: tails.length
+    }
 }
 
 export const PitchDescriptor: SoundDescriptor = {
     key: "pitch",
-    summary: "pitch: hz, range as name/MIDI (C4 = MIDI 60), centsOff, vsRequestedCents, confidence (0..1, trust centsOff from 0.7; a warning names short, ducked or filter-swept notes), stability, glide, vibrato",
+    summary: "pitch: hz, range as name/MIDI (C4 = MIDI 60), centsOff, vsRequestedCents, confidence (0..1, trust centsOff from 0.7; a warning flags short, ducked or filter-swept notes), stability, glide, vibrato, tail (swept or percussive notes: name, centsOff and hz once the sweep settled, afterMs from the hit)",
     describe: (target: SoundTarget): JsonValue => {
         const analysed = MeasureMath.sample(target.notes, MaxNotes)
             .map(note => analysePitch(target, note))
@@ -247,7 +310,9 @@ export const PitchDescriptor: SoundDescriptor = {
         const unpitched = analysed.length - pitched.length
         const periodicity = MeasureMath.medianOf(analysed.map(pitch => pitch.periodicity), 2)
         const perNote = target.focused ? MeasureMath.noteTable(Columns, analysed.map(noteRow), target.notes.length) : undefined
-        if (pitched.length === 0) {return MeasureMath.compact({count: analysed.length, unpitched, periodicity, perNote})}
+        if (pitched.length === 0) {
+            return MeasureMath.compact({count: analysed.length, unpitched, periodicity, tail: tailSummary(target, analysed), perNote})
+        }
         const hz = pitched.map(pitch => pitch.hz)
         const vibratos = pitched.map(pitch => pitch.vibrato).filter((vibrato): vibrato is Vibrato => isDefined(vibrato))
         const locked = pitched.filter(pitch => pitch.harmonic > 1)
@@ -262,6 +327,7 @@ export const PitchDescriptor: SoundDescriptor = {
             vsRequestedCents: MeasureMath.spread(pitched.map(pitch => pitch.vsRequestedCents), 0),
             confidence: MeasureMath.medianOf(pitched.map(pitch => pitch.confidence), 2),
             warning: pitchWarning(pitched),
+            tail: tailSummary(target, analysed),
             stabilityCents: MeasureMath.medianOf(pitched.map(pitch => pitch.stabilityCents), 0),
             glideCents: MeasureMath.spread(pitched.map(pitch => pitch.glideCents), 0),
             vibratoNotes: vibratos.length > 0 ? vibratos.length : undefined,
