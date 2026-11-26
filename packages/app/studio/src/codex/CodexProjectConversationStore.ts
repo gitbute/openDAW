@@ -16,8 +16,9 @@ export namespace CodexProjectConversationStore {
         const snapshot = CodexConversationSnapshot.decode(new TextDecoder().decode(read.value))
         await snapshot.match({
             none: () => Promise.resolve(),
-            some: ({threadId, entries}) => Workers.Opfs.write(path(to),
-                new TextEncoder().encode(CodexConversationSnapshot.encode({threadId, entries, forkPending: isDefined(threadId)})))
+            some: copied => Workers.Opfs.write(path(to), new TextEncoder().encode(CodexConversationSnapshot.encode({
+                ...copied, forkPending: Object.values(CodexConversationSnapshot.threadsOf(copied)).some(isDefined)
+            })))
         })
     }
 

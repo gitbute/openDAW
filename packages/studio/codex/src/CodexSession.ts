@@ -1,5 +1,6 @@
 import {isDefined, Nullable, Optional, tryCatch} from "@opendaw/lib-std"
-import {AgentToolResult, type AgentTool, type AgentToolbox} from "./AgentTool"
+import {AgentToolResult, type AgentToolbox} from "./AgentTool"
+import {AgentToolQueue} from "./AgentToolQueue"
 import {CodexAccount} from "./CodexAccount"
 import {
     CODEX_MODEL_CACHE_DIAGNOSTIC,
@@ -193,7 +194,7 @@ export class CodexSession {
     readonly #traceSink: Optional<CodexTraceSink>
     readonly #listeners: Set<(event: CodexSessionEvent) => void>
     readonly #reasoningSummaryTextByKey: Map<string, string>
-    #toolQueue: Promise<unknown> = Promise.resolve()
+    readonly #toolQueue: AgentToolQueue
     #knownModels: ReadonlyArray<CodexModel> = []
     #activeModel: Optional<string>
     #threadId: Optional<string>
@@ -211,6 +212,7 @@ export class CodexSession {
         sessionsByRpc.set(options.rpc, this)
         this.#rpc = options.rpc
         this.#toolboxes = options.toolboxes
+        this.#toolQueue = new AgentToolQueue(options.toolboxes)
         this.#account = options.account ?? new CodexAccount(options.rpc)
         this.#clientInfo = options.clientInfo ?? defaultClientInfo
         this.#serviceName = options.serviceName ?? defaultServiceName
@@ -395,25 +397,14 @@ export class CodexSession {
     }
 
     #handleToolCall(request: RpcRequest): Promise<RpcServerRequestResult> {
-        if (this.#isConcurrent(request)) {return this.#executeToolCall(request)}
-        const next = this.#toolQueue.then(() => this.#executeToolCall(request))
-        this.#toolQueue = next.catch(() => undefined)
-        return next
+        return this.#toolQueue.schedule(this.#isConcurrent(request), () => this.#executeToolCall(request))
     }
 
     #isConcurrent({params}: RpcRequest): boolean {
         if (!CodexJson.isJsonObject(params)) {return false}
         const {namespace, tool, arguments: args} = params
         if (typeof namespace !== "string" || typeof tool !== "string") {return false}
-        const concurrent = this.#findTool(namespace, tool)?.concurrent
-        return typeof concurrent === "function"
-            ? CodexJson.isJsonObject(args) && concurrent(args)
-            : concurrent === true
-    }
-
-    #findTool(namespace: string, name: string): Optional<AgentTool> {
-        return this.#toolboxes.find(toolbox => toolbox.namespace === namespace)?.tools
-            .find(tool => tool.name === name)
+        return this.#toolQueue.isConcurrent(this.#toolQueue.find(namespace, tool), args)
     }
 
     #activeModelInfo(): Optional<CodexModel> {
@@ -428,12 +419,6 @@ export class CodexSession {
         if (!isDefined(model)) {return result}
         const content = CodexContentGate.apply(result.content, model.inputModalities)
         return content === result.content ? result : {ok: result.ok, content}
-    }
-
-    #runTool(tool: AgentTool, args: JsonObject): Promise<AgentToolResult> {
-        return Promise.resolve()
-            .then(() => tool.execute(args))
-            .catch(error => AgentToolResult.failure(errorMessage(error)))
     }
 
     async #executeToolCall(request: RpcRequest): Promise<RpcServerRequestResult> {
@@ -465,9 +450,9 @@ export class CodexSession {
             tool,
             payload: argumentsValue
         })
-        const agentTool = this.#findTool(namespace, tool)
+        const agentTool = this.#toolQueue.find(namespace, tool)
         const result: AgentToolResult = this.#gate(isDefined(agentTool)
-            ? await this.#runTool(agentTool, argumentsValue)
+            ? await AgentToolQueue.run(agentTool, argumentsValue)
             : AgentToolResult.failure(`Unknown tool '${namespace}.${tool}'`))
         emitCodexTrace(this.#traceSink, {
             layer: "tool",

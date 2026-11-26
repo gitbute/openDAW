@@ -92,6 +92,7 @@ import {MidiAccessOnLoad} from "@/service/MidiAccessOnLoad"
 import {ArmedCaptures} from "@/service/ArmedCaptures"
 import {ChatService} from "@/chat/ChatService"
 import {CodexAgentController} from "@/codex/CodexAgentController"
+import {ClaudeSession} from "@opendaw/studio-claude"
 import {CodexProjectConversationStore} from "@/codex/CodexProjectConversationStore"
 import {AgentToolboxes} from "@/agent/AgentToolboxes"
 import {CallService} from "@/call/CallService"
@@ -185,7 +186,11 @@ export class StudioService implements ProjectEnv {
         }))
         this.codexAgent = new CodexAgentController({
             createToolboxes: project => AgentToolboxes.create(this, project),
-            developerInstructions: AgentToolboxes.developerInstructions
+            developerInstructions: () => AgentToolboxes.developerInstructions("codex"),
+            createClaudeSession: (project, traceSink) => new ClaudeSession({
+                toolboxes: AgentToolboxes.create(this, project),
+                developerInstructions: AgentToolboxes.developerInstructions("claude"), traceSink
+            })
         })
         this.#soundfontService = new SoundfontService()
         this.#soundfontService.subscribe(([soundfont, _]) => this.#signals.notify({

@@ -3,6 +3,7 @@ import {extname, resolve} from "path"
 import {defineConfig} from "vite"
 import crossOriginIsolation from "vite-plugin-cross-origin-isolation"
 import viteCompression from "vite-plugin-compression"
+import {claudeAgentPlugin} from "@opendaw/studio-claude/vite"
 import {BuildInfo} from "./src/BuildInfo"
 import {existsSync} from "node:fs"
 
@@ -104,6 +105,7 @@ export default defineConfig(({command}) => {
             }
         },
         plugins: [
+            claudeAgentPlugin(),
             crossOriginIsolation(),
             viteCompression({
                 algorithm: "brotliCompress",

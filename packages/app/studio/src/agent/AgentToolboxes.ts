@@ -13,9 +13,11 @@ import type {AgentScriptRunner} from "@/agent/script/AgentScriptRunner"
 import {createRunScriptTool} from "@/agent/script/RunScriptTool"
 import {createProbeTool} from "@/agent/probe/ProbeTool"
 import {StudioScriptHost} from "@/script/StudioScriptHost"
+import type {AgentBackend} from "@/codex/AgentBackend"
 
 export namespace AgentToolboxes {
-    export const developerInstructions = (): string =>
+    // one prompt for both backends for now, the hook is where per-backend wording goes
+    export const developerInstructions = (_backend: AgentBackend = "codex"): string =>
         `${AGENT_DEVELOPER_INSTRUCTIONS}
 
 DEVICE PALETTE (all available; device_reference({device}) for parameters)

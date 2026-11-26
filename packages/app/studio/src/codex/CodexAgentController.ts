@@ -1,5 +1,7 @@
 import {CodexJson, CodexRpcClient, CodexSession, WebSocketCodexTransport} from "@opendaw/studio-codex"
+import {ClaudeSession} from "@opendaw/studio-claude"
 import type {
+    AgentUsage,
     CodexAccountState,
     CodexInitializeResponse,
     CodexLogin,
@@ -30,6 +32,8 @@ import {Promises} from "@opendaw/lib-runtime"
 import {CodexActivity, CodexActivityStatus} from "./CodexActivity"
 import {CodexConversationSnapshot, CodexConversationStore} from "./CodexConversationSnapshot"
 import {CodexModelPreferences} from "./CodexModelPreferences"
+import {AgentBackend, AgentBackendStore} from "./AgentBackend"
+import {AgentHandoff} from "./AgentHandoff"
 
 export type CodexConversationEntry =
     | {
@@ -99,10 +103,13 @@ export type CodexAgentSessionFactory = (project: Project, traceSink: CodexTraceS
 
 export type CodexAgentControllerOptions = {
     readonly createSession?: CodexAgentSessionFactory
+    readonly createClaudeSession?: CodexAgentSessionFactory
     readonly appServerUrl?: () => string
     readonly createToolboxes?: (project: Project) => ReadonlyArray<AgentToolbox>
     readonly developerInstructions?: Provider<string>
     readonly preferences?: CodexModelPreferences
+    readonly claudePreferences?: CodexModelPreferences
+    readonly backendStore?: AgentBackendStore
 }
 
 type EventOrigin = "main" | "subagent" | "retired"
@@ -173,6 +180,8 @@ const createSession = (url: string, toolboxes: ReadonlyArray<AgentToolbox>, trac
 }
 
 export class CodexAgentController {
+    readonly backend: DefaultObservableValue<AgentBackend>
+    readonly usage = new MutableObservableOption<AgentUsage>()
     readonly connectionState = new DefaultObservableValue<CodexTransportState>("disconnected")
     readonly appServerUsable = new DefaultObservableValue(false)
     readonly account = new DefaultObservableValue<CodexAccountState>(emptyAccountState)
@@ -188,21 +197,24 @@ export class CodexAgentController {
     readonly queuedMessage = new MutableObservableOption<string>()
     readonly queuedImages = new DefaultObservableValue<ReadonlyArray<string>>([])
 
-    readonly #createSession: CodexAgentSessionFactory
+    readonly #factories: Record<AgentBackend, CodexAgentSessionFactory>
     readonly #appServerUrl: () => string
     readonly #traceSink: CodexTraceSink
     readonly #modelSelectionSubscription: Terminable
     readonly #effortSelectionSubscription: Terminable
     readonly #queueSubscription: Terminable
     readonly #conversationSubscription: Terminable
-    readonly #preferences: CodexModelPreferences
+    readonly #preferences: Record<AgentBackend, CodexModelPreferences>
+    readonly #backendStore: AgentBackendStore
     readonly #subagents: Map<string, string>
     readonly #retiredThreads: Set<string>
+    readonly #threads: Map<AgentBackend, string>
+    readonly #forkPending: Set<AgentBackend>
 
     #project: Nullable<Project> = null
     #store: Optional<CodexConversationStore>
     #restoring = false
-    #forkPending = false
+    #lastBackend: Nullable<AgentBackend> = null
     #touched = false
     #session: Optional<CodexAgentSession>
     #sessionSubscription: Unsubscribe = () => {}
@@ -213,29 +225,70 @@ export class CodexAgentController {
     #modelsLoaded = false
     #messageNumber = 0
     #turnSerial = 0
-    #lastThreadId: Optional<string>
 
     constructor(options: CodexAgentControllerOptions = {}) {
         this.#appServerUrl = options.appServerUrl ?? defaultAppServerUrl
         this.#traceSink = (event: CodexTraceEvent) => {
             if (!this.debugEnabled.getValue()) {return}
-            console.debug(`[Codex][${event.layer}] ${event.phase}`, event)
+            console.debug(`[${this.#label}][${event.layer}] ${event.phase}`, event)
         }
         const createToolboxes = options.createToolboxes ?? (() => [])
-        this.#createSession = options.createSession ?? ((project, traceSink) =>
-            createSession(this.#appServerUrl(), createToolboxes(project), traceSink, options.developerInstructions?.()))
+        this.#factories = {
+            codex: options.createSession ?? ((project, traceSink) =>
+                createSession(this.#appServerUrl(), createToolboxes(project), traceSink, options.developerInstructions?.())),
+            claude: options.createClaudeSession ?? ((project, traceSink) => new ClaudeSession({
+                toolboxes: createToolboxes(project), developerInstructions: options.developerInstructions?.(), traceSink
+            }))
+        }
+        this.#backendStore = options.backendStore ?? AgentBackend.local
+        this.backend = new DefaultObservableValue<AgentBackend>(this.#backendStore.load().unwrapOrElse("codex"))
+        this.#preferences = {
+            codex: options.preferences ?? CodexModelPreferences.local,
+            claude: options.claudePreferences ?? CodexModelPreferences.localAt(CodexModelPreferences.ClaudeKey)
+        }
         this.#modelSelectionSubscription = this.selectedModel.subscribe(() => this.#updateEffortSelection())
         this.#effortSelectionSubscription = this.models.subscribe(() => this.#reconcileModelSelection())
         this.#queueSubscription = this.turnRunning.subscribe(() => this.#flushQueue())
         this.#conversationSubscription = this.conversation.subscribe(() => {this.#touched = true})
-        this.#preferences = options.preferences ?? CodexModelPreferences.local
         this.#subagents = new Map()
         this.#retiredThreads = new Set()
+        this.#threads = new Map()
+        this.#forkPending = new Set()
     }
 
     get project(): Nullable<Project> {return this.#project}
 
     get threadId(): Optional<string> {return this.#session?.threadId}
+
+    get backendLabel(): string {return this.#label}
+
+    get #label(): string {return AgentBackend.label(this.backend.getValue())}
+
+    get #lastThreadId(): Optional<string> {return this.#threads.get(this.backend.getValue())}
+
+    set #lastThreadId(threadId: Optional<string>) {
+        if (isDefined(threadId)) {this.#threads.set(this.backend.getValue(), threadId)} else {this.#threads.delete(this.backend.getValue())}
+    }
+
+    get #currentPreferences(): CodexModelPreferences {return this.#preferences[this.backend.getValue()]}
+
+    // Switches Codex/Claude in place: the conversation stays, each backend keeps its own thread.
+    async selectBackend(backend: AgentBackend): Promise<void> {
+        if (this.backend.getValue() === backend) {return}
+        if (this.turnRunning.getValue()) {await this.interrupt()}
+        this.#backendStore.save(backend)
+        ++this.#generation
+        const previous = this.#session
+        this.#sessionSubscription()
+        this.#sessionSubscription = () => {}
+        this.#session = undefined
+        this.#connectPromise = undefined
+        this.#refreshPromise = undefined
+        this.backend.setValue(backend)
+        this.#resetConnectionState()
+        if (isDefined(previous)) {void previous.disconnect().catch(() => {})}
+        if (isDefined(this.#project)) {await this.ensureConnected()}
+    }
 
     bindProject(project: Nullable<Project>, store?: CodexConversationStore): void {
         if (this.#project === project) {return}
@@ -264,7 +317,9 @@ export class CodexAgentController {
     persist(): Promise<void> {
         const store = this.#store
         if (!isDefined(store) || this.#restoring || !this.#touched) {return Promise.resolve()}
-        const snapshot = CodexConversationSnapshot.create(this.#lastThreadId ?? null, this.conversation.getValue(), this.#forkPending)
+        const threads = Object.fromEntries(this.#threads)
+        const snapshot = CodexConversationSnapshot.create(this.#threads.get("codex") ?? null, this.conversation.getValue(),
+            this.#forkPending.size > 0, threads, this.#lastBackend)
         return Promises.tryCatch(store.save(snapshot)).then(saved => {
             if (saved.status === "rejected") {console.warn("Could not save the agent conversation", saved.error)}
         })
@@ -277,8 +332,11 @@ export class CodexAgentController {
         const session = this.#session
         const threadId = session?.threadId ?? this.#lastThreadId
         if (isDefined(threadId)) {this.#retiredThreads.add(threadId)}
-        this.#lastThreadId = undefined
-        this.#forkPending = false
+        this.#threads.forEach(retired => this.#retiredThreads.add(retired))
+        this.#threads.clear()
+        this.#forkPending.clear()
+        this.#lastBackend = null
+        this.usage.clear()
         this.#subagents.clear()
         this.turnRunning.setValue(false)
         this.activeTurnId.clear()
@@ -379,11 +437,16 @@ export class CodexAgentController {
         const generation = this.#generation
         const effort = this.selectedEffort.unwrapOrNull()
         const userId = `user-${++this.#messageNumber}`
+        const backend = this.backend.getValue()
+        const handoffFrom = this.#lastBackend
+        const prompt = isDefined(handoffFrom) && handoffFrom !== backend && this.conversation.getValue().length > 0
+            ? AgentHandoff.prefix(this.conversation.getValue(), handoffFrom, text) : text
         this.#appendConversation({type: "user", id: userId, text, ...(images.length > 0 ? {images} : {})})
         const serial = ++this.#turnSerial
         this.turnRunning.setValue(true)
         const started = await Promises.tryCatch(
-            this.#startTurn(generation, session, userId, text, images, model, effort))
+            this.#startTurn(generation, session, userId, prompt, images, model, effort))
+        if (started.status === "resolved" && this.#isCurrent(generation, session)) {this.#lastBackend = backend}
         if (started.status === "rejected" && this.#isCurrent(generation, session) && serial === this.#turnSerial) {
             this.turnRunning.setValue(false)
             this.activeTurnId.clear()
@@ -458,10 +521,17 @@ export class CodexAgentController {
         })
     }
 
-    #applySnapshot({threadId, entries, forkPending}: CodexConversationSnapshot): void {
-        if (this.conversation.getValue().length > 0 || this.turnRunning.getValue() || isDefined(this.#lastThreadId)) {return}
-        this.#lastThreadId = threadId ?? undefined
-        this.#forkPending = forkPending
+    #applySnapshot(snapshot: CodexConversationSnapshot): void {
+        const {entries, forkPending} = snapshot
+        if (this.conversation.getValue().length > 0 || this.turnRunning.getValue() || this.#threads.size > 0) {return}
+        const threads = CodexConversationSnapshot.threadsOf(snapshot)
+        AgentBackend.all.forEach(backend => {
+            const threadId = threads[backend]
+            if (!isDefined(threadId)) {return}
+            this.#threads.set(backend, threadId)
+            if (forkPending) {this.#forkPending.add(backend)}
+        })
+        this.#lastBackend = CodexConversationSnapshot.lastBackendOf(snapshot)
         this.#messageNumber = entries.reduce((max, entry) => {
             const match = entry.type === "user" || entry.type === "notice" ? /-(\d+)$/.exec(entry.id) : null
             return isDefined(match) ? Math.max(max, Number(match[1])) : max
@@ -472,7 +542,7 @@ export class CodexAgentController {
 
     #savePreference(): void {
         const model = this.selectedModel.unwrapOrNull()
-        if (isDefined(model)) {this.#preferences.save({model, effort: this.selectedEffort.unwrapOrNull()})}
+        if (isDefined(model)) {this.#currentPreferences.save({model, effort: this.selectedEffort.unwrapOrNull()})}
     }
 
     #originOf(threadId: string): EventOrigin {
@@ -523,13 +593,15 @@ export class CodexAgentController {
     async #openThread(generation: number, session: CodexAgentSession, userId: string, model: string): Promise<void> {
         const previous = this.#lastThreadId
         if (isDefined(previous)) {
-            const fork = this.#forkPending
+            const backend = this.backend.getValue()
+            const fork = this.#forkPending.has(backend)
             const resumed = await Promises.tryCatch(fork ? session.forkThread(previous) : session.resumeThread(previous))
-            if (resumed.status === "resolved" && fork) {this.#forkPending = false}
+            if (resumed.status === "resolved" && fork) {this.#forkPending.delete(backend)}
             if (resumed.status === "resolved" || !this.#isCurrent(generation, session)) {return}
             this.#insertNoticeBefore(userId, "Previous context was lost. This is a new conversation.")
         }
         await session.startThread({model})
+        this.#forkPending.delete(this.backend.getValue())
     }
 
     #insertNoticeBefore(entryId: string, text: string): void {
@@ -646,7 +718,7 @@ export class CodexAgentController {
                 if (isDefined(event.error)) {
                     this.#setError("turn", event.error)
                 } else if (event.status === "failed" || event.status === "error") {
-                    this.#setError("turn", `Codex turn ${event.status}`)
+                    this.#setError("turn", `${this.#label} turn ${event.status}`)
                 }
                 void this.persist()
                 break
@@ -658,7 +730,10 @@ export class CodexAgentController {
                 this.loginPending.setValue(false)
                 this.#accountLoaded = false
                 this.#modelsLoaded = false
-                this.#setError("connection", event.error ?? "Codex App Server disconnected")
+                this.#setError("connection", event.error ?? `${this.backend.getValue() === "codex" ? "Codex App Server" : "Claude agent"} disconnected`)
+                break
+            case "usage":
+                if (this.#originOf(event.threadId) === "main") {this.usage.wrap(event.usage)}
                 break
             case "error":
                 this.#setError("protocol", event.error)
@@ -811,7 +886,7 @@ export class CodexAgentController {
     #reconcileModelSelection(): void {
         const models = this.models.getValue()
         const current = this.selectedModel.unwrapOrNull()
-        const saved = this.#preferences.load().unwrapOrNull()?.model
+        const saved = this.#currentPreferences.load().unwrapOrNull()?.model
         const available = (candidate: Optional<Nullable<string>>): candidate is string =>
             isDefined(candidate) && models.some(model => model.model === candidate)
         const selected = available(current) ? current : available(saved) ? saved : preferredModel(models)
@@ -824,14 +899,16 @@ export class CodexAgentController {
         const current = this.selectedEffort.unwrapOrNull()
         const supported = (effort: Nullable<string>): effort is string => isDefined(selected) && isDefined(effort)
             && selected.supportedReasoningEfforts.some(option => option.reasoningEffort === effort)
-        const saved = this.#preferences.load().unwrapOrNull()
+        const saved = this.#currentPreferences.load().unwrapOrNull()
         const savedEffort = isDefined(saved) && saved.model === selected?.model ? saved.effort : null
+        const initial = (model: CodexModel): string =>
+            this.backend.getValue() === "claude" ? model.defaultReasoningEffort : strongestEffort(model)
         const next = !isDefined(selected) ? null
-            : supported(current) ? current : supported(savedEffort) ? savedEffort : strongestEffort(selected)
+            : supported(current) ? current : supported(savedEffort) ? savedEffort : initial(selected)
         if (next !== current) {this.selectedEffort.wrap(next)}
     }
 
-    #resetProjectState(): void {
+    #resetConnectionState(): void {
         this.queuedMessage.clear()
         this.queuedImages.setValue([])
         this.connectionState.setValue("disconnected")
@@ -842,17 +919,23 @@ export class CodexAgentController {
         this.selectedEffort.clear()
         this.turnRunning.setValue(false)
         this.activeTurnId.clear()
-        this.conversation.setValue([])
         this.error.clear()
         this.loginPending.setValue(false)
-        this.#lastThreadId = undefined
-        this.#subagents.clear()
-        this.#retiredThreads.clear()
-        this.#forkPending = false
-        this.#restoring = false
-        this.#touched = false
         this.#accountLoaded = false
         this.#modelsLoaded = false
+    }
+
+    #resetProjectState(): void {
+        this.#resetConnectionState()
+        this.conversation.setValue([])
+        this.usage.clear()
+        this.#threads.clear()
+        this.#lastBackend = null
+        this.#subagents.clear()
+        this.#retiredThreads.clear()
+        this.#forkPending.clear()
+        this.#restoring = false
+        this.#touched = false
     }
 
     #ensureSession(): Optional<CodexAgentSession> {
@@ -860,7 +943,7 @@ export class CodexAgentController {
         const project = this.#project
         if (!isDefined(project)) {return undefined}
         const generation = this.#generation
-        const session = this.#createSession(project, this.#traceSink)
+        const session = this.#factories[this.backend.getValue()](project, this.#traceSink)
         this.#session = session
         this.#sessionSubscription = session.subscribe(event => this.#onSessionEvent(generation, session, event))
         return session

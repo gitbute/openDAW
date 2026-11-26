@@ -27,6 +27,8 @@ import {MenuButton} from "@/ui/components/MenuButton"
 import {installScrollbars} from "@/ui/components/Scrollbars"
 import {Dialogs} from "@/ui/components/dialogs"
 import {CodexImageInput} from "@/codex/CodexImageInput"
+import {AgentBackend} from "@/codex/AgentBackend"
+import {ClaudeLoginHint} from "@opendaw/studio-claude"
 
 const className = Html.adoptStyleSheet(css, "CodexAgentPanel")
 
@@ -66,6 +68,8 @@ type BlockInput = {readonly block: CodexConversationBlock, readonly live: boolea
 const StepRowLimit = 40
 
 const capitalize = (text: string): string => text.length === 0 ? text : text.charAt(0).toUpperCase() + text.slice(1)
+
+const formatTokens = (count: number): string => count >= 1000 ? `${(count / 1000).toFixed(1)}k` : `${count}`
 
 const openImage = (url: string, title: string, origin: Element): void => {
     void Promises.tryCatch(Dialogs.show({
@@ -329,10 +333,12 @@ export const CodexAgentPanel = ({lifecycle, service}: Construct) => {
         threadId: controller.threadId,
         activeTurnId: controller.activeTurnId.unwrapOrUndefined()
     })
+    const label = () => controller.backendLabel
+    const isClaude = () => controller.backend.getValue() === "claude"
     const newConversation = async () => {
         if (turnRunning()) {
             const {status, value: approved} = await Promises.tryCatch(Dialogs.approve({
-                headline: "New conversation?", message: "Codex is still working. Stop it and start over?",
+                headline: "New conversation?", message: `${label()} is still working. Stop it and start over?`,
                 approveText: "Stop & start new"
             }))
             if (status === "rejected" || !approved) {return}
@@ -367,6 +373,20 @@ export const CodexAgentPanel = ({lifecycle, service}: Construct) => {
         </MenuButton>
     )
     modelButton.classList.add("model-button")
+    const backendLabel: HTMLElement = <span className="model-label"/>
+    const backendMenu = MenuItem.root().setRuntimeChildrenProcedure(parent => {
+        parent.addMenuItem(MenuItem.header({label: "Agent", icon: IconSymbol.Robot}))
+        AgentBackend.all.forEach(backend => parent.addMenuItem(MenuItem.default({
+            label: AgentBackend.label(backend), checked: controller.backend.getValue() === backend
+        }).setTriggerProcedure(() => void controller.selectBackend(backend))))
+    })
+    const backendButton: HTMLElement = (
+        <MenuButton root={backendMenu}
+                    appearance={{color: Colors.dark, activeColor: Colors.bright, tooltip: "Agent backend: Codex or Claude"}}>
+            <span className="model-chip">{backendLabel}<Icon symbol={IconSymbol.Dropdown}/></span>
+        </MenuButton>
+    )
+    backendButton.classList.add("model-button")
     const mainMenu = MenuItem.root().setRuntimeChildrenProcedure(parent => {
         const {account, email, planType} = controller.account.getValue()
         const signedIn = isDefined(account)
@@ -389,6 +409,7 @@ export const CodexAgentPanel = ({lifecycle, service}: Construct) => {
             MenuItem.default({label: "Reconnect", separatorBefore: true})
                 .setTriggerProcedure(() => void controller.retryConnection())
         )
+        if (isClaude()) {return}
         if (signedIn) {
             parent.addMenuItem(MenuItem.default({label: "Log out"}).setTriggerProcedure(() => void controller.logout()))
         } else if (state === "signed-out" || state === "login") {
@@ -417,8 +438,11 @@ export const CodexAgentPanel = ({lifecycle, service}: Construct) => {
     const gateAction: HTMLElement = (
         <Button lifecycle={lifecycle} appearance={{framed: true, color: Colors.blue}} onClick={() => {
             const state = panelState()
-            if (state === "offline") {void controller.retryConnection()}
-            if (state === "signed-out" || state === "login") {void login()}
+            if (state === "offline" || (isClaude() && state === "signed-out")) {
+                void controller.retryConnection()
+            } else if (state === "signed-out" || state === "login") {
+                void login()
+            }
         }}>{gateActionLabel}</Button>
     )
     const gateSecondary: HTMLButtonElement = <button className="link-button hidden" type="button">Cancel</button>
@@ -430,11 +454,12 @@ export const CodexAgentPanel = ({lifecycle, service}: Construct) => {
         </div>
     )
     const suggestions: HTMLElement = <div className="suggestions"/>
+    const emptyText: HTMLElement = <div className="gate-text"/>
     const emptyState: HTMLElement = (
         <div className="empty-state hidden">
             <Icon symbol={IconSymbol.Robot} className="empty-icon"/>
             <div className="gate-title">What should we make?</div>
-            <div className="gate-text">Codex can inspect, script, listen to and browse your project.</div>
+            {emptyText}
             {suggestions}
         </div>
     )
@@ -453,7 +478,7 @@ export const CodexAgentPanel = ({lifecycle, service}: Construct) => {
     const attachments: HTMLElement = <div className="attachments hidden"/>
     const element: HTMLElement = (
         <div className={className}>
-            <header className="bar">{status}{modelButton}{menuButton}</header>
+            <header className="bar">{status}{backendButton}{modelButton}{menuButton}</header>
             <div className="transcript-container">
                 {transcript}
                 {emptyState}
@@ -493,10 +518,12 @@ export const CodexAgentPanel = ({lifecycle, service}: Construct) => {
         sendButton.title = running ? "Stop" : "Send (Enter)"
         sendButton.disabled = !running && (!canSend() || !hasInput())
         textArea.disabled = state !== "ready"
-        textArea.placeholder = state === "ready" ? "Ask Codex to produce…"
-            : state === "offline" ? "Codex is not connected" : state === "connecting" ? "Connecting…" : "Sign in to start"
-        hint.textContent = running ? "Codex is working… Enter queues your message · Stop interrupts"
-            : state === "ready" ? "Enter to send · Shift+Enter for a new line · Ctrl+V pastes images" : ""
+        textArea.placeholder = state === "ready" ? `Ask ${label()} to produce…`
+            : state === "offline" ? `${label()} is not connected` : state === "connecting" ? "Connecting…" : "Sign in to start"
+        const usage = controller.usage.mapOr(({costUsd, inputTokens, outputTokens, cacheReadTokens}) =>
+            ` · last turn ${isDefined(costUsd) ? `$${costUsd.toFixed(3)}, ` : ""}${formatTokens(inputTokens + cacheReadTokens)} in, ${formatTokens(outputTokens)} out`, "")
+        hint.textContent = running ? `${label()} is working… Enter queues your message · Stop interrupts`
+            : state === "ready" ? `Enter to send · Shift+Enter for a new line · Ctrl+V pastes images${usage}` : ""
         hint.classList.toggle("working", running)
     }
     const updateGate = () => {
@@ -506,26 +533,30 @@ export const CodexAgentPanel = ({lifecycle, service}: Construct) => {
         gate.classList.toggle("hidden", state === "ready")
         gate.classList.toggle("compact", !empty)
         emptyState.classList.toggle("hidden", state !== "ready" || !empty)
-        gateCommand.classList.toggle("hidden", state !== "offline")
+        emptyText.textContent = `${label()} can inspect, script, listen to and browse your project.`
+        gateCommand.classList.toggle("hidden", state !== "offline" || isClaude())
         gateSecondary.classList.toggle("hidden", state !== "login")
         gateAction.classList.toggle("hidden", state === "connecting")
         switch (state) {
             case "offline":
                 gateSymbol.setValue(IconSymbol.Disconnected)
-                gateTitle.textContent = "Codex is not connected"
-                gateText.textContent = "Start the Codex app server in a terminal, then retry:"
+                gateTitle.textContent = `${label()} is not connected`
+                gateText.textContent = isClaude()
+                    ? "The Claude agent runs inside the studio dev server (npm run dev). Start it, then retry."
+                    : "Start the Codex app server in a terminal, then retry:"
                 gateActionLabel.textContent = "Retry"
                 break
             case "connecting":
                 gateSymbol.setValue(IconSymbol.Connected)
-                gateTitle.textContent = "Connecting to Codex…"
-                gateText.textContent = "Reaching the local app server."
+                gateTitle.textContent = `Connecting to ${label()}…`
+                gateText.textContent = isClaude() ? "Reaching the dev server." : "Reaching the local app server."
                 break
             case "signed-out":
                 gateSymbol.setValue(IconSymbol.Robot)
-                gateTitle.textContent = "Sign in to Codex"
-                gateText.textContent = "Codex uses your ChatGPT account. Sign-in opens in a new tab."
-                gateActionLabel.textContent = "Sign in with ChatGPT"
+                gateTitle.textContent = `Sign in to ${label()}`
+                gateText.textContent = isClaude() ? ClaudeLoginHint
+                    : "Codex uses your ChatGPT account. Sign-in opens in a new tab."
+                gateActionLabel.textContent = isClaude() ? "Retry" : "Sign in with ChatGPT"
                 break
             case "login":
                 gateSymbol.setValue(IconSymbol.Robot)
@@ -541,19 +572,20 @@ export const CodexAgentPanel = ({lifecycle, service}: Construct) => {
         const state = panelState()
         const connection = controller.connectionState.getValue()
         status.className = `status ${state}`
-        const text = state === "ready" ? "Codex"
+        const text = state === "ready" ? "Ready"
             : state === "connecting" ? "Connecting…"
                 : state === "offline" ? (connection === "closing" ? "Closing…" : "Offline")
                     : state === "login" ? "Signing in…" : "Signed out"
         const {account} = controller.account.getValue()
         statusText.textContent = text
-        status.title = isDefined(account) ? `Connected as ${account.email ?? "ChatGPT user"}` : text
+        backendLabel.textContent = label()
+        status.title = isDefined(account) ? `Connected as ${account.email ?? `${label()} user`}` : text
         const model = controller.models.getValue().find(entry => controller.selectedModel.contains(entry.model))
         const effort = controller.selectedEffort.unwrapOrNull()
-        const label = isDefined(model) ? `${model.displayName}${isDefined(effort) ? ` · ${effort}` : ""}` : ""
-        modelLabel.textContent = label
+        const modelText = isDefined(model) ? `${model.displayName}${isDefined(effort) ? ` · ${effort}` : ""}` : ""
+        modelLabel.textContent = modelText
         modelButton.classList.toggle("hidden", state !== "ready" || !isDefined(model))
-        modelButton.title = label
+        modelButton.title = modelText
     }
     const updateAll = () => {
         updateHeader()
@@ -660,6 +692,8 @@ export const CodexAgentPanel = ({lifecycle, service}: Construct) => {
         textArea.focus()
     }
     lifecycle.ownAll(
+        controller.backend.subscribe(updateAll),
+        controller.usage.subscribe(updateComposer),
         controller.connectionState.subscribe(updateAll),
         controller.account.subscribe(updateAll),
         controller.loginPending.subscribe(updateAll),

@@ -212,5 +212,13 @@ export type CodexSessionEvent =
         readonly status: string
         readonly error: Nullable<string>
     }
+    | {readonly type: "usage", readonly threadId: string, readonly turnId: string, readonly usage: AgentUsage}
     | {readonly type: "error", readonly error: string}
     | {readonly type: "disconnected", readonly error: Nullable<string>}
+
+export type AgentUsage = {
+    readonly costUsd: Nullable<number>
+    readonly inputTokens: number
+    readonly outputTokens: number
+    readonly cacheReadTokens: number
+}
