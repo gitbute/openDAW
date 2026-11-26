@@ -19,7 +19,9 @@ export function generateFlattenedDeclarations(options: GeneratorOptions): void {
     const printed = new Set<string>()
     const output: string[] = []
     const emit = (raw: string): void => {
+        // the editor's TypeScript (5.4) knows no typed array generics
         const text = raw.replace(/^\s*\* @group .*\n/gm, "")
+            .replace(/\b((?:Float|Int|Uint)(?:8|16|32|64)(?:Clamped)?Array)<[A-Za-z]+>/g, "$1")
         if (printed.has(text)) return
         printed.add(text)
         output.push(text)

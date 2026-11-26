@@ -1,7 +1,9 @@
 import {describe, expect, it} from "vitest"
 import {existsSync, readFileSync} from "node:fs"
+import {dirname, join} from "node:path"
 import {fileURLToPath} from "node:url"
 import ts from "typescript"
+import {Optional} from "@opendaw/lib-std"
 
 // A run_script using WebCLAPs type-checks against the generated API without casts: openDAW.add("wclap:...") is a
 // WebCLAP device, its parameters take modulators and value tracks with nativeValue
@@ -10,27 +12,35 @@ const scriptingSource = fileURLToPath(new URL("../../../../../studio/scripting/s
 const declarationsPath = `${scriptingSource}api.declaration.d.ts`
 const declarations = existsSync(declarationsPath) ? readFileSync(declarationsPath, "utf-8") : null
 
+const libDirectory = dirname(ts.getDefaultLibFilePath({}))
+
+const libFile = (fileName: string): Optional<string> => {
+    const path = join(libDirectory, fileName.replace(/^\//, ""))
+    return /^\/lib\.[\w.]+\.d\.ts$/.test(fileName) && existsSync(path) ? readFileSync(path, "utf-8") : undefined
+}
+
 const diagnosticsOf = (code: string): ReadonlyArray<string> => {
     const files = new Map<string, string>([
         ["/main.ts", `export {}\n${code}`], ["/library.d.ts", readFileSync(`${scriptingSource}library.d.ts`, "utf-8")],
         ["/opendaw.d.ts", declarations ?? ""]
     ])
     const options: ts.CompilerOptions = {
-        target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, noLib: true, strict: true, noEmit: true
+        target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, lib: ["lib.es2023.d.ts"], strict: true, noEmit: true
     }
     const host: ts.CompilerHost = {
         getSourceFile: (fileName, version) => {
-            const text = files.get(fileName)
+            const text = files.get(fileName) ?? libFile(fileName)
             return text === undefined ? undefined : ts.createSourceFile(fileName, text, version)
         },
         writeFile: () => {},
-        getDefaultLibFileName: () => "/library.d.ts",
+        getDefaultLibFileName: () => "/lib.es2023.d.ts",
+        getDefaultLibLocation: () => "/",
         getCurrentDirectory: () => "/",
         getCanonicalFileName: fileName => fileName,
         useCaseSensitiveFileNames: () => true,
         getNewLine: () => "\n",
-        fileExists: fileName => files.has(fileName),
-        readFile: fileName => files.get(fileName)
+        fileExists: fileName => files.has(fileName) || libFile(fileName) !== undefined,
+        readFile: fileName => files.get(fileName) ?? libFile(fileName)
     }
     const program = ts.createProgram(Array.from(files.keys()), options, host)
     return program.getSemanticDiagnostics(program.getSourceFile("/main.ts"))
