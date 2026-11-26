@@ -56,6 +56,7 @@ import {
     Sample,
     ScriptParameter,
     ScriptSample,
+    ScriptSidechain,
     SideChainSource,
     SinkEffect,
     StereoSplitEffect,
@@ -470,8 +471,12 @@ export class WerkstattEffectImpl extends AudioEffectFacade<WerkstattDeviceBox> i
     get userCode(): string {return this.#script.userCode}
     get parameters(): ReadonlyArray<ScriptParameter> {return this.#script.parameters}
     get samples(): ReadonlyArray<ScriptSample> {return this.#script.samples}
+    get sidechains(): ReadonlyArray<ScriptSidechain> {return this.#script.sidechains}
+    get sideChain(): Nullable<SideChainSource> {return this.#script.sideChain}
+    set sideChain(source: Nullable<SideChainSource>) {this.#script.sideChain = source}
     parameter(label: string): ScriptParameter {return this.#script.parameter(label)}
     sample(label: string): ScriptSample {return this.#script.sample(label)}
+    sidechain(label: string): ScriptSidechain {return this.#script.sidechain(label)}
 }
 
 export class WclapEffectImpl extends AudioEffectFacade<WclapDeviceBox> implements WclapEffect {

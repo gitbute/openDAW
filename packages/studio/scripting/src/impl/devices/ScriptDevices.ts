@@ -1,13 +1,14 @@
 import {Box, Field, PointerTypes, StringField} from "@opendaw/lib-box"
-import {AudioFileBox, WerkstattParameterBox, WerkstattSampleBox} from "@opendaw/studio-boxes"
+import {AudioFileBox, WerkstattParameterBox, WerkstattSampleBox, WerkstattSidechainBox} from "@opendaw/studio-boxes"
 import {Pointers} from "@opendaw/studio-enums"
 import {ParamDeclaration, SampleDeclaration, ScriptCompiler, ScriptDeclaration, ScriptDsp} from "@opendaw/studio-adapters"
 import {asInstanceOf, float, int, isDefined, isNull, Nullable, panic, UUID} from "@opendaw/lib-std"
-import {Sample, ScriptParameter, ScriptSample} from "../../Api"
+import {Sample, ScriptParameter, ScriptSample, ScriptSidechain, SideChainSource} from "../../Api"
 import {Context} from "../Context"
 import {Accessors, Facade} from "../Common"
 import {Guard} from "../Guard"
 import {AudioFiles} from "../AudioFiles"
+import {SideChains} from "./AudioEffects"
 
 export type ScriptDeviceBox = Box & {
     readonly code: StringField<PointerTypes>
@@ -51,6 +52,22 @@ export class ScriptSampleImpl extends Facade<WerkstattSampleBox> implements Scri
     }
     set sample(value: Nullable<Sample>) {
         AudioFiles.assign(this.context, this.box.file, () => isNull(value) ? null : AudioFiles.use(this.context, value))
+    }
+}
+
+export class ScriptSidechainImpl extends Facade<WerkstattSidechainBox> implements ScriptSidechain {
+    static wrap(context: Context, box: WerkstattSidechainBox): ScriptSidechainImpl {
+        return context.facade(box, () => new ScriptSidechainImpl(context, box))
+    }
+
+    private constructor(context: Context, box: WerkstattSidechainBox) {super(context, box)}
+
+    get label(): string {return this.box.label.getValue()}
+    get index(): int {return this.box.index.getValue()}
+    get source(): Nullable<SideChainSource> {return SideChains.read(this.context, this.box.source)}
+    set source(value: Nullable<SideChainSource>) {
+        const device = this.box.owner.targetVertex.unwrap(`sidechain '${this.label}' has no device`).box
+        SideChains.write(this.context, device, this.box.source, value)
     }
 }
 
@@ -103,6 +120,28 @@ export class ScriptSupport {
         return this.#box.samples.pointerHub.incoming()
             .map(({box}) => ScriptSampleImpl.wrap(this.#context, asInstanceOf(box, WerkstattSampleBox)))
             .sort((a, b) => a.index - b.index)
+    }
+
+    get sidechains(): ReadonlyArray<ScriptSidechainImpl> {
+        const hub = this.#box.sideChains
+        if (!isDefined(hub)) {return []}
+        return hub.pointerHub.incoming()
+            .map(({box}) => ScriptSidechainImpl.wrap(this.#context, asInstanceOf(box, WerkstattSidechainBox)))
+            .sort((left, right) => left.index - right.index)
+    }
+
+    sidechain(label: string): ScriptSidechainImpl {
+        const declared = this.sidechains
+        return declared.find(sidechain => sidechain.label === label) ?? panic(new RangeError(`No sidechain '${label}' declared. ` +
+            (declared.length > 0 ? `Declared: ${declared.map(sidechain => sidechain.label).join(", ")}`
+                : "Declare one in the code with a line '// @sidechain <name>'")))
+    }
+
+    get sideChain(): Nullable<SideChainSource> {return this.sidechains.at(0)?.source ?? null}
+    set sideChain(source: Nullable<SideChainSource>) {
+        const first = this.sidechains.at(0)
+            ?? panic(new RangeError("The code declares no sidechain: add a line '// @sidechain <name>' and read it in the script"))
+        first.source = source
     }
 
     parameter(label: string): ScriptParameterImpl {

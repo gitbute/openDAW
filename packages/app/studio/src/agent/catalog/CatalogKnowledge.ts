@@ -27,16 +27,20 @@ const GuideFiles: ReadonlyArray<[string, string]> = [
     ["07-validation", guide07], ["08-globals", guide08], ["09-cookbook", guide09]
 ]
 
-const scriptGuide = (starter: string, entryPoints: string, dsp: string): string =>
-    [starter.trim(), viewsGuide.trim(), entryPoints, dsp].filter(part => part.length > 0).join("\n\n")
+const scriptGuide = (starter: string, entryPoints: string, dsp: string, routing: string = ""): string =>
+    [starter.trim(), viewsGuide.trim(), entryPoints, dsp, routing].filter(part => part.length > 0).join("\n\n")
+
+const SidechainRouting = "## Routing a // @sidechain from run_script\n" +
+    "device.sidechain(\"<name>\").source = kickUnit (a unit, instrument or effect; null disconnects), or device.sideChain = kickUnit " +
+    "for the first declared one. Assign the code first: it declares the inputs. api_reference(\"ScriptSidechain\")."
 
 const ScriptDocs: Readonly<Record<string, ScriptDeviceDocs>> = {
     Apparat: {
-        guide: scriptGuide(apparatGuide, ScriptEntryPointSummary.of(ScriptEntryPointDocs.apparat), ScriptDsp.reference("Apparat")),
+        guide: scriptGuide(apparatGuide, ScriptEntryPointSummary.of(ScriptEntryPointDocs.apparat), ScriptDsp.reference("Apparat"), SidechainRouting),
         examples: ApparatExamples
     },
     Werkstatt: {
-        guide: scriptGuide(werkstattGuide, ScriptEntryPointSummary.of(ScriptEntryPointDocs.werkstatt), ScriptDsp.reference("Werkstatt")),
+        guide: scriptGuide(werkstattGuide, ScriptEntryPointSummary.of(ScriptEntryPointDocs.werkstatt), ScriptDsp.reference("Werkstatt"), SidechainRouting),
         examples: WerkstattExamples
     },
     Spielwerk: {

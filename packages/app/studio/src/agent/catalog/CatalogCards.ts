@@ -151,6 +151,8 @@ export class CatalogCards {
             `create: const device = await openDAW.add("community:${slug}", ${device === "Apparat" ? "project" : "unit, index?"}) (a ${device})`,
             ...(declarations.length > 0 ? ["declarations:", ...declarations] : []),
             "set: device.parameter(\"<label>\").value = x | automate: unit.addValueTrack(device.parameter(\"<label>\"), \"value\")",
+            ...(declarations.some(line => line.startsWith("// @sidechain"))
+                ? ["route: device.sidechain(\"<name>\").source = <unit, instrument or effect> (device.sideChain for the first)"] : []),
             `the code is device.code; device_reference({device: "${device}"}) has the programming guide`)
         return lines.filter(line => line.length > 0).join("\n")
     }

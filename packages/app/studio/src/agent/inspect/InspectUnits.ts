@@ -9,6 +9,7 @@ import {
     SpielwerkDeviceBoxAdapter,
     WerkstattDeviceBoxAdapter
 } from "@opendaw/studio-adapters"
+import {ApparatDeviceBox, WerkstattDeviceBox, WerkstattSidechainBox} from "@opendaw/studio-boxes"
 import {AudioUnitType, Pointers} from "@opendaw/studio-enums"
 import {EffectFactories, Project} from "@opendaw/studio-core"
 
@@ -91,6 +92,13 @@ export namespace InspectUnits {
             visitPointerField: (pointer: PointerField) => pointer.pointerType === Pointers.SideChain
                 ? pointer.targetAddress : Option.None
         })?.mapOr(address => [address], []) ?? [])
+
+    // the '// @sidechain' inputs of Werkstatt and Apparat code with their sources
+    export const scriptSideChains = (box: Box): ReadonlyArray<WerkstattSidechainBox> =>
+        box instanceof WerkstattDeviceBox || box instanceof ApparatDeviceBox
+            ? box.sideChains.pointerHub.incoming().flatMap(({box: input}) => input instanceof WerkstattSidechainBox ? [input] : [])
+                .sort((left, right) => left.index.getValue() - right.index.getValue())
+            : []
 
     const collectOutputs = (outputs: Iterable<LabeledAudioOutput>, prefix: string, unitAddress: Address,
                             target: Array<{ address: Address, label: string }>): void => {

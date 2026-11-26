@@ -56,6 +56,8 @@ import {
     Sample,
     ScriptParameter,
     ScriptSample,
+    ScriptSidechain,
+    SideChainSource,
     Soundfont,
     SoundfontFile,
     Tape,
@@ -621,8 +623,12 @@ export class ApparatImpl extends InstrumentFacade<ApparatDeviceBox> implements A
     get userCode(): string {return this.#script.userCode}
     get parameters(): ReadonlyArray<ScriptParameter> {return this.#script.parameters}
     get samples(): ReadonlyArray<ScriptSample> {return this.#script.samples}
+    get sidechains(): ReadonlyArray<ScriptSidechain> {return this.#script.sidechains}
+    get sideChain(): Nullable<SideChainSource> {return this.#script.sideChain}
+    set sideChain(source: Nullable<SideChainSource>) {this.#script.sideChain = source}
     parameter(label: string): ScriptParameter {return this.#script.parameter(label)}
     sample(label: string): ScriptSample {return this.#script.sample(label)}
+    sidechain(label: string): ScriptSidechain {return this.#script.sidechain(label)}
 }
 
 export class KorpusImpl extends InstrumentFacade<KorpusDeviceBox> implements Korpus {

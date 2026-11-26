@@ -64,8 +64,11 @@ const parametersJson = (context: Context, adapter: DeviceBoxAdapter): JsonObject
 const deviceJson = (context: Context, adapter: DeviceBoxAdapter, ownerLabel?: string): JsonObject => {
     const type = InspectUnits.deviceType(adapter.box)
     const label = adapter.labelField.getValue()
-    const sideChains = InspectUnits.sideChainTargets(adapter.box)
-        .map(address => InspectUnits.labelAudioOutput(context.entries, address))
+    const sideChains = [
+        ...InspectUnits.sideChainTargets(adapter.box).map(address => InspectUnits.labelAudioOutput(context.entries, address)),
+        ...InspectUnits.scriptSideChains(adapter.box).map(({label, source}) => `${label.getValue()} <- ` +
+            source.targetAddress.mapOr(address => InspectUnits.labelAudioOutput(context.entries, address), "none"))
+    ]
     return {
         type,
         ...when(label.length > 0 && label !== type && label !== ownerLabel, {label}),

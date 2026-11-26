@@ -7,7 +7,8 @@ import {
     CompressorDeviceBox,
     MarkerBox,
     SignatureEventBox,
-    WerkstattParameterBox
+    WerkstattParameterBox,
+    WerkstattSidechainBox
 } from "@opendaw/studio-boxes"
 import {AudioSendRouting, AudioUnitType, Colors} from "@opendaw/studio-enums"
 import type {AgentToolResult, JsonObject} from "@opendaw/studio-codex"
@@ -54,6 +55,11 @@ const setup = async () => {
             box.owner.refer(script.instrumentBox.parameters)
             box.label.setValue("cutoff")
             box.value.setValue(0.25)
+        })
+        WerkstattSidechainBox.create(boxGraph, UUID.generate(), box => {
+            box.owner.refer(script.instrumentBox.sideChains)
+            box.label.setValue("key")
+            box.source.refer(drums.audioUnitBox)
         })
         api.insertEffect(bass.audioUnitBox.audioEffects, EffectFactories.Delay)
         const compressor = api.insertEffect(bass2.audioUnitBox.audioEffects, EffectFactories.Compressor)
@@ -106,7 +112,7 @@ describe("inspect_project", () => {
         })
         expect(bass2).toMatchObject({audioFx: [{type: "Compressor", sidechain: ["Drums"]}]})
         expect(drums).toMatchObject({tracks: [{regions: [{at: "5.1", len: "1.0", notes: 2}]}]})
-        expect(lead).toMatchObject({instrument: {type: "Apparat", script: {params: {cutoff: expect.any(String), drive: 0}}}})
+        expect(lead).toMatchObject({instrument: {type: "Apparat", sidechain: ["key <- Drums"], script: {params: {cutoff: expect.any(String), drive: 0}}}})
         expect(JSON.stringify(snapshot).includes("params\":{\"")).toBe(true)
         expect(textOf(result).length).toBeLessThan(6000)
     })

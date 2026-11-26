@@ -851,7 +851,7 @@ export interface WaveshaperEffect extends AudioEffect {
  * Scriptable audio effect. See {@link ScriptDevice}
  * @group Audio Effects
  */
-export interface WerkstattEffect extends AudioEffect, ScriptDevice {
+export interface WerkstattEffect extends AudioEffect, ScriptDevice, ScriptSidechainHost {
     /** Always "Werkstatt" */
     readonly key: "Werkstatt"
 }
@@ -1070,6 +1070,42 @@ export interface ScriptSample {
     readonly index: int
     /** Assigned sample (null = none) */
     sample: Nullable<Sample>
+}
+
+/**
+ * A `// @sidechain <name>` declared by a Werkstatt or Apparat script: the external signal the script reads.
+ * Point it at what it listens to, e.g. ducking keyed to the kick: `werkstatt.sidechain("key").source = kick`
+ * @group Script Devices
+ */
+export interface ScriptSidechain {
+    /** Name as declared in the script */
+    readonly label: string
+    /** Declaration order */
+    readonly index: int
+    /** The tapped source (null = none, the script reads silence) */
+    source: Nullable<SideChainSource>
+}
+
+/**
+ * Werkstatt and Apparat code can declare external inputs with `// @sidechain <name>`; these route a source into them
+ * @group Script Devices
+ */
+export interface ScriptSidechainHost {
+    /** The declared sidechain inputs (empty when the code declares none) */
+    readonly sidechains: ReadonlyArray<ScriptSidechain>
+    /** Find a sidechain input by its declared name */
+    sidechain(label: string): ScriptSidechain
+    /**
+     * The first declared sidechain's source, the shortcut for code with one `// @sidechain`. Reading gives null when
+     * none is declared, setting then throws
+     * @example
+     * ```ts
+     * const ducker = unit.addAudioEffect("Werkstatt")
+     * ducker.code = "// @sidechain key\n..."
+     * ducker.sideChain = kick // a unit, an instrument or an effect
+     * ```
+     */
+    sideChain: Nullable<SideChainSource>
 }
 
 /**
@@ -1844,7 +1880,7 @@ export interface Cubed extends Instrument {
  * Scriptable instrument. See {@link ScriptDevice}
  * @group Instruments
  */
-export interface Apparat extends Instrument, ScriptDevice {
+export interface Apparat extends Instrument, ScriptDevice, ScriptSidechainHost {
     /** Always "Apparat" */
     readonly key: "Apparat"
 }
