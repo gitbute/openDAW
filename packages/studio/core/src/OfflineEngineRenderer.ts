@@ -29,6 +29,7 @@ import {
     OfflineEngineInitializeConfig,
     OfflineEngineProtocol,
     OfflineEngineRenderConfig,
+    RecordedBroadcast,
     ScriptCompiler,
     ScriptLoadReport,
     SignalGraph,
@@ -65,7 +66,8 @@ export class OfflineEngineRenderer {
                         sampleRate: int = 48_000,
                         abortSignal?: AbortSignal,
                         onDeviceMessage?: (uuid: string, message: string) => void,
-                        profileScripts: boolean = false
+                        profileScripts: boolean = false,
+                        recordBroadcasts: ReadonlyArray<string> = []
     ): Promise<OfflineEngineRenderer> {
         const numStems = ExportConfiguration.countStems(optExportConfiguration)
         if (numStems === 0) {return panic("Nothing to export")}
@@ -92,6 +94,9 @@ export class OfflineEngineRenderer {
                 }
                 scriptLoad(): Promise<Nullable<ScriptLoadReport>> {
                     return dispatcher.dispatchAndReturn(this.scriptLoad)
+                }
+                recordedBroadcasts(): Promise<ReadonlyArray<RecordedBroadcast>> {
+                    return dispatcher.dispatchAndReturn(this.recordedBroadcasts)
                 }
                 stop(): void { dispatcher.dispatchAndForget(this.stop) }
             }
@@ -245,7 +250,8 @@ export class OfflineEngineRenderer {
                 project: source.toArrayBuffer(),
                 exportConfiguration: optExportConfiguration.unwrapOrUndefined(),
                 variant: engine.attachment,
-                profileScripts
+                profileScripts,
+                recordBroadcasts
             })
         }
         const {promise: abortPromise, reject: rejectOnAbort} = Promise.withResolvers<never>()
@@ -270,7 +276,8 @@ export class OfflineEngineRenderer {
             engineStateIO,
             sampleRate,
             numberOfChannels,
-            profileScripts
+            profileScripts,
+            recordBroadcasts.length > 0
         )
     }
 
@@ -350,9 +357,11 @@ export class OfflineEngineRenderer {
     readonly #sampleRate: int
     readonly #numberOfChannels: int
     readonly #profileScripts: boolean
+    readonly #recordsBroadcasts: boolean
 
     #totalFrames: int = 0
     #scriptLoad: Option<ScriptLoadReport> = Option.None
+    #recordedBroadcasts: ReadonlyArray<RecordedBroadcast> = []
 
     private constructor(
         worker: Worker,
@@ -363,7 +372,8 @@ export class OfflineEngineRenderer {
         engineStateIO: ReturnType<typeof EngineStateSchema>,
         sampleRate: int,
         numberOfChannels: int,
-        profileScripts: boolean
+        profileScripts: boolean,
+        recordsBroadcasts: boolean
     ) {
         this.#worker = worker
         this.#protocol = protocol
@@ -374,6 +384,7 @@ export class OfflineEngineRenderer {
         this.#sampleRate = sampleRate
         this.#numberOfChannels = numberOfChannels
         this.#profileScripts = profileScripts
+        this.#recordsBroadcasts = recordsBroadcasts
     }
 
     get sampleRate(): int {return this.#sampleRate}
@@ -381,6 +392,8 @@ export class OfflineEngineRenderer {
     get totalFrames(): int {return this.#totalFrames}
     // present after `renderFrames` when created with `profileScripts`
     get scriptLoad(): Option<ScriptLoadReport> {return this.#scriptLoad}
+    // filled after `renderFrames` when created with `recordBroadcasts`
+    get recordedBroadcasts(): ReadonlyArray<RecordedBroadcast> {return this.#recordedBroadcasts}
 
     async play(): Promise<void> {
         this.#engineCommands.play()
@@ -430,6 +443,7 @@ export class OfflineEngineRenderer {
                 channels.forEach((channel, index) => output[index].set(channel, offset))
             }
             if (this.#profileScripts) {this.#scriptLoad = Option.wrap(await this.#protocol.scriptLoad())}
+            if (this.#recordsBroadcasts) {this.#recordedBroadcasts = await this.#protocol.recordedBroadcasts()}
             return output
         }
         const result = await Promises.tryCatch(rendering())

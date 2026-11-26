@@ -10,7 +10,7 @@ import {AgentRenderEngine, AgentRenderer} from "@/agent/listen/AgentRenderer"
 import {ListenFocus} from "@/agent/listen/ListenFocus"
 import type {ListenView} from "@/agent/listen/ListenViews"
 import {SoundDescriptors} from "@/agent/analysis/SoundDescriptors"
-import {ListenAnalysis} from "@/agent/analysis/ListenAnalysis"
+import {ListenAnalysis, ListenDetail} from "@/agent/analysis/ListenAnalysis"
 import type {SoundNote} from "@/agent/analysis/SoundTarget"
 import {AuditionSandbox} from "./AuditionSandbox"
 import {AuditionNote, AuditionRequest, AuditionVariation} from "./AuditionSpec"
@@ -26,6 +26,7 @@ export type SoundListenOptions = {
     readonly views: ReadonlyArray<ListenView>
     readonly focus: Optional<ListenFocus>
     readonly supportsImages: boolean
+    readonly detail?: ListenDetail
 }
 
 export type AuditionOutcome = {
@@ -125,6 +126,7 @@ export namespace SoundSource {
             gainToMatchDb: gainToMatch(entry, reference),
             lufsPerBar: ListenAnalysis.perBarOf(render.mix, render.sampleRate, render.barStartFrames),
             tailRmsDb: tailRmsDb(render),
+            ...((render.dynamics ?? []).length > 0 ? {dynamics: [...(render.dynamics ?? [])]} : {}),
             spectrumRegionsDb: ListenAnalysis.regionsOf(spectrum),
             ...(nonFinite > 0 ? {nonFiniteSamples: nonFinite} : {}),
             ...(deviceErrors.length > 0 ? {deviceErrors: [...deviceErrors]} : {}),
@@ -166,7 +168,7 @@ export namespace SoundSource {
 
     /** Renders every variation in its own sandbox (concurrently) and returns the listen result for them. */
     export const listen = async (deps: SoundSourceDeps, request: AuditionRequest,
-                                 {views, focus, supportsImages}: SoundListenOptions): Promise<AgentToolResult> => {
+                                 {views, focus, supportsImages, detail}: SoundListenOptions): Promise<AgentToolResult> => {
         const startTime = performance.now()
         const outcomes = await Promise.all(request.variations.map(variation => renderVariation(deps, variation, request)))
         const renderSeconds = (performance.now() - startTime) / 1000
@@ -196,7 +198,7 @@ export namespace SoundSource {
             if (isDefined(window) && isDefined(focus)) {focusInfo = ListenFocus.describe(focus, window, render.sampleRate)}
             const sound = SoundDescriptors.describe({
                 label: outcome.label, channels: zoomed.mix, sampleRate: render.sampleRate, notes: zoomedNotes,
-                bpm: request.bpm, stepSeconds: render.stepSeconds, focused: isDefined(window),
+                bpm: request.bpm, stepSeconds: render.stepSeconds, focused: isDefined(window) || detail === "full",
                 offsetSeconds: isDefined(window) ? window.startFrame / render.sampleRate : 0,
                 loudness: isDefined(window) ? undefined : entry.analysis.loudness
             })

@@ -95,3 +95,29 @@ synth.addSend(reverb, {amount: -12, mode: "post"})
 * `project.signatureTrack` for time signature changes.
 * `project.loop` for the transport loop, `project.duration` for the project length.
 * `project.groove` for the global shuffle.
+* `project.keyTrack` for the key (`root` 0-11 with 0 = C, `scale` as a 12-bit mask) and key changes
+  (`addEvent({position, root, scale})`), `project.chordTrack` for chords as steps of that key.
+
+The scale mask has bit i (value 2^i) set for every note i semitones above the root, so it is the sum of 2^interval
+over the scale's intervals:
+
+| Scale            | Intervals            | Mask |
+|------------------|----------------------|------|
+| Major            | 0 2 4 5 7 9 11       | 2741 |
+| Natural Minor    | 0 2 3 5 7 8 10       | 1453 |
+| Harmonic Minor   | 0 2 3 5 7 8 11       | 2477 |
+| Melodic Minor    | 0 2 3 5 7 9 11       | 2733 |
+| Dorian           | 0 2 3 5 7 9 10       | 1709 |
+| Phrygian         | 0 1 3 5 7 8 10       | 1451 |
+| Lydian           | 0 2 4 6 7 9 11       | 2773 |
+| Mixolydian       | 0 2 4 5 7 9 10       | 1717 |
+| Locrian          | 0 1 3 5 6 8 10       | 1387 |
+| Pentatonic Major | 0 2 4 7 9            | 661  |
+| Pentatonic Minor | 0 3 5 7 10           | 1193 |
+| Blues            | 0 3 5 6 7 10         | 1257 |
+
+```ts
+const mask = (...intervals: Array<number>) => intervals.reduce((bits, interval) => bits | (1 << interval), 0)
+project.keyTrack.root = 9                          // A minor
+project.keyTrack.scale = mask(0, 2, 3, 5, 7, 8, 10) // 1453
+```

@@ -1,5 +1,7 @@
 import {describe, expect, it} from "vitest"
-import {Interpolation, PPQN} from "@opendaw/lib-dsp"
+import {readFileSync} from "node:fs"
+import {fileURLToPath} from "node:url"
+import {Interpolation, MidiKeys, PPQN} from "@opendaw/lib-dsp"
 import {createFixture} from "./Fixture"
 
 describe("Project", () => {
@@ -162,6 +164,11 @@ describe("Project", () => {
         expect(change.scale).toBe(1)
         keyTrack.clearEvents()
         expect(keyTrack.events.length).toBe(0)
+    })
+
+    it("documents the stock scale masks exactly as the studio defines them", () => {
+        const docs = readFileSync(fileURLToPath(new URL("../Api.ts", import.meta.url)), "utf-8").replace(/\s*\n\s*\*\s*/g, " ")
+        MidiKeys.StockScales.forEach(({name, bits}) => expect(docs, name).toContain(`${name} ${bits}`))
     })
 
     it("manages chords that follow the key", () => {

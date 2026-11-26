@@ -111,6 +111,40 @@ describe("PitchDescriptor", () => {
         expect(table.rows[0][table.columns.indexOf("name")]).toBe("A1/33")
         console.log(JSON.stringify(compact))
     })
+    it("trusts a long steady note", () => {
+        const result = pitchOf(tone("saw", 220, 0.8))
+        expect(result.confidence).toBeGreaterThan(0.8)
+        expect(result.riseDb).toBeLessThan(1)
+        expect(result.sweep).toBeLessThan(1.2)
+        const json = PitchDescriptor.describe(single(tone("saw", 220, 0.8), undefined, 57, false)) as Record<string, unknown>
+        expect(json.confidence).toBeGreaterThan(0.8)
+        expect(json.warning).toBeUndefined()
+    })
+    it("distrusts short, ducked 16ths and says how to check the tuning", () => {
+        const step = 0.125
+        const signal = new Float32Array(SampleRate * 2)
+        const notes = Array.from({length: 16}, (_unused, index) => note(index + 1, index * step, (index + 1) * step, index * step + 0.1, 57))
+        const ducked = shape(tone("saw", 220, 0.1), time => 0.15 + 0.85 * Math.min(1, time / 0.08))
+        notes.forEach(({startFrame}) => signal.set(ducked, startFrame))
+        const single16th = analysePitch(target([signal], notes, false), notes[0])!
+        expect(single16th.riseDb).toBeGreaterThan(3)
+        expect(single16th.confidence).toBeLessThan(0.5)
+        const json = PitchDescriptor.describe(target([signal], notes, false)) as Record<string, unknown>
+        expect(json.confidence).toBeLessThan(0.7)
+        expect(String(json.warning)).toMatch(/short/)
+        expect(String(json.warning)).toMatch(/gain-modulated/)
+        expect(String(json.warning)).toMatch(/pattern 'sustain'/)
+    })
+    it("notices a filter sweep within a note", () => {
+        const sine = tone("sine", 220, 0.6), saw = tone("saw", 220, 0.6)
+        const swept = sine.map((value, index) => {
+            const amount = index / sine.length
+            return value * (1 - amount) + saw[index] * amount
+        })
+        const result = pitchOf(swept)
+        expect(result.sweep).toBeGreaterThan(1.5)
+        expect(result.confidence).toBeLessThan(pitchOf(saw).confidence)
+    })
     it("never throws on silence or empty input", () => {
         expect(PitchDescriptor.describe(single(new Float32Array(SampleRate)))).toEqual({count: 0})
         expect(PitchDescriptor.describe(target([new Float32Array(100)], [note(1, 0, 0.001)]))).toEqual({count: 0})

@@ -6,6 +6,7 @@ import {
     AudioUnitBoxAdapter,
     ExportConfiguration,
     ExportStemConfiguration,
+    RecordedBroadcast,
     ScriptLoadReport,
     TrackType
 } from "@opendaw/studio-adapters"
@@ -15,11 +16,16 @@ import {AgentRender, AgentRenderRequest} from "./AgentRender"
 import {RenderSpan, RenderTimeline} from "./RenderTimeline"
 import {InspectUnits} from "@/agent/inspect/InspectUnits"
 import {DeviceLoad} from "./DeviceLoad"
+import {DynamicsMeter} from "./DynamicsMeter"
+
+// the devices whose meters to record, and where the recordings go after the render
+export type BroadcastRequest = { readonly devices: ReadonlyArray<string>, readonly onRecorded: Procedure<ReadonlyArray<RecordedBroadcast>> }
 
 export type AgentRenderEngine = (source: Project, configuration: ExportConfiguration, startPpqn: ppqn,
                                  numberOfFrames: int, sampleRate: int, abortSignal: Optional<AbortSignal>,
                                  onDeviceMessage: (uuid: string, message: string) => void,
-                                 onScriptLoad: Procedure<ScriptLoadReport>) => Promise<ReadonlyArray<Float32Array>>
+                                 onScriptLoad: Procedure<ScriptLoadReport>,
+                                 broadcasts: BroadcastRequest) => Promise<ReadonlyArray<Float32Array>>
 
 export type LabeledUnit = { readonly unit: AudioUnitBoxAdapter, readonly label: string }
 
@@ -29,11 +35,13 @@ export namespace AgentRenderer {
     export const DefaultSampleRate = 48_000
 
     export const offlineEngine: AgentRenderEngine = async (source, configuration, startPpqn, numberOfFrames,
-                                                           sampleRate, abortSignal, onDeviceMessage, onScriptLoad) => {
+                                                           sampleRate, abortSignal, onDeviceMessage, onScriptLoad,
+                                                           broadcasts) => {
         const renderer = await OfflineEngineRenderer
-            .create(source, Option.wrap(configuration), sampleRate, abortSignal, onDeviceMessage, true)
+            .create(source, Option.wrap(configuration), sampleRate, abortSignal, onDeviceMessage, true, broadcasts.devices)
         const channels = await renderer.renderFrames(startPpqn, numberOfFrames, abortSignal)
         renderer.scriptLoad.ifSome(onScriptLoad)
+        broadcasts.onRecorded(renderer.recordedBroadcasts)
         return channels
     }
 
@@ -129,6 +137,10 @@ export namespace AgentRenderer {
             deviceMessages.add(`${owners.get(uuid) ?? `device ${uuid}`}: ${message}`)
         }
         let scriptLoad: Option<ScriptLoadReport> = Option.None
+        let recorded: ReadonlyArray<RecordedBroadcast> = []
+        const unitLabels = new Map(candidates.map(({unit, label}) => [UUID.toString(unit.uuid), label]))
+        const metered = DynamicsMeter.devicesOf(project.boxGraph.boxes(), uuid => owners.get(uuid),
+            box => unitLabels.get(UUID.toString(box.address.uuid)))
         const copy = project.copy()
         const {boxGraph, timelineBox: {loopArea: {enabled}}} = copy
         boxGraph.beginTransaction()
@@ -136,7 +148,8 @@ export namespace AgentRenderer {
         boxGraph.endTransaction()
         const result = await Promises.tryCatch(
             engine(copy, configuration, startPpqn, totalFrames, sampleRate, abortSignal, onDeviceMessage,
-                report => {scriptLoad = Option.wrap(report)}))
+                report => {scriptLoad = Option.wrap(report)},
+                {devices: metered.map(({uuid}) => uuid), onRecorded: broadcasts => {recorded = broadcasts}}))
         copy.terminate()
         if (result.status === "rejected") {return Promise.reject(result.error)}
         const channels = result.value
@@ -175,7 +188,8 @@ export namespace AgentRenderer {
             bpm: span.bpm,
             signature: span.signature,
             warnings,
-            deviceLoad
+            deviceLoad,
+            dynamics: DynamicsMeter.read(metered, recorded, span.barStartFrames, span.musicalFrames)
         }
     }
 }

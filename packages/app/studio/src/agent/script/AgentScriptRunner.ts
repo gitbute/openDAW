@@ -51,6 +51,13 @@ const createdPlugins = (updates: ReadonlyArray<UpdateTask<BoxIO.TypeMap>>): Read
 
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error)
 
+const applyFailure = (error: unknown): string => {
+    if (!(error instanceof ScriptEdits.ApplyFailure)) {return `Applying the edits failed: ${messageOf(error)}`}
+    return error.restored
+        ? `Applying the edits failed: ${error.message}. It was rolled back, the project is unchanged and nothing was applied.`
+        : `Applying the edits failed: ${error.message}. Rolling it back failed too, so the project may be partly changed: inspect it before running again.`
+}
+
 const failure = (stage: ScriptRunStage, message: string, line?: int): ScriptRunResult =>
     ({...Initial, stage, error: {message, line}})
 
@@ -117,7 +124,7 @@ export class AgentScriptRunner implements Terminable {
         if (!apply || isNull(edits)) {return {...done, ok: true}}
         if (target.isEmpty()) {return refuse("No project is open, nothing was applied")}
         const applied = tryCatch(() => ScriptEdits.apply(target.unwrap(), edits.updates, edits.checksum, watch))
-        if (applied.status === "failure") {return refuse(`Applying the edits failed: ${messageOf(applied.error)}`)}
+        if (applied.status === "failure") {return refuse(applyFailure(applied.error))}
         if (!applied.value) {
             const changed = watch?.changedSince(edits.checksum)
             const detail = isDefined(changed) && changed.length > 0 ? ` (changed meanwhile: ${ScriptEdits.describeChanges(changed)})` : ""

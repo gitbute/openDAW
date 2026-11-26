@@ -520,8 +520,9 @@ export const CodexAgentPanel = ({lifecycle, service}: Construct) => {
         textArea.disabled = state !== "ready"
         textArea.placeholder = state === "ready" ? `Ask ${label()} to produce…`
             : state === "offline" ? `${label()} is not connected` : state === "connecting" ? "Connecting…" : "Sign in to start"
-        const usage = controller.usage.mapOr(({costUsd, inputTokens, outputTokens, cacheReadTokens}) =>
-            ` · last turn ${isDefined(costUsd) ? `$${costUsd.toFixed(3)}, ` : ""}${formatTokens(inputTokens + cacheReadTokens)} in, ${formatTokens(outputTokens)} out`, "")
+        const usage = controller.usage.mapOr(({costUsd, sessionCostUsd, inputTokens, outputTokens, cacheReadTokens}) =>
+            ` · last turn ${isDefined(costUsd) ? `$${costUsd.toFixed(3)}, ` : ""}${formatTokens(inputTokens + cacheReadTokens)} in, ${formatTokens(outputTokens)} out`
+            + (isDefined(sessionCostUsd) ? ` · session $${sessionCostUsd.toFixed(2)}` : ""), "")
         hint.textContent = running ? `${label()} is working… Enter queues your message · Stop interrupts`
             : state === "ready" ? `Enter to send · Shift+Enter for a new line · Ctrl+V pastes images${usage}` : ""
         hint.classList.toggle("working", running)

@@ -1006,3 +1006,24 @@ describe("staging a uuid twice", () => {
         expect(target.incomingEdges()).toEqual([node.ref])
     })
 })
+
+describe("a pointer listener that throws", () => {
+    it("does not keep the other listeners from hearing about the transaction", () => {
+        const graph = new BoxGraph()
+        graph.beginTransaction()
+        const first = NodeBox.create(graph, UUID.generate())
+        const second = NodeBox.create(graph, UUID.generate())
+        const source = NodeBox.create(graph, UUID.generate())
+        const other = NodeBox.create(graph, UUID.generate())
+        graph.endTransaction()
+        const heard: Array<string> = []
+        first.pointerHub.subscribe({onAdded: () => {throw new Error("listener failed")}, onRemoved: () => {}})
+        second.pointerHub.subscribe({onAdded: () => heard.push("second"), onRemoved: () => {}})
+        graph.beginTransaction()
+        source.ref.refer(first)
+        other.ref.refer(second)
+        expect(() => graph.endTransaction()).toThrow("listener failed")
+        expect(heard).toEqual(["second"])
+        expect(graph.inTransaction()).toBe(false)
+    })
+})

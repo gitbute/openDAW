@@ -5,6 +5,7 @@ import type {AgentTool, JsonObject, JsonValue} from "@opendaw/studio-codex"
 import {AgentToolResult} from "@opendaw/studio-codex"
 import type {Project} from "@opendaw/studio-core"
 import {SoundDescriptors} from "@/agent/analysis/SoundDescriptors"
+import type {AnalyzeOptions, ListenDetail} from "@/agent/analysis/ListenAnalysis"
 import {SoundSource, SoundSourceDeps} from "@/agent/audition/SoundSource"
 import {AuditionRequest, AuditionSpec} from "@/agent/audition/AuditionSpec"
 import {AgentRender, AgentRenderRequest, FrameWindow, StemRequest} from "./AgentRender"
@@ -16,7 +17,7 @@ import {DeviceLoad} from "./DeviceLoad"
 
 export type ListenToolDeps = {
     readonly project: Provider<Project>
-    readonly analyze: (render: AgentRender, window: Optional<FrameWindow>, describe: boolean) => JsonObject
+    readonly analyze: (render: AgentRender, window: Optional<FrameWindow>, describe: boolean, options: AnalyzeOptions) => JsonObject
     readonly supportsImages: Provider<boolean>
     readonly sandbox?: SoundSourceDeps
     readonly render?: (project: Project, request: AgentRenderRequest) => Promise<AgentRender>
@@ -33,6 +34,7 @@ export type ListenArguments = {
     readonly source: ListenSource
     readonly focus: Optional<ListenFocus>
     readonly views: ReadonlyArray<string>
+    readonly detail: ListenDetail
 }
 
 export namespace ListenTool {
@@ -58,10 +60,16 @@ export namespace ListenTool {
         "Both return loudness (LUFS, LRA, true peak, crest), loudness per bar, spectrum regions and warnings (silent output, script device errors,",
         "NaN: Apparat/Werkstatt silence themselves after a throw or NaN); the project adds the 1/3-octave spectrum, stereo, timing, masking and",
         "the real-time CPU load of script devices.",
+        "'dynamics' meters every enabled Compressor (named sidechain = ducking) and Maximizer while it renders: gain reduction",
+        "average (over time with signal) and deepest in dB, the share of time reducing more than 0.5 dB, the average per bar,",
+        "and a compressor's output peak; in 'sound' per variation.",
         "Sound descriptors measure what makes a sound: per 'sound' variation, and in the project only for the stems you list by label",
         `(or with 'focus'; the mix when no stems render; up to ${DescribeBudgetSeconds} stem-seconds): ${SoundDescriptors.summaries().join("; ")}.`,
         "'focus' zooms views and descriptors into a time window or one note; 'viewOf' draws the views for any mixer channels (a track, a bus, the mix).",
         `Views (images), pick the one that answers your question: ${views.map(({summary}) => summary).join("; ")}.`,
+        "'detail' (default 'summary') keeps the answer small: per stem loudness, peak, lufsPerBarRange, spectrum balance, timing,",
+        "masking pairs, warnings and descriptors without per-note lists; per-note tables only for the focused channel when you pass 'focus'.",
+        "'full' adds every stem's lufsPerBar, the notes list and per-note tables and curves for all described stems (large with many stems).",
         "Stem lufs is gated: it only measures where the stem plays (activeFraction), so a stem playing briefly reads louder than it sits in the mix.",
         StemSource, "No need to solo units to hear them alone.", CodeCellImageHint
     ].join(" ")
@@ -91,6 +99,11 @@ export namespace ListenTool {
             },
             ...AuditionSpec.Properties,
             focus: ListenFocus.Schema,
+            detail: {
+                type: "string",
+                enum: ["summary", "full"],
+                description: "'summary' (default): numbers per stem without per-note lists. 'full': per-note lists, tables and per-bar loudness for every described stem or variation."
+            },
             viewOf: {
                 type: "array",
                 description: "Project only. Mixer channels to draw every requested view for, one image per channel and view: 'mix' or unit labels (tracks, group buses, aux returns; rendered as stems automatically). Default: the mix (spectrogram and loudness also show the stems).",
@@ -128,6 +141,11 @@ export namespace ListenTool {
         }
         const focus = ListenFocus.parse(focusValue)
         if (focus.isFailure()) {return Attempts.err(focus.failureReason())}
+        const {detail: detailValue} = args
+        if (isDefined(detailValue) && detailValue !== "summary" && detailValue !== "full") {
+            return Attempts.err("'detail' must be 'summary' or 'full'")
+        }
+        const detail: ListenDetail = detailValue === "full" ? "full" : "summary"
         if (sound) {
             if (isDefined(stemsValue) && stemsValue !== "none") {return Attempts.err("'stems' is for the project; a 'sound' renders on its own")}
             if (isDefined(args.bars)) {return Attempts.err("'bars' is the project's bar range; with 'sound' use 'soundBars' (1..4)")}
@@ -137,7 +155,7 @@ export namespace ListenTool {
                 return Attempts.err(`${variations} variations x ${views.length} views exceed ${MaxSoundImages} images; request fewer views or variations`)
             }
             return AuditionSpec.parseArguments(args)
-                .map((request): ListenArguments => ({source: {kind: "sound", request}, focus: focus.result(), views}))
+                .map((request): ListenArguments => ({source: {kind: "sound", request}, focus: focus.result(), views, detail}))
         }
         const soundOnly = SoundOnlyKeys.find(key => isDefined(args[key]))
         if (isDefined(soundOnly)) {return Attempts.err(`'${soundOnly}' needs 'sound' (listening to a sound in a sandbox)`)}
@@ -153,7 +171,8 @@ export namespace ListenTool {
                 return Attempts.err(`${viewOf.length} channels x ${views.length} views exceed ${MaxSoundImages} images; request fewer`)
             }
         }
-        return parseProject(args).map(({bars, stems}): ListenArguments => ({source: {kind: "project", bars, stems, viewOf}, focus: focus.result(), views}))
+        return parseProject(args).map(({bars, stems}): ListenArguments =>
+            ({source: {kind: "project", bars, stems, viewOf}, focus: focus.result(), views, detail}))
     }
 
     const parseProject = ({bars: barsValue, stems: stemsValue}: JsonObject): Attempt<{ bars: Optional<BarRange>, stems: Optional<StemRequest> }, string> => {
@@ -205,6 +224,7 @@ export namespace ListenTool {
         ...(render.stems.length > 0 ? {stemSource: StemSource} : {}),
         silentStems: render.stems.filter(stem => stem.silent).map(stem => stem.label),
         ...DeviceLoad.facts(render.deviceLoad ?? []),
+        ...((render.dynamics ?? []).length > 0 ? {dynamics: [...(render.dynamics ?? [])]} : {}),
         warnings: [...render.warnings]
     })
 
@@ -230,7 +250,7 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
     const stemCount = deps.stemCount ?? ((source: Project) => AgentRenderer.stemLabels(source).length)
     let queue: Promise<unknown> = Promise.resolve()
     const listenProject = async (requestedBars: Optional<BarRange>, listedStems: Optional<StemRequest>, viewOf: ReadonlyArray<string>,
-                                 focus: Optional<ListenFocus>, viewKeys: ReadonlyArray<string>): Promise<AgentToolResult> => {
+                                 focus: Optional<ListenFocus>, viewKeys: ReadonlyArray<string>, detail: ListenDetail): Promise<AgentToolResult> => {
         const viewStems = viewOf.filter(label => label.toLowerCase() !== ListenTool.MixTarget)
         const stems: Optional<StemRequest> = viewStems.length === 0 ? listedStems
             : Array.isArray(listedStems) ? [...listedStems, ...viewStems.filter(label => !listedStems.includes(label))]
@@ -270,7 +290,7 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
         const describe = wantsDescriptors && describedSeconds <= ListenTool.DescribeBudgetSeconds
         const describeNote = wantsDescriptors && !describe
             ? [`Sound descriptors skipped: ${Math.round(describedSeconds)} stem-seconds exceed ${ListenTool.DescribeBudgetSeconds}; list fewer stems or bars, or focus on a shorter window.`] : []
-        const analysed = tryCatch(() => analyze(result, window, describe))
+        const analysed = tryCatch(() => analyze(result, window, describe, {detail, perNoteChannel: noteChannel}))
         const analysis: JsonValue = analysed.status === "success"
             ? analysed.value : {error: ListenTool.describeError(analysed.error)}
         const images: Array<string> = []
@@ -310,12 +330,12 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
         }
         return AgentToolResult.withImages(AgentToolResult.json(payload), images)
     }
-    const listen = ({source, focus, views: viewKeys}: ListenArguments): Promise<AgentToolResult> => {
+    const listen = ({source, focus, views: viewKeys, detail}: ListenArguments): Promise<AgentToolResult> => {
         if (source.kind === "sound") {
             if (!isDefined(sandbox)) {return Promise.resolve(AgentToolResult.failure("Listening to a 'sound' is not available here"))}
-            return SoundSource.listen(sandbox, source.request, {views: viewsOf(viewKeys), focus, supportsImages: supportsImages()})
+            return SoundSource.listen(sandbox, source.request, {views: viewsOf(viewKeys), focus, supportsImages: supportsImages(), detail})
         }
-        const next = queue.then(() => listenProject(source.bars, source.stems, source.viewOf, focus, viewKeys))
+        const next = queue.then(() => listenProject(source.bars, source.stems, source.viewOf, focus, viewKeys, detail))
         queue = next.catch(() => undefined)
         return next
     }

@@ -211,11 +211,12 @@ export class ClaudeEventMapper {
 
     #result(message: JsonObject): ReadonlyArray<CodexSessionEvent> {
         const usage = objectOf(message.usage)
-        const cost = message.total_cost_usd
+        const total = message.total_cost_usd, turn = message.turn_cost_usd
         const events: Array<CodexSessionEvent> = [{
             type: "usage", threadId: this.#threadId, turnId: this.#turnId,
             usage: {
-                costUsd: typeof cost === "number" ? cost : null,
+                costUsd: typeof turn === "number" ? turn : typeof total === "number" ? total : null,
+                sessionCostUsd: typeof total === "number" ? total : null,
                 inputTokens: numberOf(usage.input_tokens) + numberOf(usage.cache_creation_input_tokens),
                 outputTokens: numberOf(usage.output_tokens),
                 cacheReadTokens: numberOf(usage.cache_read_input_tokens)

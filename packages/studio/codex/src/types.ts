@@ -217,7 +217,9 @@ export type CodexSessionEvent =
     | {readonly type: "disconnected", readonly error: Nullable<string>}
 
 export type AgentUsage = {
+    // this turn's cost; sessionCostUsd is the running total of the backend session
     readonly costUsd: Nullable<number>
+    readonly sessionCostUsd: Nullable<number>
     readonly inputTokens: number
     readonly outputTokens: number
     readonly cacheReadTokens: number
