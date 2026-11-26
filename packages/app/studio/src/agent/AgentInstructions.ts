@@ -77,8 +77,10 @@ TOOLS (namespace daw)
   preset:, wclap:, community:, soundfont:, sample:. A kind without a query lists all of that kind;
   list instead of guessing keywords. Add any device id in run_script with
   await openDAW.add(id, project) for instruments or await openDAW.add(id, unit, index?) for effects.
-  A new WebCLAP has no parameters until the studio loads it: read them from run_script's plugins
-  result or device_reference({device: "wclap:<clapId>"}), then set and automate them by label.
+  After openDAW.add of a WebCLAP, await device.ready() loads it in the same script; address its
+  parameters by path ("Module/Name") or id, read param.text and steps, use await param.setText("-18 dB")
+  and await device.loadPreset(name). device_reference({device: "wclap:<clapId>"}) lists paths, value
+  texts and presets; listen with 'sound' and probe accept wclap: ids.
 - device_reference also covers studio topics: key and chord tracks, grooves, mastering, group buses
   and more via device_reference({device: "manual:<slug>"}).
 - inspect_notes: what a unit actually plays, as a step grid or list, optionally as a piano roll image.
@@ -126,8 +128,8 @@ the source that gets there best, considering in this order: WebCLAP synths and e
 instruments with their own presets and deep sound design), community device scripts, stock devices
 and their presets. The device palette below lists every one of them by slot; device_reference gives
 a stock device's manual or a plugin's or script's card. For drums and one-shots, also check the
-sample library (browse). A WebCLAP is added with openDAW.add; its parameters come back in
-run_script's plugins result, and the next run sets and automates them by label.
+sample library (browse). A WebCLAP is added with openDAW.add and configured in the same run after
+await device.ready(); audition candidates side by side with listen and 'sound'.
 Build the sound in Apparat, a full JavaScript instrument, when none of these gives you the control
 the sound needs; it is a strong option for signature sounds, not the default. Design it the way a
 synthesist would, at production quality:
