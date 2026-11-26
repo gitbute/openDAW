@@ -306,3 +306,17 @@ describe("audition rendering", () => {
         expect(PPQN.SemiQuaver * 16).toBe(PPQN.Bar)
     })
 })
+
+describe("audition hints", () => {
+    const loudness = (integratedLufs: number) => ({integratedLufs}) as unknown as Parameters<typeof SoundSource.hintsOf>[2]
+    const notes = [{pitch: 48, position: 0, duration: 4, velocity: 1}]
+    it("says when a preset plays octaves away from the notes or very quietly", () => {
+        const low = SoundSource.hintsOf({pitch: {hz: 32.7}}, notes, loudness(-14), false)
+        expect(low).toEqual([expect.stringMatching(/^plays 2 octaves below the notes/)])
+        expect(SoundSource.hintsOf({pitch: {hz: 261.6}}, notes, loudness(-14), false)).toEqual([expect.stringMatching(/1 octave above/)])
+        expect(SoundSource.hintsOf({pitch: {hz: 130.8}}, notes, loudness(-36), false)).toEqual([expect.stringMatching(/^quiet \(-36 LUFS\)/)])
+        expect(SoundSource.hintsOf({pitch: {hz: 130.8}}, notes, loudness(-14), false)).toEqual([])
+        expect(SoundSource.hintsOf({pitch: {hz: 155.6}}, notes, loudness(-14), false)).toEqual([])
+        expect(SoundSource.hintsOf({}, notes, loudness(-50), true)).toEqual([])
+    })
+})

@@ -1,4 +1,4 @@
-import {Option} from "@opendaw/lib-std"
+import {isDefined, Option, Optional} from "@opendaw/lib-std"
 import type {JsonObject} from "@opendaw/studio-codex"
 import type {CommunityScript} from "@/opendaw-api/CommunityIndex"
 import type {WclapSource} from "./AssetCatalog"
@@ -24,6 +24,22 @@ const parameterLine = ({path, id, value, text, min, max, default: defaultValue, 
     `(${String(min)}..${String(max)}, default ${String(defaultValue)})` +
     (typeof kind === "string" ? ` ${kind}` : "") + (typeof steps === "string" ? ` {${steps}}` : "")
 
+export type ParameterSelection = { readonly shown: ReadonlyArray<JsonObject>, readonly hidden: number, readonly matched: boolean }
+
+export namespace WclapCardParameters {
+    export const isPlaceholder = ({path}: JsonObject): boolean => typeof path === "string" && WclapPlugins.isPlaceholder(path)
+
+    /** Named parameters only; with a search, those whose path (module/name), id or value texts contain one of its '|' terms. */
+    export const select = (parameters: ReadonlyArray<JsonObject>, search: Optional<string>): ParameterSelection => {
+        const named = parameters.filter(parameter => !isPlaceholder(parameter))
+        const terms = (search ?? "").toLowerCase().split("|").map(term => term.trim()).filter(term => term.length > 0)
+        if (terms.length === 0) {return {shown: named, hidden: parameters.length - named.length, matched: true}}
+        const found = named.filter(({path, id, steps}) =>
+            terms.some(term => [path, id, steps].some(value => isDefined(value) && String(value).toLowerCase().includes(term))))
+        return {shown: found, hidden: parameters.length - named.length, matched: found.length > 0}
+    }
+}
+
 export type ManualTopic = { readonly slug: string, readonly title: string, readonly markdown: string }
 
 const Declaration = /^\/\/ @(label|param|sample|sidechain|latency|view|window|collection|field|record|buffer|stream)\b.*$/gm
@@ -48,14 +64,14 @@ export class CatalogCards {
 
     handles(id: string): boolean {return /^(wclap|community|manual):/.test(id)}
 
-    async card(id: string): Promise<Option<string>> {
+    async card(id: string, search?: string): Promise<Option<string>> {
         const separator = id.indexOf(":")
         const key = id.slice(separator + 1).trim()
         switch (id.slice(0, separator)) {
             case "wclap": {
                 const source = await CatalogResolver.findWclap(this.#sources, key)
                 if (source.isEmpty()) {return Option.None}
-                return Option.wrap(await this.#wclapCard(source.unwrap()))
+                return Option.wrap(await this.#wclapCard(source.unwrap(), search))
             }
             case "community": {
                 const script = await CatalogResolver.findScript(this.#sources, key)
@@ -69,7 +85,7 @@ export class CatalogCards {
         }
     }
 
-    async #wclapCard(source: WclapSource): Promise<string> {
+    async #wclapCard(source: WclapSource, search: Optional<string>): Promise<string> {
         const {wclap: {name, description, info, local, license}, role} = source
         const target = role === "instrument" ? "project" : "unit, index?"
         const features = info.features.filter(feature => !feature.startsWith("opendaw:"))
@@ -86,9 +102,14 @@ export class CatalogCards {
             lines.push("parameters: unknown (the plugin could not be loaded here); await plugin.ready() in a script lists them")
         } else {
             const {parameters, presets} = described.unwrap()
-            lines.push(`parameters (path [id]: value "text" (min..max, default) kind {value=text steps}), values in the plugin's own units:`,
-                ...parameters.slice(0, MaxCardParameters).map(parameterLine),
-                ...(parameters.length > MaxCardParameters ? [`… ${parameters.length - MaxCardParameters} more: plugin.parameters`] : []),
+            const {shown, hidden, matched} = WclapCardParameters.select(parameters, search)
+            const scope = isDefined(search) ? ` matching '${search}'` : ""
+            lines.push(`parameters${scope} (path [id]: value "text" (min..max, default) kind {value=text steps}), values in the plugin's own units:`,
+                ...(matched ? [] : [`none of ${parameters.length} matches '${search}'; search by name or module (several terms with |), or omit search`]),
+                ...shown.slice(0, MaxCardParameters).map(parameterLine),
+                ...(shown.length > MaxCardParameters
+                    ? [`… ${shown.length - MaxCardParameters} more: device_reference with search (name or module), or plugin.parameters`] : []),
+                ...(hidden > 0 ? [`${hidden} unnamed placeholder slots hidden (still in plugin.parameters)`] : []),
                 `set: ${WclapPlugins.Usage}`,
                 presets.length > 0
                     ? `presets (await plugin.loadPreset("<name>")): ${presets.slice(0, MaxCardPresets).join(", ")}` +

@@ -245,12 +245,14 @@ export type TailPitch = { readonly afterMs: number, readonly hz: number, readonl
 const TailHopSeconds = 0.005
 const TailFloor = 0.05
 const SettledCents = 35
+// a percussive sweep settles well within this; longer notes are read over their start only
+const TailSeconds = 0.6
 
 /** The pitch once a sweep has settled: frames from the end back while they stay near the final pitch. */
 export const analyseTail = (target: SoundTarget, note: SoundNote): Nullable<TailPitch> => {
     const {sampleRate} = target
     const {startFrame, endFrame} = MeasureMath.noteRegion(target.channels, note)
-    const mono = MeasureMath.mono(target.channels, startFrame, endFrame)
+    const mono = MeasureMath.mono(target.channels, startFrame, Math.min(endFrame, startFrame + Math.round(TailSeconds * sampleRate)))
     const tracker = new PitchYin.Tracker(mono, sampleRate)
     const window = Math.min(mono.length, tracker.windowFrames(1.0 / PitchYin.MinHz))
     if (mono.length < window || MeasureMath.rms(mono) < 1e-5) {return null}

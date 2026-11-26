@@ -36,7 +36,7 @@ export type AuditionOutcome = {
     readonly error: Optional<string>
     readonly deviceErrors: ReadonlyArray<string>
     readonly warnings: ReadonlyArray<string>
-    // wall time of its setup and render, a rough CPU figure for its devices
+    // wall time of its offline render, a rough CPU figure for its devices
     readonly seconds: number
 }
 
@@ -140,7 +140,8 @@ export namespace SoundSource {
     export const QuietLufs = -30
 
     // a preset that plays octaves away from the notes or very quietly misleads a comparison; say so
-    export const hintsOf = (sound: JsonObject, notes: ReadonlyArray<AuditionNote>, {analysis: {loudness}, silent}: Measured): ReadonlyArray<string> => {
+    export const hintsOf = (sound: JsonObject, notes: ReadonlyArray<AuditionNote>, loudness: AudioMetrics.Loudness,
+                            silent: boolean): ReadonlyArray<string> => {
         if (silent) {return []}
         const hints: Array<string> = []
         const {pitch} = sound
@@ -166,8 +167,8 @@ export namespace SoundSource {
     const renderVariation = async ({host, env, engine}: SoundSourceDeps, {label, sound}: AuditionVariation,
                                    request: AuditionRequest): Promise<AuditionOutcome> => {
         const {effects, notes, bpm, bars} = request
-        const started = performance.now()
-        const elapsed = (): number => (performance.now() - started) / 1000
+        const timer = {started: performance.now()}
+        const elapsed = (): number => (performance.now() - timer.started) / 1000
         const failure = (error: string, deviceErrors: ReadonlyArray<string> = []): AuditionOutcome =>
             ({label, render: undefined, error, deviceErrors, warnings: [], seconds: elapsed()})
         const built = await Promises.tryCatch(AuditionSandbox.build(host, env(), {sound, effects, notes, bpm, bars}))
@@ -178,6 +179,7 @@ export namespace SoundSource {
             project.terminate()
             return failure(scriptErrors.join("; "))
         }
+        timer.started = performance.now()
         const rendered = await Promises.tryCatch(AgentRenderer.render(project,
             {bars: {from: 1, to: bars}, stems: "none", tailSeconds: TailSeconds}, undefined,
             {engine: engine ?? AgentRenderer.offlineEngine}))
@@ -230,7 +232,7 @@ export namespace SoundSource {
                 offsetSeconds: isDefined(window) ? window.startFrame / render.sampleRate : 0,
                 loudness: isDefined(window) ? undefined : entry.analysis.loudness
             })
-            const hints = hintsOf(sound, request.notes, entry)
+            const hints = hintsOf(sound, request.notes, entry.analysis.loudness, entry.silent)
             const summary = {
                 ...summarize(entry, reference), sound,
                 ...(hints.length > 0 ? {hints} : {}),
