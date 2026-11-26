@@ -508,6 +508,12 @@ describe("DeviceCatalog", () => {
         expect(card).toContain("DSP Growl Bass")
     })
 
+    it("states the Maximizer's ceiling limits and documents the soft clipper for Werkstatt", () => {
+        expect(cardOf("Maximizer")).toMatch(/0 dBFS sample peak.*not oversampled.*ZL Limiter/)
+        expect(ScriptDsp.reference("Werkstatt")).toContain("DSP Soft Clipper")
+        expect(cardOf("Compressor")).not.toContain("limits:")
+    })
+
     it("appends the declarations of part types a device exposes", () => {
         const card = cardOf("Cubed")
         expect(card).toContain("part types:")

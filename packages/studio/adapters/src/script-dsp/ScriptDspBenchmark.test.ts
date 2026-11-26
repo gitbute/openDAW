@@ -80,7 +80,7 @@ describe("ScriptDsp CPU", () => {
     })
     it("example instruments stay well inside the real-time budget", () => {
         const report: Array<string> = []
-        ScriptDsp.examples.forEach(example => {
+        ScriptDsp.examples.filter(example => example.device === "Apparat").forEach(example => {
             const processor = instantiate(example.code)
             Object.assign(processor, {samples: {wavetable: null}})
             const receiver = Reflect.get(processor, "paramChanged").bind(processor)

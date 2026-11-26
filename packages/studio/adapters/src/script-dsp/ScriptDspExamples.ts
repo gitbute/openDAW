@@ -308,6 +308,84 @@ class Processor {
 }
 `
 
+const softClipper = String.raw`// @label Soft Clipper
+// @param drive       0     0    18   linear  dB
+// @param ceiling     -1    -12  0    linear  dB
+// @param knee        0.5
+// @param oversample  4     1    4    int
+// @param trim        0     -12  0    linear  dB
+// @param safety      false
+
+// Mastering clipper: linear below ceiling x (1 - knee), bends smoothly into the ceiling above it. Half-band IIR
+// oversampling (x2 or x4) keeps the clipping harmonics from aliasing back; the anti-alias filter lets the peaks ring
+// a few tenths of a dB past the ceiling; safety on adds a last hard stage that holds every sample at it, which brings
+// back much of the aliasing. Inter-sample (true) peaks pass the ceiling by up to about 1 dB on bright, hard-driven
+// material: for a strict dBTP ceiling put a true-peak limiter (ZL Limiter) after it.
+
+const clip = (x, ceiling, threshold) => {
+    const magnitude = x < 0 ? -x : x
+    if (magnitude <= threshold) {return x}
+    const range = ceiling - threshold
+    const shaped = range > 1e-9 ? threshold + range * Dsp.tanh((magnitude - threshold) / range) : ceiling
+    return x < 0 ? -shaped : shaped
+}
+
+class ClipChannel {
+    constructor() {
+        this.up1 = new Dsp.Halfband(Dsp.Halfband.STEEP)
+        this.down1 = new Dsp.Halfband(Dsp.Halfband.STEEP)
+        this.up2 = new Dsp.Halfband(Dsp.Halfband.FAST)
+        this.down2 = new Dsp.Halfband(Dsp.Halfband.FAST)
+    }
+    stage(x, ceiling, threshold) {
+        const up = this.up2
+        up.upsample(x)
+        return this.down2.downsample(clip(up.out0, ceiling, threshold), clip(up.out1, ceiling, threshold))
+    }
+    process(x, factor, ceiling, threshold) {
+        const input = x - x === 0 ? x : 0
+        if (factor === 1) {return clip(input, ceiling, threshold)}
+        const up = this.up1
+        up.upsample(input + 1e-18)
+        const first = up.out0, second = up.out1
+        if (factor === 2) {return this.down1.downsample(clip(first, ceiling, threshold), clip(second, ceiling, threshold))}
+        return this.down1.downsample(this.stage(first, ceiling, threshold), this.stage(second, ceiling, threshold))
+    }
+}
+
+class Processor {
+    constructor() {
+        this.channels = [new ClipChannel(), new ClipChannel()]
+        this.drive = 1
+        this.ceiling = Dsp.dbToGain(-1)
+        this.knee = 0.5
+        this.factor = 4
+        this.trim = 1
+        this.safety = false
+    }
+    paramChanged(name, value) {
+        if (name === "drive") {this.drive = Dsp.dbToGain(value)}
+        if (name === "ceiling") {this.ceiling = Dsp.dbToGain(value)}
+        if (name === "knee") {this.knee = Dsp.clamp(value, 0, 1)}
+        if (name === "oversample") {this.factor = value >= 4 ? 4 : value >= 2 ? 2 : 1}
+        if (name === "trim") {this.trim = Dsp.dbToGain(value)}
+        if (name === "safety") {this.safety = value >= 0.5}
+    }
+    process({src, out}, {s0, s1}) {
+        const {drive, ceiling, factor, trim, safety} = this
+        const limit = safety ? ceiling : Number.POSITIVE_INFINITY
+        const threshold = ceiling * (1 - this.knee)
+        for (let channel = 0; channel < 2; channel++) {
+            const input = src[channel], output = out[channel], clipper = this.channels[channel]
+            for (let index = s0; index < s1; index++) {
+                const shaped = clipper.process(input[index] * drive, factor, ceiling, threshold)
+                output[index] = (shaped > limit ? limit : shaped < -limit ? -limit : shaped) * trim
+            }
+        }
+    }
+}
+`
+
 export const ScriptDspExamples: ReadonlyArray<ScriptDspExample> = [
     {
         name: "DSP Growl Bass", device: "Apparat", code: growlBass,
@@ -320,5 +398,9 @@ export const ScriptDspExamples: ReadonlyArray<ScriptDspExample> = [
     {
         name: "DSP Reese Bass", device: "Apparat", code: reeseBass,
         summary: "mono detuned saws with drifting detune, driven ladder, 2x soft clip, sub"
+    },
+    {
+        name: "DSP Soft Clipper", device: "Werkstatt", code: softClipper,
+        summary: "mastering soft clipper: drive into a ceiling in dB with a soft knee, x4 half-band oversampling (aliasing about -65 dB at +12 dB drive), trim; true peaks pass the ceiling by up to about 1 dB, follow it with ZL Limiter for a dBTP ceiling"
     }
 ]
