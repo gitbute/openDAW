@@ -1,5 +1,5 @@
-import {Arrays, int, isDefined, Optional, Terminable, UUID} from "@opendaw/lib-std"
-import {applyUpdateTasks, BoxGraph, Update, UpdateTask} from "@opendaw/lib-box"
+import {Arrays, int, isDefined, Optional, Terminable, tryCatch, UUID} from "@opendaw/lib-std"
+import {applyUpdateTasks, BoxGraph, optimizeUpdates, Update, UpdateTask} from "@opendaw/lib-box"
 import {BoxIO} from "@opendaw/studio-boxes"
 import type {Project} from "@opendaw/studio-core"
 
@@ -87,13 +87,43 @@ export namespace ScriptEdits {
         }
     }
 
-    // Replays a script's edits as one undo step, refusing when the graph is not the one the script read.
+    // A replay that threw; restored tells whether the graph is back exactly where it was before the replay.
+    export class ApplyFailure extends Error {
+        readonly reason: unknown
+        readonly restored: boolean
+
+        constructor(reason: unknown, restored: boolean) {
+            super(reason instanceof Error ? reason.message : String(reason))
+            this.reason = reason
+            this.restored = restored
+        }
+    }
+
+    // A listener throwing while the graph finalizes leaves the transaction committed but unrecorded, so undo it by hand.
+    const restore = (boxGraph: BoxGraph, origin: Int8Array, recorded: ReadonlyArray<Update>): boolean => {
+        if (boxGraph.inTransaction()) {boxGraph.abortTransaction()}
+        if (Arrays.equals(boxGraph.checksum(), origin)) {return true}
+        const reverted = tryCatch(() => {
+            boxGraph.beginTransaction()
+            optimizeUpdates(recorded).toReversed().forEach(update => update.inverse(boxGraph))
+            boxGraph.endTransaction()
+        })
+        if (reverted.status === "failure" && boxGraph.inTransaction()) {boxGraph.abortTransaction()}
+        return Arrays.equals(boxGraph.checksum(), origin)
+    }
+
+    // Replays a script's edits as one undo step or not at all, refusing when the graph is not the one the script read.
     export const apply = (target: Target, updates: ReadonlyArray<UpdateTask<BoxIO.TypeMap>>, checksum: Int8Array,
                           watch?: Watch): boolean => {
         const {boxGraph, editing} = target
         if (!Arrays.equals(boxGraph.checksum(), checksum)
             && !(isDefined(watch) && watch.boxGraph === boxGraph && watch.accepts(checksum, updates))) {return false}
-        editing.modify(() => applyUpdateTasks(boxGraph, updates))
+        const origin = boxGraph.checksum()
+        const recorded: Array<Update> = []
+        const recording = boxGraph.subscribeToAllUpdates({onUpdate: (update: Update) => recorded.push(update)})
+        const replayed = tryCatch(() => editing.modify(() => applyUpdateTasks(boxGraph, updates)))
+        recording.terminate()
+        if (replayed.status === "failure") {throw new ApplyFailure(replayed.error, restore(boxGraph, origin, recorded))}
         target.loadScriptDevices()
         return true
     }

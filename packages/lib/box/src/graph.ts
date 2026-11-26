@@ -353,18 +353,23 @@ export class BoxGraph<BoxMap = any> {
                 }
             })
         })
-        // a listener that throws must not leave the graph in a transaction forever
-        const notified = tryCatch(() => this.#pointerTransactionState.values()
+        // a listener that throws must neither leave the graph in a transaction nor starve the other listeners
+        const failures: Array<unknown> = []
+        const notify = (procedure: () => void): void => {
+            const result = tryCatch(procedure)
+            if (result.status === "failure") {failures.push(result.error)}
+        }
+        this.#pointerTransactionState.values()
             .toSorted((a, b) => a.index - b.index)
             .forEach(({pointer, initial, final}) => {
                 if (!initial.equals(final)) {
-                    initial.ifSome(address => this.findVertex(address).unwrapOrUndefined()?.pointerHub.onRemoved(pointer))
-                    final.ifSome(address => this.findVertex(address).unwrapOrUndefined()?.pointerHub.onAdded(pointer))
+                    initial.ifSome(address => notify(() => this.findVertex(address).unwrapOrUndefined()?.pointerHub.onRemoved(pointer)))
+                    final.ifSome(address => notify(() => this.findVertex(address).unwrapOrUndefined()?.pointerHub.onAdded(pointer)))
                 }
-            }))
+            })
         this.#pointerTransactionState.clear()
         this.#inTransaction = false
-        if (notified.status === "failure") {throw notified.error}
+        if (failures.length > 0) {throw failures[0]}
         while (this.#finalizeTransactionObservers.length > 0) {
             this.#finalizeTransactionObservers.splice(0).forEach(observer => observer())
             if (this.#finalizeTransactionObservers.length > 0) {
