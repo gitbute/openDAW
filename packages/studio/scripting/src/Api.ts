@@ -1869,7 +1869,7 @@ export interface AudioUnit extends MIDIEffectHost, AudioEffectHost {
     mute: boolean
     /** Solo. Automatable */
     solo: boolean
-    /** Position in the project (instruments first, then aux, groups, output) */
+    /** Position in the project (instruments and groups first, then aux, output) */
     readonly index: int
     /** All tracks ordered by index */
     readonly tracks: ReadonlyArray<AnyTrack>

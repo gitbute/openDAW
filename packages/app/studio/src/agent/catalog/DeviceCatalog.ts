@@ -1,12 +1,12 @@
 import {Func, isDefined, Option} from "@opendaw/lib-std"
 import {ScriptDsp} from "@opendaw/studio-adapters"
-import type {CodeEditorExample} from "@/ui/code-editor/CodeEditorState"
+import type {ScriptExample} from "./ScriptExamples"
 import {Declaration, DeclarationIndex, DeclarationMember, Declarations} from "./Declarations"
 import {DeviceCategory, DeviceProbe, ProbedField} from "./DeviceProbe"
 
 export type ScriptDeviceDocs = {
     readonly guide: string
-    readonly examples: ReadonlyArray<CodeEditorExample>
+    readonly examples: ReadonlyArray<ScriptExample>
 }
 
 export type DeviceEntry = {

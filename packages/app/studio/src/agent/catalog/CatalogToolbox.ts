@@ -14,9 +14,6 @@ import guide09 from "@opendaw/studio-scripting/guide/09-cookbook.md?raw"
 import apparatGuide from "@/ui/devices/instruments/apparat-starter-prompt.txt?raw"
 import werkstattGuide from "@/ui/devices/audio-effects/werkstatt-starter-prompt.txt?raw"
 import spielwerkGuide from "@/ui/devices/midi-effects/spielwerk-starter-prompt.txt?raw"
-import {ApparatExamples} from "@/ui/devices/instruments/apparat-examples"
-import {WerkstattExamples} from "@/ui/devices/audio-effects/werkstatt-examples"
-import {SpielwerkExamples} from "@/ui/devices/midi-effects/spielwerk-examples"
 import {TubularCartridges} from "@/ui/devices/instruments/TubularDeviceEditor/TubularCartridges"
 import type {StudioService} from "@/service/StudioService"
 import {ApiReference, GuideChapter} from "./ApiReference"
@@ -24,6 +21,7 @@ import {DeviceCatalog, ManualLoader, ScriptDeviceDocs} from "./DeviceCatalog"
 import {AssetSources} from "./AssetCatalog"
 import {CatalogTools} from "./CatalogTools"
 import {ScriptAssetHost} from "./ScriptAssetHost"
+import {ApparatExamples, SpielwerkExamples, WerkstattExamples} from "./ScriptExamples"
 
 const GuideFiles: ReadonlyArray<[string, string]> = [
     ["01-getting-started", guide01], ["02-time-and-units", guide02], ["03-project-tree", guide03],

@@ -31,7 +31,7 @@ describe("script load meter", () => {
         let clock = 0
         const meter = new ScriptLoadMeter(() => clock, 48000, 128, 0)
         const memory = new WebAssembly.Memory({initial: 1})
-        const engine: ScriptEngine = {host_resolve_sample: () => 0, input_reserve: () => 0}
+        const engine: ScriptEngine = {host_resolve_sample: () => 0, host_resolve_input: () => 0, input_reserve: () => 0, host_harmony_at: () => {}}
         const uuid = UUID.generate()
         new Uint8Array(memory.buffer, 0, 16).set(uuid)
         const key = UUID.toString(uuid)

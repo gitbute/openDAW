@@ -24,12 +24,17 @@ const picRustflags = [
 ].join(" ")
 const deviceToolchain = process.env.DEVICE_TOOLCHAIN ?? "nightly"
 const deviceCrates = [
-    "device-cubed", "device-autotune", "device-revamp", "device-pitch", "device-arpeggio",
-    "device-zeitgeist", "device-tidal", "device-vaporisateur", "device-neon", "device-tubular", "device-nano",
-    "device-delay", "device-playfield-sample", "device-gate", "device-werkstatt", "device-apparat",
-    "device-spielwerk", "device-waveshaper", "device-crusher", "device-fold", "device-stereo-tool",
-    "device-velocity", "device-maximizer", "device-compressor", "device-reverb", "device-dattorro-reverb",
-    "device-convolver", "device-soundfont", "device-vocoder", "device-neural-amp",
+    "device-korpus", "device-cubed", "device-autotune", "device-revamp", "device-pitch", "device-note-filter",
+    "device-scale-matrix", "device-arpeggio", "device-zeitgeist", "device-tidal", "device-vaporisateur",
+    "device-neon", "device-tubular", "device-nano", "device-delay", "device-playfield-sample", "device-gate",
+    "device-werkstatt", "device-apparat", "device-spielwerk", "device-waveshaper", "device-crusher", "device-fold",
+    "device-stereo-tool", "device-velocity", "device-maximizer", "device-compressor", "device-reverb",
+    "device-dattorro-reverb", "device-convolver", "device-soundfont", "device-vocoder", "device-neural-amp",
+    "device-wclap", "device-wclap-instrument", "device-wclap-midi",
+]
+const wasmOptFeatures = [
+    "--enable-bulk-memory", "--enable-mutable-globals", "--enable-simd", "--enable-sign-ext",
+    "--enable-nontrapping-float-to-int", "--enable-multivalue", "--enable-reference-types",
 ]
 
 const run = (command, args, env = {}) => {
@@ -47,7 +52,8 @@ const wasmOptAvailable = () => spawnSync("wasm-opt", ["--version"], {stdio: "ign
 
 const main = () => {
     run("cargo", ["rustc", "-p", "engine", "--release", "--target", target, "--",
-        "-C", "link-arg=--import-memory", "-C", "link-arg=--import-table", ...sharedLinkArgs], {RUSTFLAGS: simd})
+        "-C", "link-arg=--import-memory", "-C", "link-arg=--import-table", ...sharedLinkArgs, "-C", "strip=debuginfo"],
+        {RUSTFLAGS: simd})
     run("cargo", ["build", "-p", "stretch-wasm", "--release", "--target", target], {RUSTFLAGS: simd})
 
     for (const crate of deviceCrates) {
@@ -61,11 +67,14 @@ const main = () => {
         for (const module of modules) {
             const input = path.join(output, `${module}.wasm`)
             const optimized = `${input}.opt.${process.pid}`
-            run("wasm-opt", [
-                "-Oz", "--enable-bulk-memory", "--enable-mutable-globals", "--enable-simd",
-                "--enable-sign-ext", "--enable-nontrapping-float-to-int", "--enable-multivalue",
-                "--enable-reference-types", input, "-o", optimized,
-            ])
+            if (module === "engine") {
+                // the engine keeps its function names until they are written to engine.symbols (crash stacks)
+                run("wasm-opt", ["-Oz", ...wasmOptFeatures, input, "-o", optimized,
+                    `--symbolmap=${path.join(output, "engine.symbols")}`])
+                run("wasm-opt", [...wasmOptFeatures, "--strip-debug", optimized, "-o", optimized])
+            } else {
+                run("wasm-opt", ["-Oz", ...wasmOptFeatures, input, "-o", optimized])
+            }
             rmSync(input, {force: true})
             renameSync(optimized, input)
         }

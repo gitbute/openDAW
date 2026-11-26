@@ -35,10 +35,11 @@ export namespace ScriptMixdown {
             return OfflineEngineRenderer.start(project, Option.None, progress, abortSignal, sampleRate)
         }
         const exportConfiguration = isDefined(units) ? Option.wrap(configuration(project, units)) : Option.None
-        const {boxGraph, timelineBox: {loopArea: {enabled}}, rootBoxAdapter} = project
+        const {boxGraph, timelineBox: {loopArea: {enabled}, markerTrack}, rootBoxAdapter} = project
         boxGraph.beginTransaction()
         if (isDefined(units)) {rootBoxAdapter.audioUnits.adapters().forEach(unit => unit.box.solo.setValue(false))}
         enabled.setValue(false)
+        markerTrack.enabled.setValue(false)
         boxGraph.endTransaction()
         if (!isDefined(range)) {
             const audio = await OfflineEngineRenderer.start(project, exportConfiguration, progress, abortSignal, sampleRate)

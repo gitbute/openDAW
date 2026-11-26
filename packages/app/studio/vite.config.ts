@@ -73,13 +73,11 @@ export default defineConfig(({command}) => {
                 // Allow serving files from the entire workspace
                 allow: [resolve(__dirname, "../../../")]
             },
-            proxy: {
-                "/manuals": {target: `${certsExist ? "https" : "http"}://localhost:8081`, secure: false}
-            },
             hmr: {
                 overlay: false
             },
             proxy: {
+                "/manuals": {target: `${certsExist ? "https" : "http"}://localhost:8081`, secure: false},
                 "/codex-app-server": {
                     target: "ws://127.0.0.1:4500",
                     ws: true,
