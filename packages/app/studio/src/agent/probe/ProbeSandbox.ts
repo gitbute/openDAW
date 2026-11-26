@@ -1,4 +1,4 @@
-import {int, isDefined, Optional, tryCatch} from "@opendaw/lib-std"
+import {int, isDefined, Optional} from "@opendaw/lib-std"
 import {PPQN} from "@opendaw/lib-dsp"
 import {Promises} from "@opendaw/lib-runtime"
 import {ProjectSkeleton} from "@opendaw/studio-adapters"
@@ -28,19 +28,19 @@ export namespace ProbeSandbox {
     export const barsFor = (seconds: number, bpm: number): int => Math.max(1, Math.ceil(seconds / (240 / bpm) - 1e-9))
 
     // the +12 dB Werkstatt after the generator: Apparat output is limited at 0 dBFS
-    export const build = (host: ScriptHostProtocol, env: ProjectEnv, plans: ReadonlyArray<ProbePlan>,
-                          effects: ReadonlyArray<EffectSpec>, bpm: number, bars: int): Project => {
+    export const build = async (host: ScriptHostProtocol, env: ProjectEnv, plans: ReadonlyArray<ProbePlan>,
+                                effects: ReadonlyArray<EffectSpec>, bpm: number, bars: int): Promise<Project> => {
         const scripted = new ProjectImpl(host, ProjectSkeleton.empty({createDefaultUser: true, createOutputMaximizer: false}), "Probe")
         scripted.bpm = bpm
-        plans.forEach(({test, segment}) => {
+        for (const {test, segment} of plans) {
             const unit = scripted.addInstrumentUnit("Apparat", {label: unitLabel(test)})
             unit.instrument.code = ProbeSignals.generatorCode(segment)
             unit.addAudioEffect("Werkstatt").code = ProbeSignals.PreGainCode
-            effects.forEach((effect, index) => AuditionSandbox.addEffect(unit, effect, index))
+            for (const [index, effect] of effects.entries()) {await AuditionSandbox.addEffect(host, unit, effect, index)}
             const track = unit.noteTracks.at(0) ?? unit.addNoteTrack()
             track.addRegion({position: 0, duration: bars * PPQN.Bar})
                 .addEvents([{pitch: 60, velocity: 1, position: 0, duration: bars * PPQN.Bar}])
-        })
+        }
         const skeleton = ProjectSkeleton.decode(ProjectSkeleton.encode(scripted.context.skeleton.boxGraph))
         return Project.fromSkeleton(env, skeleton)
     }
@@ -67,8 +67,8 @@ export namespace ProbeSandbox {
         const failure = (error: string): ProbeOutcome => ({label, stems: undefined, error, deviceErrors: [], warnings: []})
         const seconds = Math.max(...plans.map(plan => plan.seconds))
         const bars = barsFor(seconds, bpm)
-        const built = tryCatch(() => build(host, env(), plans, effects, bpm, bars))
-        if (built.status === "failure") {return failure(`Setup failed: ${AuditionSandbox.describeError(built.error)}`)}
+        const built = await Promises.tryCatch(build(host, env(), plans, effects, bpm, bars))
+        if (built.status === "rejected") {return failure(`Setup failed: ${AuditionSandbox.describeError(built.error)}`)}
         const project = built.value
         const scriptErrors = AuditionSandbox.scriptErrors(project)
         if (scriptErrors.length > 0) {

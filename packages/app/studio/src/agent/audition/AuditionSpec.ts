@@ -45,7 +45,7 @@ export namespace AuditionSpec {
     const paramsSchema = (subject: string): JsonObject => ({
         type: "array",
         maxItems: MaxParams,
-        description: `${subject} settings. 'path' is a property path exactly as device_reference lists it (e.g. 'cutoff', 'lfo.rate', 'oscillators.1.volume'); for Apparat/Werkstatt it is a '// @param' label and 'value' is in the param's own unit.`,
+        description: `${subject} settings. 'path' is a property path exactly as device_reference lists it (e.g. 'cutoff', 'lfo.rate', 'oscillators.1.volume'); for Apparat/Werkstatt it is a '// @param' label and 'value' is in the param's own unit; for a WebCLAP it is a parameter path, label or id (device_reference wclap:<clapId>) and a string 'value' is read by the plugin ('-12 dB', 'Saw').`,
         items: {
             type: "object",
             additionalProperties: false,
@@ -58,8 +58,8 @@ export namespace AuditionSpec {
     })
 
     const soundProperties = (subject: string): JsonObject => ({
-        device: {type: "string", description: "Instrument key as device_reference lists it (e.g. 'Apparat', 'Vaporisateur', 'Nano'). Optional when 'preset' is given."},
-        preset: {type: "string", description: "Preset uuid from browse; loaded first, then 'code' and 'params' apply on top."},
+        device: {type: "string", description: "Instrument key as device_reference lists it (e.g. 'Apparat', 'Vaporisateur', 'Nano') or a WebCLAP instrument 'wclap:<clapId>'. Optional when 'preset' is given."},
+        preset: {type: "string", description: "Preset uuid from browse (for a WebCLAP: one of its own preset names); loaded first, then 'code' and 'params' apply on top."},
         code: {type: "string", description: "Apparat script source (the same code you would assign to apparat.code)."},
         params: paramsSchema(subject)
     })
@@ -80,7 +80,7 @@ export namespace AuditionSpec {
                 type: "object",
                 additionalProperties: false,
                 properties: {
-                    device: {type: "string", description: "Audio effect key as device_reference lists it (e.g. 'Reverb', 'Werkstatt')."},
+                    device: {type: "string", description: "Audio effect key as device_reference lists it (e.g. 'Reverb', 'Werkstatt') or a WebCLAP effect 'wclap:<clapId>'."},
                     code: {type: "string", description: "Werkstatt script source."},
                     params: paramsSchema("Effect")
                 },

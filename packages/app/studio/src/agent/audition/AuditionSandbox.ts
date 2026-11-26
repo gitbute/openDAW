@@ -4,6 +4,7 @@ import {ProjectSkeleton, ScriptCompiler} from "@opendaw/studio-adapters"
 import {ApparatDeviceBox, WerkstattDeviceBox} from "@opendaw/studio-boxes"
 import {
     AnyDevice,
+    AnyWclapDevice,
     ApiImpl,
     Apparat,
     AudioEffects,
@@ -65,9 +66,31 @@ export namespace AuditionSandbox {
         })
     }
 
-    export const addEffect = (unit: InstrumentAudioUnit, {device, code, params}: EffectSpec, index: int): void => {
-        const effect = unit.addAudioEffect(device as keyof AudioEffects)
+    const isWclap = (device: string): device is `wclap:${string}` => device.startsWith("wclap:")
+
+    // a WebCLAP loads for the sandbox (an instance of its own), its parameters by path, label or id, a text through the plugin
+    const applyWclapParams = async (device: AnyWclapDevice, settings: ReadonlyArray<ParamSetting>, subject: string): Promise<void> => {
+        await device.ready()
+        for (const {path, value} of settings) {
+            const parameter = tryCatch(() => device.parameter(path))
+            if (parameter.status === "failure") {return panic(`${subject}: ${describeError(parameter.error)}`)}
+            if (typeof value === "string") {
+                await parameter.value.setText(value)
+            } else {
+                parameter.value.value = Number(value)
+            }
+        }
+    }
+
+    export const addEffect = async (host: ScriptHostProtocol, unit: InstrumentAudioUnit, {device, code, params}: EffectSpec,
+                                    index: int): Promise<void> => {
         const subject = `effects[${index}] (${device})`
+        if (isWclap(device)) {
+            const plugin = await new ApiImpl(host).add(device, unit)
+            if (plugin.key !== "Wclap") {return panic(`${subject} is not an audio effect`)}
+            return applyWclapParams(plugin, params, subject)
+        }
+        const effect = unit.addAudioEffect(device as keyof AudioEffects)
         if (isDefined(code)) {
             if (effect.key !== "Werkstatt") {return panic(`${subject}: 'code' needs a Werkstatt effect`)}
             effect.code = code
@@ -85,10 +108,19 @@ export namespace AuditionSandbox {
         })))
     }
 
-    export const build = async (host: ScriptHostProtocol, env: ProjectEnv, {sound, effects, notes, bpm, bars}: SandboxSpec): Promise<Project> => {
-        const {device, preset, code, params} = sound
-        const scripted = new ProjectImpl(host, ProjectSkeleton.empty({createDefaultUser: true, createOutputMaximizer: false}), "Audition")
-        scripted.bpm = bpm
+    // a WebCLAP instrument: 'preset' names one of the plugin's own presets, params by path, label or id
+    const wclapUnit = async (host: ScriptHostProtocol, scripted: ProjectImpl, device: `wclap:${string}`,
+                             {preset, code, params}: SoundSpec): Promise<InstrumentAudioUnit> => {
+        if (isDefined(code)) {return panic(`'code' needs an Apparat instrument, the sound is ${device}`)}
+        const plugin = await new ApiImpl(host).add(device, scripted)
+        if (plugin.key !== "Wclap" || plugin.audioUnit.kind !== "instrument") {return panic(`${device} is not an instrument`)}
+        plugin.audioUnit.label = UnitLabel
+        if (isDefined(preset)) {await plugin.loadPreset(preset)}
+        await applyWclapParams(plugin, params, `params (${device})`)
+        return plugin.audioUnit
+    }
+
+    const stockUnit = async (host: ScriptHostProtocol, scripted: ProjectImpl, {device, preset, code, params}: SoundSpec): Promise<InstrumentAudioUnit> => {
         const unit = scripted.addInstrumentUnit((device ?? "Vaporisateur") as keyof Instruments, {label: UnitLabel})
         if (isDefined(preset)) {await new ApiImpl(host).applyPreset(unit, preset)}
         const instrument = unit.instrument
@@ -98,7 +130,15 @@ export namespace AuditionSandbox {
         }
         if (instrument.key === "Apparat" && instrument.code.trim().length === 0) {return panic("Apparat needs 'code'")}
         applyParams(instrument, params, `params (${instrument.key})`)
-        effects.forEach((effect, index) => addEffect(unit, effect, index))
+        return unit
+    }
+
+    export const build = async (host: ScriptHostProtocol, env: ProjectEnv, {sound, effects, notes, bpm, bars}: SandboxSpec): Promise<Project> => {
+        const scripted = new ProjectImpl(host, ProjectSkeleton.empty({createDefaultUser: true, createOutputMaximizer: false}), "Audition")
+        scripted.bpm = bpm
+        const {device} = sound
+        const unit = isDefined(device) && isWclap(device) ? await wclapUnit(host, scripted, device, sound) : await stockUnit(host, scripted, sound)
+        for (const [index, effect] of effects.entries()) {await addEffect(host, unit, effect, index)}
         addNotes(unit, notes, bars)
         const skeleton = ProjectSkeleton.decode(ProjectSkeleton.encode(scripted.context.skeleton.boxGraph))
         return Project.fromSkeleton(env, skeleton)
