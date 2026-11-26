@@ -23,7 +23,7 @@ import {ApiReference, GuideChapter} from "./ApiReference"
 import {AssetCatalog, AssetSources, DeviceRole, WclapSource} from "./AssetCatalog"
 import {DeviceCatalog, ManualSummary} from "./DeviceCatalog"
 import {CatalogTools} from "./CatalogTools"
-import {CatalogCards} from "./CatalogCards"
+import {CatalogCards, WclapCardParameters} from "./CatalogCards"
 import {CatalogResolver, ResolverSources} from "./CatalogResolver"
 import {CatalogPalette} from "./CatalogPalette"
 
@@ -168,7 +168,10 @@ const resolverSources: ResolverSources = {
 const cards = new CatalogCards({
     wclaps: sources.wclaps, scripts: sources.scripts, loadScript: resolverSources.loadScript,
     describePlugin: async ({wclap: {info: {clapId}}}) => clapId === "com.acme.verb"
-        ? Option.wrap({parameters: [{path: "Decay", id: 7, value: 2, text: "2.0 s", min: 0.1, max: 20, default: 2}], presets: ["Hall"]})
+        ? Option.wrap({parameters: [{path: "Decay", id: 7, value: 2, text: "2.0 s", min: 0.1, max: 20, default: 2},
+            {path: "Filter/Type", id: 9, value: 1, text: "LP", min: 0, max: 2, default: 0, kind: "enum", steps: "0=HP|1=LP|2=BP"},
+            {path: "FX A1 -#3032550496", id: 3032550496, value: 0, min: 0, max: 1, default: 0},
+            {path: "FX A1 -#3032550497", id: 3032550497, value: 0, min: 0, max: 1, default: 0}], presets: ["Hall"]})
         : Option.None
 }, [{slug: "grooves", title: "Grooves", markdown: "# Grooves\n\nShuffle and swing."}])
 
@@ -365,6 +368,21 @@ describe("CatalogCards", () => {
         expect((await cards.card("wclap:nope")).isEmpty()).toBe(true)
     })
 
+    it("hides placeholder slots, searches parameters by name, module or value text and lists enum values", async () => {
+        const verb = (await cards.card("wclap:com.acme.verb")).unwrap()
+        expect(verb).not.toContain("FX A1")
+        expect(verb).toContain("2 unnamed placeholder slots hidden")
+        expect(verb).toContain("- Filter/Type [9]: 1 \"LP\" (0..2, default 0) enum {0=HP|1=LP|2=BP}")
+        const filter = (await cards.card("wclap:com.acme.verb", "filter")).unwrap()
+        expect(filter).toContain("parameters matching 'filter'")
+        expect(filter).toContain("Filter/Type")
+        expect(filter).not.toContain("- Decay")
+        expect((await cards.card("wclap:com.acme.verb", "bp|decay")).unwrap()).toMatch(/- Decay[\s\S]*- Filter\/Type/)
+        expect((await cards.card("wclap:com.acme.verb", "chorus")).unwrap()).toContain("none of 4 matches 'chorus'")
+        expect(WclapCardParameters.isPlaceholder({path: "Osc 1/Pitch"})).toBe(false)
+        expect(WclapCardParameters.isPlaceholder({path: "Param 12"})).toBe(true)
+    })
+
     it("renders community script cards with their declarations, project scripts with their source", async () => {
         const wobble = (await cards.card("community:tape-wobble")).unwrap()
         expect(wobble).toContain("author: Ada | tags: lo-fi, modulation")
@@ -506,6 +524,12 @@ describe("DeviceCatalog", () => {
         expect(card).toContain("## DSP library")
         expect(card).toContain("new Dsp.WavetableOsc(table)")
         expect(card).toContain("DSP Growl Bass")
+    })
+
+    it("states the Maximizer's ceiling limits and documents the soft clipper for Werkstatt", () => {
+        expect(cardOf("Maximizer")).toMatch(/0 dBFS sample peak.*not oversampled.*ZL Limiter/)
+        expect(ScriptDsp.reference("Werkstatt")).toContain("DSP Soft Clipper")
+        expect(cardOf("Compressor")).not.toContain("limits:")
     })
 
     it("appends the declarations of part types a device exposes", () => {

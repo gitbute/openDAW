@@ -204,6 +204,23 @@ describe("AgentScriptRunner", () => {
         expect(live.editing.canUndo()).toBe(false)
     })
 
+    it("reports units a run renamed and solo it left on", async () => {
+        const result = await new AgentScriptRunner(createLive().environment()).run({
+            code: [
+                "const project = await openDAW.getProject()",
+                "const kick = project.addInstrumentUnit('Apparat')",
+                "const bass = project.addInstrumentUnit('Vaporisateur', {label: 'Bass'})",
+                "bass.solo = true"
+            ].join("\n"),
+            apply: false
+        })
+        expect(result.ok).toBe(true)
+        expect(result.notices).toEqual(["left soloed: 'Bass'; every render and the user hear only them until unsoloed"])
+        const json = await createRunScriptTool(new AgentScriptRunner(createLive().environment()))
+            .execute({code: "const project = await openDAW.getProject()\nproject.bpm = 99", apply: false})
+        expect(JSON.stringify(json.content)).not.toContain("notices")
+    })
+
     it("keeps openInStudio() inside the script to the same single undo step", async () => {
         const live = createLive()
         const before = live.bpm()

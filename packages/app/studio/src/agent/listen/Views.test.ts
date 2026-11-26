@@ -6,6 +6,7 @@ import {ViewContext, ViewKit} from "./ViewKit"
 import {Spectrogram} from "./SpectrogramView"
 import {Loudness} from "./LoudnessView"
 import {PianoRoll, PianoRollNote} from "./PianoRollView"
+import {Overlay} from "./OverlayView"
 
 const SampleRate = 48_000
 
@@ -213,5 +214,29 @@ describe("PianoRoll", () => {
         PianoRoll.draw(context, notes, range, 1024, 512)
         expect(texts).toEqual(expect.arrayContaining(["Bass", "Keys", "Lead", "C2", "C4", "1", "4"]))
         expect(texts.some(text => text.includes("3 notes"))).toBe(true)
+    })
+})
+
+describe("Overlay", () => {
+    const frames = 4 * 2 * SampleRate
+    const stems: ReadonlyArray<AgentRenderStem> = [
+        {label: "Kick", unitUuid: "a", channels: [sine(50, 0.8, frames)], silent: false, feeds: []},
+        {label: "Bass", unitUuid: "b", channels: [sine(100, 0.4, frames)], silent: false, feeds: []}
+    ]
+    it("shows the first bar of a whole render and a focused one as it is, with the beat grid", () => {
+        const render = createRender(stems, stems[0].channels, 4)
+        expect(Overlay.windowOf(render, frames)).toEqual({startFrame: 0, endFrame: 2 * SampleRate})
+        expect(Overlay.windowOf({...render, offsetSeconds: 1}, frames)).toEqual({startFrame: 0, endFrame: frames})
+        expect(Overlay.beats(render, {startFrame: 0, endFrame: 2 * SampleRate}).map(({label}) => label)).toEqual(["1.1", "1.2", "1.3", "1.4"])
+    })
+    it("draws every listed channel on one axis, band-limited with envelopes, and skips unknown ones", () => {
+        const render = createRender(stems, stems[0].channels, 4)
+        const channels = Overlay.channelsOf(render, ["Kick", "bass", "Pad"], [30, 120])
+        expect(channels.map(({label}) => label)).toEqual(["Kick", "bass"])
+        const {context, texts} = createRecorder()
+        Overlay.draw(context, render, channels, [30, 120], 1024, 384, "Kick vs Bass")
+        expect(texts.some(text => text.startsWith("Kick vs Bass - 30-120 Hz band-limited, with envelopes - 2000 ms"))).toBe(true)
+        expect(texts.some(text => text.startsWith("Kick -"))).toBe(true)
+        expect(texts).toEqual(expect.arrayContaining(["1.1", "1.4", "0", "1000"]))
     })
 })

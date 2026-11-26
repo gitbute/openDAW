@@ -1,9 +1,9 @@
-import {asInstanceOf, int, isNull, Nullable, panic, tryCatch} from "@opendaw/lib-std"
+import {asInstanceOf, int, isDefined, isNull, Nullable, panic, tryCatch} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
 import {AudioData} from "@opendaw/lib-dsp"
 import {UpdateTask} from "@opendaw/lib-box"
 import {BoxIO} from "@opendaw/studio-boxes"
-import {AnyAudioUnit, AnyDevice, AnyWclapDevice, Api, Project, Sample, Tubular} from "../Api"
+import {AnyAudioUnit, AnyDevice, AnyWclapDevice, Api, AudioEffectHost, AudioEffects, Project, Sample, Tubular} from "../Api"
 import {MixdownRequest, ScriptAddition, ScriptHostProtocol, ScriptPreset, ScriptWclapAnswer, ScriptWclapQuery} from "../ScriptHostProtocol"
 import {ScriptExecutionContext} from "../ScriptExecutionProtocol"
 import {ScriptRunner} from "../ScriptRunner"
@@ -60,23 +60,54 @@ class AgentScriptSession implements ScriptHostProtocol {
     }
 }
 
+type UnitState = { readonly uuid: string, readonly label: string, readonly mute: boolean, readonly solo: boolean }
+
+const unitStates = (project: ProjectImpl): ReadonlyArray<UnitState> =>
+    project.audioUnits.map(({uuid, label, mute, solo}) => ({uuid, label, mute, solo}))
+
+export namespace AgentScriptNotices {
+    /** What a run changed on units that other work does not expect: renames, solo and mute left on. */
+    export const compare = (before: ReadonlyArray<UnitState>, after: ReadonlyArray<UnitState>): ReadonlyArray<string> => {
+        const renamed = after.flatMap(unit => {
+            const previous = before.find(entry => entry.uuid === unit.uuid)
+            return isDefined(previous) && previous.label !== unit.label ? [`'${previous.label}' -> '${unit.label}'`] : []
+        })
+        const leftOn = (flag: "mute" | "solo"): ReadonlyArray<string> => after
+            .filter(unit => unit[flag] && !(before.find(entry => entry.uuid === unit.uuid)?.[flag] ?? false))
+            .map(unit => `'${unit.label}'`)
+        const soloed = leftOn("solo"), muted = leftOn("mute")
+        return [
+            ...(renamed.length > 0 ? [`renamed units (a code '// @label' or a label assignment): ${renamed.join(", ")}; find them by the new label`] : []),
+            ...(soloed.length > 0 ? [`left soloed: ${soloed.join(", ")}; every render and the user hear only them until unsoloed`] : []),
+            ...(muted.length > 0 ? [`left muted: ${muted.join(", ")}; unmute them unless that is the intent (listen renders stems without muting)`] : [])
+        ]
+    }
+}
+
 // Every getProject() of one run returns the same copy, so all edits land in a single change set.
 class AgentApi implements Api {
     readonly #api: Api
     #project: Nullable<Promise<ProjectImpl>>
+    #before: ReadonlyArray<UnitState>
 
     constructor(protocol: ScriptHostProtocol) {
         this.#api = new ApiImpl(protocol)
         this.#project = null
+        this.#before = []
     }
 
     get tracked(): Nullable<Promise<ProjectImpl>> {return this.#project}
+    get before(): ReadonlyArray<UnitState> {return this.#before}
 
     newProject(name?: string): Project {return this.#api.newProject(name)}
     hasProject(): Promise<boolean> {return this.#api.hasProject()}
     getProject(): Promise<Project> {
         if (isNull(this.#project)) {
-            this.#project = this.#api.getProject().then(project => asInstanceOf(project, ProjectImpl))
+            this.#project = this.#api.getProject().then(project => {
+                const scripted = asInstanceOf(project, ProjectImpl)
+                this.#before = unitStates(scripted)
+                return scripted
+            })
         }
         return this.#project
     }
@@ -95,11 +126,14 @@ class AgentApi implements Api {
     add(id: `wclap:${string}`, target: Project | AnyAudioUnit, index?: int): Promise<AnyWclapDevice>
     add(id: string, target: Project | AnyAudioUnit, index?: int): Promise<AnyDevice>
     add(id: string, target: Project | AnyAudioUnit, index?: int): Promise<AnyDevice> {return this.#api.add(id, target, index)}
+    findAudioEffect<K extends keyof AudioEffects>(host: AudioEffectHost, key: K, label?: string): Nullable<AudioEffects[K]> {
+        return this.#api.findAudioEffect(host, key, label)
+    }
 }
 
-type Change = Pick<AgentScriptOutcome, "edits" | "invalid">
+type Change = Pick<AgentScriptOutcome, "edits" | "invalid" | "notices">
 
-const Unchanged: Change = {edits: null, invalid: null}
+const Unchanged: Change = {edits: null, invalid: null, notices: []}
 
 export class AgentScriptExecutor implements AgentScriptExecutionProtocol {
     readonly #remote: ScriptHostProtocol
@@ -133,6 +167,7 @@ export class AgentScriptExecutor implements AgentScriptExecutionProtocol {
         const edits = session.takeEdits(project)
         if (isNull(edits)) {return Unchanged}
         const validation = tryCatch(() => project.validate())
-        return {edits, invalid: validation.status === "failure" ? ScriptValues.format(validation.error) : null}
+        const notices = AgentScriptNotices.compare(api.before, unitStates(project))
+        return {edits, invalid: validation.status === "failure" ? ScriptValues.format(validation.error) : null, notices}
     }
 }

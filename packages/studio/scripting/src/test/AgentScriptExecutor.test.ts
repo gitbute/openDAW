@@ -160,4 +160,26 @@ describe("AgentScriptExecutor", () => {
         expect(nothing.returned).toBe("null")
         expect(nothing.edits).toBeNull()
     })
+
+    it("notices renamed units and solo or mute a run leaves on", async () => {
+        const {host, project} = createFixture()
+        project.addInstrumentUnit("Apparat")
+        project.addInstrumentUnit("Vaporisateur", {label: "Bass"})
+        project.addInstrumentUnit("Vaporisateur", {label: "Pad"}).mute = true
+        project.openInStudio()
+        const outcome = await new AgentScriptExecutor(host).executeAgentScript(`
+            const project = await openDAW.getProject();
+            project.findInstrumentUnit("Apparat").instrument.code = "// @label Kick\\nclass Processor {}";
+            project.findInstrumentUnit("Bass").solo = true;
+            project.findInstrumentUnit("Pad").mute = true;
+            project.addInstrumentUnit("Nano", {label: "Hat"}).mute = true;`, context)
+        expect(outcome.error).toBeNull()
+        expect(outcome.notices).toEqual([
+            "renamed units (a code '// @label' or a label assignment): 'Apparat' -> 'Kick'; find them by the new label",
+            "left soloed: 'Bass'; every render and the user hear only them until unsoloed",
+            "left muted: 'Hat'; unmute them unless that is the intent (listen renders stems without muting)"
+        ])
+        const quiet = await new AgentScriptExecutor(liveHost()).executeAgentScript(`(await openDAW.getProject()).bpm = 90;`, context)
+        expect(quiet.notices).toEqual([])
+    })
 })

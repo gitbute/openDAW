@@ -26,6 +26,7 @@ export type ScriptRunResult = {
     returned: JsonValue
     applied: boolean
     changeSummary: ReadonlyArray<string>
+    notices: ReadonlyArray<string>
     plugins: ReadonlyArray<JsonObject>
 }
 
@@ -40,7 +41,7 @@ export interface AgentScriptEnvironment extends Terminable {
 }
 
 const Initial: ScriptRunResult = {
-    ok: false, stage: "typecheck", diagnostics: [], error: null, logs: [], returned: null, applied: false, changeSummary: [],
+    ok: false, stage: "typecheck", diagnostics: [], error: null, logs: [], returned: null, applied: false, changeSummary: [], notices: [],
     plugins: []
 }
 
@@ -107,7 +108,7 @@ export class AgentScriptRunner implements Terminable {
         const executed = await Promises.tryCatch(this.#environment.execute(js, this.#environment.context()))
         watch?.terminate()
         if (executed.status === "rejected") {return failure("runtime", messageOf(executed.error))}
-        const {logs, returned, error, invalid, edits} = executed.value
+        const {logs, returned, error, invalid, edits, notices} = executed.value
         if (isDefined(error)) {
             const {line, column} = error
             const position = isDefined(line) ? sourceMap.mapOr(map => map.originalPosition(line, column), undefined) : undefined
@@ -118,7 +119,7 @@ export class AgentScriptRunner implements Terminable {
         const target = this.#environment.target()
         const changeSummary = isNull(edits) ? []
             : target.mapOr(({boxGraph}) => ScriptEdits.summarize(edits.updates, boxGraph), [])
-        const done: ScriptRunResult = {...Initial, stage: "done", logs, returned: parseReturned(returned), changeSummary}
+        const done: ScriptRunResult = {...Initial, stage: "done", logs, returned: parseReturned(returned), changeSummary, notices}
         const refuse = (message: string): ScriptRunResult => ({...done, stage: "apply", error: {message, line: undefined}})
         if (isDefined(invalid)) {return refuse(`The edited project is invalid, nothing was applied: ${invalid}`)}
         if (!apply || isNull(edits)) {return {...done, ok: true}}

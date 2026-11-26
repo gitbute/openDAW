@@ -1,5 +1,5 @@
 import {beforeAll, describe, expect, it} from "vitest"
-import {FFT} from "@opendaw/lib-dsp"
+import {FFT, TruePeak} from "@opendaw/lib-dsp"
 import {ScriptDsp} from "./ScriptDsp"
 import {ScriptCompiler} from "../ScriptCompiler"
 import {ScriptDeclaration} from "../ScriptDeclaration"
@@ -123,12 +123,12 @@ describe("ScriptDsp linking", () => {
         const reference = ScriptDsp.reference("Apparat")
         ScriptDsp.blocks.forEach(block => expect(block.doc.length).toBeGreaterThan(40))
         expect(reference).toContain("Dsp.link(code)")
-        ScriptDsp.examples.forEach(example => expect(reference).toContain(example.name))
+        ScriptDsp.examples.forEach(example => expect(ScriptDsp.reference(example.device)).toContain(example.name))
     })
 })
 
 describe("ScriptDsp examples compile and render through the script registry", () => {
-    ScriptDsp.examples.forEach(example => {
+    ScriptDsp.examples.filter(example => example.device === "Apparat").forEach(example => {
         it(example.name, () => {
             const uuid = `dsp-example-${example.name.replace(/\W+/g, "-")}`
             const config = {headerTag: "apparat", registryName: "apparatProcessors", functionName: "apparat"}
@@ -162,6 +162,56 @@ describe("ScriptDsp examples compile and render through the script registry", ()
             expect(Math.abs(sum / count)).toBeLessThan(0.01)
             expect(Math.max(...left.map(Math.abs))).toBeLessThan(1e-3)
         })
+    })
+})
+
+describe("DSP Soft Clipper", () => {
+    const example = ScriptDsp.examples.find(entry => entry.name === "DSP Soft Clipper")
+    const createClipper = (params: Record<string, number>) => {
+        const uuid = `dsp-soft-clipper-${Object.values(params).join("-")}`
+        const config = {headerTag: "werkstatt", registryName: "werkstattProcessors", functionName: "werkstatt"}
+        new Function(ScriptCompiler.wrap(config, uuid, 1, ScriptDsp.link(example?.code ?? "")))()
+        const registry = Reflect.get(Reflect.get(globalThis, "openDAW"), "werkstattProcessors")
+        const processor = new registry[uuid].create()
+        ScriptDeclaration.parseParams(example?.code ?? "").forEach(({label, defaultValue}) => processor.paramChanged(label, params[label] ?? defaultValue))
+        return processor
+    }
+    // the signal through the clipper in 128-frame blocks, the first 4800 frames dropped (filters settle)
+    const run = (params: Record<string, number>, signal: (time: number) => number, frames: number = 4800 + 32768): Float32Array => {
+        const processor = createClipper(params)
+        const left = new Float32Array(frames)
+        for (let start = 0; start < frames; start += 128) {
+            const src = new Float32Array(128)
+            for (let index = 0; index < 128; index++) {src[index] = signal((start + index) / SampleRate)}
+            const outL = new Float32Array(128), outR = new Float32Array(128)
+            processor.process({src: [src, src], out: [outL, outR]}, {s0: 0, s1: 128, index: start / 128, bpm: 120, p0: 0, p1: 0, flags: 5})
+            left.set(outL.subarray(0, Math.min(128, frames - start)), start)
+        }
+        return left.subarray(4800)
+    }
+    const sine = (hz: number, amplitude: number) => (time: number) => amplitude * Math.sin(2 * Math.PI * hz * time)
+    const peakOf = (signal: Float32Array): number => signal.reduce((max, value) => Math.max(max, Math.abs(value)), 0)
+    const db = (value: number): number => 20 * Math.log10(value)
+    it("is a Werkstatt example", () => expect(example?.device).toBe("Werkstatt"))
+    it("holds every sample at the ceiling with safety, rings tenths of a dB over without, passes quiet signals unchanged", () => {
+        const music = (time: number) => 0.9 * (0.8 * Math.sin(2 * Math.PI * 97 * time) + 0.2 * Math.sin(2 * Math.PI * 3100 * time))
+        const loud = run({drive: 12, ceiling: -1, safety: 1}, music)
+        expect(db(peakOf(loud))).toBeLessThanOrEqual(-1 + 1e-4)
+        expect(db(peakOf(loud))).toBeGreaterThan(-1.2)
+        const truePeak = db(TruePeak.measure([loud]))
+        const free = run({drive: 12, ceiling: -1, safety: 0}, music)
+        console.info(`Soft Clipper, -1 dB ceiling, +12 dB drive: sample peak ${db(peakOf(loud)).toFixed(2)} dBFS, true peak ${truePeak.toFixed(2)} dBTP; without safety ${db(peakOf(free)).toFixed(2)} dBFS, ${db(TruePeak.measure([free])).toFixed(2)} dBTP`)
+        expect(truePeak).toBeLessThan(0.5)
+        expect(db(peakOf(free))).toBeLessThan(-0.6)
+        expect(db(peakOf(run({drive: 0, ceiling: -1}, sine(997, 0.2))) / 0.2)).toBeCloseTo(0, 1)
+    })
+    it("aliases far less oversampled than at the base rate", () => {
+        const ratio = (oversample: number, safety: number): number =>
+            aliasRatioDb(run({drive: 12, ceiling: -1, oversample, safety}, sine(5003, 0.9)), 5003)
+        const plain = ratio(1, 0), oversampled = ratio(4, 0), held = ratio(4, 1)
+        console.info(`Soft Clipper alias ratio at 5 kHz, +12 dB drive: x1 ${plain.toFixed(1)} dB, x4 ${oversampled.toFixed(1)} dB, x4 with safety ${held.toFixed(1)} dB`)
+        expect(oversampled).toBeLessThan(plain - 20)
+        expect(held).toBeLessThan(plain - 5)
     })
 })
 

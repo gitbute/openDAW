@@ -48,6 +48,14 @@ const Registries: ReadonlyArray<[DeviceCategory, string]> = [
 const BaseInterfaces: ReadonlyArray<string> = ["Device", "Effect", "MIDIEffect", "AudioEffect", "Instrument", "MIDIEffectHost", "AudioEffectHost"]
 const BaseMembers: ReadonlyArray<string> = ["key", "uuid", "label", "enabled", "minimized", "index", "audioUnit", "icon", "remove", "move"]
 
+// limits a card should state that neither the declarations nor the manual spell out
+const DeviceLimits: Readonly<Record<string, string>> = {
+    Maximizer: "limits: the ceiling is fixed at 0 dBFS sample peak and the detector is not oversampled, so inter-sample"
+        + " peaks pass it (true peak up to about +1 dBTP on bright, loud masters) and pulling the output down for true-peak"
+        + " safety costs loudness. For a true-peak ceiling (e.g. -1 dBTP) use the WebCLAP 'ZL Limiter' (browse kind wclap),"
+        + " optionally after the Werkstatt example 'DSP Soft Clipper' (oversampled, ceiling in dB) for extra loudness."
+}
+
 const RedundantRange = /\s*\((?:-?[\d.]+|-inf)\s+to\s+(?:-?[\d.]+|inf)(?:,\s*default [^)]*)?\)/
 const RedundantDefault = /\s*\(default [^)(]*\)$/
 
@@ -138,7 +146,7 @@ export class DeviceCatalog {
 
     #render(entry: DeviceEntry): string {
         const {key, category, interfaceName, summary} = entry
-        const lines: Array<string> = [`# ${key} (${category}, interface ${interfaceName})`, summary]
+        const lines: Array<string> = [`# ${key} (${category}, interface ${interfaceName})`, summary, DeviceLimits[key] ?? ""]
         const device = this.#probe.create(category, key)
         const fields = device.mapOr(created => this.#probe.fields(created), [])
         const numeric = fields.filter(field => field.kind === "float" || field.kind === "int")

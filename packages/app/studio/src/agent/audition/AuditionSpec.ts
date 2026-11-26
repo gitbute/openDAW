@@ -42,7 +42,7 @@ export namespace AuditionSpec {
     export const Patterns: ReadonlyArray<AuditionPattern> = ["sustain", "quarters", "8ths", "16ths", "offbeats", "chord-stabs", "chords", "arp"]
     export const UnsupportedInstruments: ReadonlyArray<string> = ["Tape", "MIDIOutput"]
 
-    const paramsSchema = (subject: string): JsonObject => ({
+    export const paramsSchema = (subject: string): JsonObject => ({
         type: "array",
         maxItems: MaxParams,
         description: `${subject} settings. 'path' is a property path exactly as device_reference lists it (e.g. 'cutoff', 'lfo.rate', 'oscillators.1.volume'); for Apparat/Werkstatt it is a '// @param' label and 'value' is in the param's own unit; for a WebCLAP it is a parameter path, label or id (device_reference wclap:<clapId>) and a string 'value' is read by the plugin ('-12 dB', 'Saw').`,
@@ -161,7 +161,7 @@ export namespace AuditionSpec {
         return Attempts.ok(settings)
     }
 
-    const parseSound = (value: JsonObject, name: string): Attempt<SoundSpec, string> => {
+    export const parseSound = (value: JsonObject, name: string): Attempt<SoundSpec, string> => {
         const {device: deviceValue, preset: presetValue, code: codeValue, params: paramsValue} = value
         const device = optionalString(deviceValue, `${name}.device`)
         if (device.isFailure()) {return Attempts.err(device.failureReason())}

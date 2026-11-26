@@ -280,6 +280,47 @@ describe("Devices", () => {
         expect(spielwerk.parameter("chance").value).toBe(1)
     })
 
+    it("lets '// @label' name a device only while it has its default or previous '@label' name", () => {
+        const {project} = createFixture()
+        const kick = project.addInstrumentUnit("Apparat", {label: "Kick"})
+        kick.instrument.code = "// @label PsyKick\nclass Processor {}"
+        expect(kick.label).toBe("Kick")
+        expect(project.findInstrumentUnit("Kick")).not.toBeNull()
+        const fresh = project.addInstrumentUnit("Apparat")
+        fresh.instrument.code = "// @label Zap\nclass Processor {}"
+        expect(fresh.label).toBe("Zap")
+        fresh.instrument.code = "// @label Zapper\nclass Processor {}"
+        expect(fresh.label).toBe("Zapper")
+        fresh.label = "FX"
+        fresh.instrument.code = "// @label Other\nclass Processor {}"
+        expect(fresh.label).toBe("FX")
+    })
+
+    it("reads script code without the linked DSP library", () => {
+        const {project} = createFixture()
+        const werkstatt = project.addInstrumentUnit("Vaporisateur").addAudioEffect("Werkstatt")
+        const source = "// @param cutoff 1000 20 20000 exp Hz\nclass Processor { constructor() { this.svf = new Dsp.Svf(Dsp.LP) } process() {} }"
+        werkstatt.code = source
+        expect(werkstatt.code.length).toBeGreaterThan(source.length + 200)
+        expect(werkstatt.userCode.trim()).toBe(source)
+        werkstatt.code = werkstatt.userCode
+        expect(werkstatt.userCode.trim()).toBe(source)
+    })
+
+    it("finds audio effects typed by key and label", () => {
+        const {api, project} = createFixture()
+        const bass = project.addInstrumentUnit("Vaporisateur", {label: "Bass"})
+        bass.addAudioEffect("Delay")
+        const first = bass.addAudioEffect("Compressor")
+        const second = bass.addAudioEffect("Compressor")
+        second.label = "Ducker"
+        const found = api.findAudioEffect(bass, "Compressor")
+        expect(found).toBe(first)
+        expect(found?.threshold).toBeTypeOf("number")
+        expect(api.findAudioEffect(bass, "Compressor", "Ducker")).toBe(second)
+        expect(api.findAudioEffect(bass, "Reverb")).toBeNull()
+    })
+
     it("configures samplers", () => {
         const {project} = createFixture()
         const nano = project.addInstrumentUnit("Nano").instrument

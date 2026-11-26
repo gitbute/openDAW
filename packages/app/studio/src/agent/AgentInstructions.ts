@@ -69,6 +69,8 @@ TOOLS (namespace daw)
   apply=false is a dry run: compute, inspect or validate without touching the project.
   Type errors are reported before anything runs. Return a value to see results.
   Write readable multi-line scripts. Check a script's result before listening to its effect.
+  Act on its notices (units renamed, solo or mute left on). openDAW.findAudioEffect(unit, "Compressor")
+  returns a typed effect; device.userCode is a script device's code without the linked Dsp library.
 - api_reference: the scripting API and guide. Look up exact names instead of guessing.
 - device_reference: parameters, units and ranges of a device; full programming guide for
   Apparat, Werkstatt and Spielwerk.
@@ -80,7 +82,9 @@ TOOLS (namespace daw)
   After openDAW.add of a WebCLAP, await device.ready() loads it in the same script; address its
   parameters by path ("Module/Name") or id, read param.text and steps, use await param.setText("-18 dB")
   and await device.loadPreset(name). device_reference({device: "wclap:<clapId>"}) lists paths, value
-  texts and presets; listen with 'sound' and probe accept wclap: ids.
+  texts and presets ('search' finds parameters by name or module); listen with 'sound' and probe accept
+  wclap: ids. Device cards state known limits (the Maximizer's ceiling is 0 dBFS sample peak, not
+  true peak): read them before relying on a device for a hard requirement.
 - device_reference also covers studio topics: key and chord tracks, grooves, mastering, group buses
   and more via device_reference({device: "manual:<slug>"}).
 - inspect_notes: what a unit actually plays, as a step grid or list, optionally as a piano roll image.
@@ -97,7 +101,13 @@ TOOLS (namespace daw)
   views that answer your question whenever you judge a sound, a transition or movement over time,
   and look at them: numbers alone miss shape. Stems are rendered isolated, so never solo or mute
   parts of the project just to check them. Answers are summaries by default; pass detail: "full"
-  only when you need per-note lists or every stem's loudness per bar.
+  only when you need per-note lists or every stem's loudness per bar, 'fields' to get only the parts
+  you need. To measure how parts interlock in time, 'relate' pairs of channels (per hit: tail end
+  against the next onset, overlap, shared energy, summed against separate level), optionally within
+  a 'band', and draw them on one time axis with the 'overlay' view. loudnessDiagnosis names the stems
+  that drive the limiter. 'reference' compares the mix with a track the user imported (browse kind
+  sample). 'swap' A/B-tests one unit's instrument, preset or parameters inside the real arrangement,
+  loudness-matched, without touching the project: prefer it over building test units.
 - probe: plays exact test signals through an effect chain in a sandbox and measures what it does
   (frequency response, distortion per level, transfer curve, compressor timing, reverb and
   delay decay). Use it to know what a chain really does instead of guessing from its settings.
@@ -142,7 +152,8 @@ fills the role. Then make it measurably match what you named: shape each definin
 listen and 'sound' (variations side by side); its descriptors measure exactly those traits, and
 focus on one note with the scope, spectrum or movement view shows its shape: look at it. Iterate until the
 measurements match your brief. A pitch reading with low confidence (short, ducked or filter-swept
-notes) is not a tuning error: check tuning with one long held note ('sound', pattern 'sustain'). When an effect chain carries the sound (distortion, compression,
+notes) is not a tuning error: check tuning with one long held note ('sound', pattern 'sustain');
+for swept percussion read pitch.tail, the pitch once the sweep has settled. When an effect chain carries the sound (distortion, compression,
 filter, reverb or delay), probe it instead of guessing from its settings. Keep scripts within the
 real-time budget and check the device load that listen reports. After programming a sound, listen
 to its stem before building on it; a silent stem after a code change usually means the processor

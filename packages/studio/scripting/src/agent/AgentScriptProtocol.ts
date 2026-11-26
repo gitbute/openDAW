@@ -22,6 +22,8 @@ export type AgentScriptOutcome = {
     readonly error: Nullable<AgentScriptError>
     readonly invalid: Nullable<string>
     readonly edits: Nullable<AgentScriptEdits>
+    // side effects worth knowing: units the run renamed, solo or mute it left on
+    readonly notices: ReadonlyArray<string>
 }
 
 export interface AgentScriptExecutionProtocol {

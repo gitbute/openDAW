@@ -1,0 +1,94 @@
+import {Attempt, Attempts, isDefined, Optional} from "@opendaw/lib-std"
+import type {JsonObject, JsonValue} from "@opendaw/studio-codex"
+import {PitchFlag, PitchNote} from "@/agent/analysis/descriptors/PitchDescriptor"
+
+export const ListenFieldNames = ["loudness", "spectrum", "stereo", "timing", "stems", "masking", "dynamics", "relations",
+    "diagnosis", "reference", "load", "descriptors"] as const
+
+export type ListenField = typeof ListenFieldNames[number]
+
+const MixKeys: Readonly<Record<string, ListenField>> = {
+    lufs: "loudness", lra: "loudness", truePeakDbtp: "loudness", crestDb: "loudness", maxShortTermLufs: "loudness",
+    lufsPerBar: "loudness", rmsPerBar: "loudness", lowRmsPerBar: "loudness", spectrumRegionsDb: "spectrum",
+    thirdOctaveDb: "spectrum", stereoBands: "stereo", timing: "timing", sound: "descriptors"
+}
+
+const AnalysisKeys: Readonly<Record<string, ListenField>> = {
+    masking: "masking", relations: "relations", loudnessDiagnosis: "diagnosis", reference: "reference"
+}
+
+const VariationKeys: Readonly<Record<string, ListenField>> = {
+    unit: "stems", masking: "masking", relations: "relations", loudnessDiagnosis: "diagnosis", dynamics: "dynamics"
+}
+
+const FactKeys: Readonly<Record<string, ListenField>> = {
+    mixPeakDb: "loudness", stems: "stems", stemSource: "stems", scriptLoad: "load", dynamics: "dynamics"
+}
+
+const isObject = (value: Optional<JsonValue>): value is JsonObject =>
+    isDefined(value) && typeof value === "object" && !Array.isArray(value)
+
+const isField = (value: JsonValue): value is ListenField => ListenFieldNames.some(name => name === value)
+
+const pick = (object: JsonObject, keep: (key: string) => boolean): JsonObject =>
+    Object.fromEntries(Object.entries(object).filter(([key]) => keep(key)))
+
+export namespace ListenFields {
+    export const Schema: JsonObject = {
+        type: "array",
+        items: {type: "string", enum: [...ListenFieldNames]},
+        minItems: 1,
+        description: "Project only. Return only these parts (range, warnings, notes and views always come): loudness (LUFS,"
+            + " per-bar LUFS/RMS), spectrum, stereo, timing, stems (per-stem numbers), masking, dynamics (compressor and"
+            + " Maximizer gain reduction), relations (the relate pairs), diagnosis (what limits loudness), reference, load (script CPU), descriptors."
+    }
+
+    export const parse = (value: Optional<JsonValue>): Attempt<Optional<ReadonlyArray<ListenField>>, string> => {
+        if (!isDefined(value)) {return Attempts.ok(undefined)}
+        if (!Array.isArray(value) || value.length === 0 || !value.every(isField)) {
+            return Attempts.err(`'fields' must be a list of ${ListenFieldNames.map(name => `'${name}'`).join(" | ")}`)
+        }
+        return Attempts.ok(value.filter(isField))
+    }
+
+    /** The project payload limited to the fields (keys outside the mapping always stay). */
+    export const apply = (payload: JsonObject, fields: Optional<ReadonlyArray<ListenField>>): JsonObject => {
+        if (!isDefined(fields)) {return payload}
+        const wanted = (field: Optional<ListenField>): boolean => !isDefined(field) || fields.includes(field)
+        const facts = pick(payload, key => wanted(FactKeys[key]))
+        const {analysis} = payload
+        if (!isObject(analysis)) {return facts}
+        const {mix, stems} = analysis
+        const kept = pick(analysis, key => key !== "mix" && key !== "stems" && wanted(AnalysisKeys[key]))
+        const describe = fields.includes("descriptors")
+        const stemList = Array.isArray(stems) ? stems.filter(isObject) : []
+        return {
+            ...facts,
+            analysis: {
+                ...(isObject(mix) ? {mix: pick(mix, key => wanted(MixKeys[key]))} : {}),
+                ...(fields.includes("stems") ? {stems: describe ? stemList : stemList.map(stem => pick(stem, key => key !== "sound"))}
+                    : describe ? {stems: stemList.map(stem => pick(stem, key => key === "label" || key === "sound"))} : {}),
+                ...kept
+            }
+        }
+    }
+
+    /** A 'swap' answer limited to the fields, per variation. */
+    export const applyVariations = (payload: JsonObject, fields: Optional<ReadonlyArray<ListenField>>): JsonObject => {
+        if (!isDefined(fields)) {return payload}
+        const {variations} = payload
+        if (!Array.isArray(variations)) {return payload}
+        const wanted = (field: Optional<ListenField>): boolean => !isDefined(field) || fields.includes(field)
+        return {
+            ...payload,
+            variations: variations.map(variation => !isObject(variation) ? variation : {
+                ...pick(variation, key => wanted(VariationKeys[key])),
+                ...(isObject(variation.mix) ? {mix: pick(variation.mix, key => key === "lufs" || wanted(MixKeys[key]))} : {})
+            })
+        }
+    }
+
+    /** The long pitch advice once per answer, when any reading carries the short flag. */
+    export const withPitchNote = (payload: JsonObject): JsonObject =>
+        JSON.stringify(payload).includes(PitchFlag) ? {...payload, pitchNote: PitchNote} : payload
+}

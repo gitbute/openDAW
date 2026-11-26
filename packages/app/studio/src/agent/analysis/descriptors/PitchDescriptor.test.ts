@@ -1,5 +1,5 @@
 import {describe, expect, it} from "vitest"
-import {analysePitch, detectVibrato, harmonicLock, PitchDescriptor} from "./PitchDescriptor"
+import {analysePitch, detectVibrato, harmonicLock, PitchDescriptor, PitchFlag, PitchNote} from "./PitchDescriptor"
 import {TestSignals} from "./test/TestSignals"
 
 const {tone, noise, shape, single, target, note, SampleRate} = TestSignals
@@ -133,7 +133,26 @@ describe("PitchDescriptor", () => {
         expect(json.confidence).toBeLessThan(0.7)
         expect(String(json.warning)).toMatch(/short/)
         expect(String(json.warning)).toMatch(/gain-modulated/)
-        expect(String(json.warning)).toMatch(/pattern 'sustain'/)
+        expect(String(json.warning)).toContain(PitchFlag)
+        expect(String(json.warning).length).toBeLessThan(90)
+        expect(PitchNote).toMatch(/pattern 'sustain'/)
+    })
+    it("reads the tail pitch of a swept kick once the sweep settled", () => {
+        // 4 kicks: 46.25 Hz (F#1) tail, swept down from 4 octaves above with a 12 ms time constant
+        const tailHz = 46.25, seconds = 0.3
+        const signal = new Float32Array(TestSignals.frames(4 * 0.5))
+        const kick = tone("sine", tailHz, seconds, 0.9, time => 4800 * Math.exp(-time / 0.012))
+        const decayed = shape(kick, time => Math.exp(-time / 0.12))
+        const notes = Array.from({length: 4}, (_unused, index) => note(index + 1, index * 0.5, index * 0.5 + seconds))
+        notes.forEach(({startFrame}) => signal.set(decayed, startFrame))
+        const json = PitchDescriptor.describe(target([signal], notes, false)) as Record<string, unknown>
+        const tail = json.tail as Record<string, unknown>
+        expect(tail.name).toBe("F#1/30")
+        expect(Math.abs(Number(tail.centsOff))).toBeLessThan(15)
+        expect(Number(tail.afterMs)).toBeLessThan(120)
+        expect(Number(tail.sweepCents)).toBeGreaterThan(200)
+        const steady = PitchDescriptor.describe(single(tone("saw", 220, 0.8), undefined, 57, false)) as Record<string, unknown>
+        expect(steady.tail).toBeUndefined()
     })
     it("notices a filter sweep within a note", () => {
         const sine = tone("sine", 220, 0.6), saw = tone("saw", 220, 0.6)

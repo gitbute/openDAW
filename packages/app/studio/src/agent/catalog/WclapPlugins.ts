@@ -18,6 +18,11 @@ export namespace WclapPlugins {
     // CLAP_PARAM_IS_HIDDEN | CLAP_PARAM_IS_READONLY
     const NotAutomatable = (1 << 2) | (1 << 3)
 
+    // unnamed slots plugins report for unused sections, e.g. Surge XT's "FX A1 -" (paths add "#id" when they repeat)
+    const PlaceholderName = /^\s*$|\s-$|^-+$|^(unused|n\/a|none|reserved|param(eter)?\s*\d+)$/i
+
+    export const isPlaceholder = (path: string): boolean => PlaceholderName.test(path.replace(/#\d+$/, "").split("/").at(-1) ?? "")
+
     const isPluginBox = (box: Box): box is PluginBox =>
         box instanceof WclapDeviceBox || box instanceof WclapInstrumentBox || box instanceof WclapMidiEffectBox
 
@@ -71,12 +76,15 @@ export namespace WclapPlugins {
         entriesOf(box).map(({id, value}) => ({id, value}))
 
     export const card = (box: PluginBox, status: Optional<PluginStatus>, views: ReadonlyMap<number, ParameterView> = new Map()): JsonObject => {
-        const listed = parameters(box, views)
+        const all = parameters(box, views)
+        const listed = all.filter(({path}) => typeof path !== "string" || !isPlaceholder(path))
+        const hidden = all.length - listed.length
         return {
             device: box.label.getValue(), clapId: box.clapId.getValue(), uuid: UUID.toString(box.address.uuid),
             ...(isDefined(status) ? {state: status.state, ...(status.message.length > 0 ? {message: status.message} : {})} : {}),
             parameters: listed.slice(0, MaxParameters),
-            ...(listed.length > MaxParameters ? {more: `${listed.length - MaxParameters} more parameters: device.parameters`} : {}),
+            ...(listed.length > MaxParameters ? {more: `${listed.length - MaxParameters} more parameters: device_reference with search, or device.parameters`} : {}),
+            ...(hidden > 0 ? {placeholdersHidden: hidden} : {}),
             ...(listed.length > 0 ? {usage: Usage} : {})
         }
     }

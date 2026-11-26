@@ -69,14 +69,15 @@ export namespace CatalogTools {
             "every automatable parameter path with type, range, unit, default and meaning. Apparat/Werkstatt/Spielwerk " +
             "cards include the full programming guide (keyAt/chordAt, @sidechain, @latency, custom views) and example names " +
             "(pass `example` for code). The user manual is always appended. Also takes browse ids: wclap:<clapId> " +
-            "(plugin card with its parameters once loaded), community:<slug> (script card with its declarations), and " +
+            "(plugin card with its named parameters and presets; 'search' narrows the parameters), community:<slug> (script card with its declarations), and " +
             "manual:<slug> for manual topics (grooves, key-and-chords, mastering, ...). No device: list all.",
         inputSchema: {
             type: "object",
             additionalProperties: false,
             properties: {
                 device: {type: "string", description: "Device key (Vaporisateur, Compressor, Apparat) or id (stock:, wclap:, community:, manual:)"},
-                example: {type: "string", description: "Script devices only: example name to return its code"}
+                example: {type: "string", description: "Script devices only: example name to return its code"},
+                search: {type: "string", description: "wclap: cards only: list just the parameters whose name, module or value texts contain this (several terms with |, e.g. 'filter|cutoff')"}
             }
         },
         execute: async (args: JsonObject): Promise<AgentToolResult> => {
@@ -85,7 +86,7 @@ export namespace CatalogTools {
             if (!isDefined(requested)) {return AgentToolResult.text(listing())}
             const device = requested.replace(/^stock:/, "")
             if (cards.handles(device)) {
-                const card = await Promises.tryCatch(cards.card(device))
+                const card = await Promises.tryCatch(cards.card(device, optString(args, "search")))
                 if (card.status === "rejected") {return AgentToolResult.failure(`Cannot load '${device}': ${String(card.error)}`)}
                 return card.value.match({
                     none: () => AgentToolResult.failure(`Unknown id '${device}'. Find ids with browse.\n${cards.topicListing()}`),

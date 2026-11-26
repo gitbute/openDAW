@@ -22,6 +22,15 @@ export type DynamicsReading = {
     readonly outputPeakDb?: Nullable<number>
 }
 
+// gain reduction in dB per render quantum (NaN while the device is silent or absent)
+export type ReductionSeries = {
+    readonly unit: string
+    readonly device: string
+    readonly kind: MeteredDevice["device"]
+    readonly quantumFrames: int
+    readonly reductionDb: Float32Array
+}
+
 // reduction below this counts as working
 const ReducingDb = -0.5
 // a compressor's detector below this is silence, not part of the average
@@ -41,6 +50,23 @@ export namespace DynamicsMeter {
                 ? box.sideChain.targetVertex.mapOr(vertex => labelOfUnit(vertex.box), undefined) : undefined
             return [{uuid, unit, device: box instanceof CompressorDeviceBox ? "Compressor" : "Maximizer", position: box.index.getValue(), sidechain}]
         }).sort((first, second) => first.unit.localeCompare(second.unit) || first.position - second.position)
+
+    export const series = (devices: ReadonlyArray<MeteredDevice>, recorded: ReadonlyArray<RecordedBroadcast>,
+                           musicalFrames: int): ReadonlyArray<ReductionSeries> =>
+        devices.flatMap((device): ReadonlyArray<ReductionSeries> => {
+            const editor = recorded.find(entry => entry.uuid === device.uuid && entry.keys.length === 1 && entry.keys[0] === 0)
+            if (!isDefined(editor)) {return []}
+            const {width, values, quantumFrames} = editor
+            const compressor = device.device === "Compressor" && width >= 3
+            const quanta = Math.min(Math.floor(values.length / width), Math.ceil(musicalFrames / quantumFrames))
+            const reductionDb = new Float32Array(quanta)
+            for (let quantum = 0; quantum < quanta; quantum++) {
+                const reduction = values[quantum * width + (compressor ? 1 : 0)]
+                const silent = compressor && !(values[quantum * width] > SilentInputDb)
+                reductionDb[quantum] = Number.isFinite(reduction) && !silent ? Math.min(0.0, reduction) : NaN
+            }
+            return [{unit: device.unit, device: `${device.device} #${device.position + 1}`, kind: device.device, quantumFrames, reductionDb}]
+        })
 
     // Compressor editor values at [0]: input, reduction, output in dB; Maximizer reduction at [0]
     export const read = (devices: ReadonlyArray<MeteredDevice>, recorded: ReadonlyArray<RecordedBroadcast>,

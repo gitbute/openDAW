@@ -1082,6 +1082,11 @@ export interface ScriptDevice {
      * and links the DSP library automatically when the code uses `Dsp.Name` blocks (see {@link DspLibrary})
      */
     code: string
+    /**
+     * The script source without the linked DSP library: what you wrote, short enough to read back and edit.
+     * Assigning it to `code` links the library again
+     */
+    readonly userCode: string
     /** Declared parameters */
     readonly parameters: ReadonlyArray<ScriptParameter>
     /** Declared sample slots */
@@ -3504,6 +3509,18 @@ export interface Api {
      */
     add(id: `wclap:${string}`, target: Project | AnyAudioUnit, index?: int): Promise<AnyWclapDevice>
     add(id: string, target: Project | AnyAudioUnit, index?: int): Promise<AnyDevice>
+    /**
+     * The first audio effect of this type in a chain, typed (no casts needed), optionally matched by its label; null if none
+     * @param host - A unit, Playfield slot or composite layer
+     * @param key - Effect type
+     * @param label - The effect's label
+     * @example
+     * ```ts
+     * const ducker = openDAW.findAudioEffect(bass, "Compressor")
+     * if (ducker !== null) {ducker.threshold = -24}
+     * ```
+     */
+    findAudioEffect<K extends keyof AudioEffects>(host: AudioEffectHost, key: K, label?: string): Nullable<AudioEffects[K]>
 }
 
 /**

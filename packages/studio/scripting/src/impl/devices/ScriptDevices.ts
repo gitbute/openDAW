@@ -69,6 +69,8 @@ export class ScriptSupport {
 
     get code(): string {return this.#parse(this.#box.code.getValue()).userCode}
 
+    get userCode(): string {return ScriptDsp.strip(this.code)}
+
     set code(source: string) {
         const userCode = ScriptDsp.linkIfUsed(this.#parse(Guard.string(source, "code")).userCode)
         const params = ScriptDeclaration.parseParams(userCode)
@@ -76,10 +78,14 @@ export class ScriptSupport {
         const order = ScriptDeclaration.parseDeclarationOrder(userCode)
         const sidechains = ScriptDeclaration.parseSidechains(userCode)
         const label = ScriptDeclaration.parseLabel(userCode)
-        const update = this.#parse(this.#box.code.getValue()).update + 1
+        const previous = this.#parse(this.#box.code.getValue())
+        const current = this.#box.label.getValue()
+        // an explicit label stays; '// @label' only names a device still carrying its default or previous '@label' name
+        const named = current.trim().length === 0 || current.toLowerCase() === this.#headerTag
+            || ScriptDeclaration.parseLabel(previous.userCode).contains(current)
         this.#context.edit(() => {
-            this.#box.code.setValue(`// @${this.#headerTag} js ${COMPILER_VERSION} ${update}\n${userCode}`)
-            label.ifSome(name => this.#box.label.setValue(name))
+            this.#box.code.setValue(`// @${this.#headerTag} js ${COMPILER_VERSION} ${previous.update + 1}\n${userCode}`)
+            if (named) {label.ifSome(name => this.#box.label.setValue(name))}
             this.#reconcileParameters(params, order)
             this.#reconcileSamples(samples, order)
             const sideChains = this.#box.sideChains

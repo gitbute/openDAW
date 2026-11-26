@@ -2,7 +2,7 @@ import {int} from "@opendaw/lib-std"
 import {bpm, gainToDb, seconds} from "@opendaw/lib-dsp"
 import {BarRange} from "./RenderTimeline"
 import type {DeviceLoadEntry} from "./DeviceLoad"
-import type {DynamicsReading} from "./DynamicsMeter"
+import type {DynamicsReading, ReductionSeries} from "./DynamicsMeter"
 
 export type StemRequest = "none" | "all" | ReadonlyArray<string>
 
@@ -36,6 +36,7 @@ export type AgentRender = {
     readonly warnings: ReadonlyArray<string>
     readonly deviceLoad?: ReadonlyArray<DeviceLoadEntry>
     readonly dynamics?: ReadonlyArray<DynamicsReading>
+    readonly reductions?: ReadonlyArray<ReductionSeries>
     /** Seconds from the start of the uncropped render to this one's first frame (set by crop). */
     readonly offsetSeconds?: seconds
 }
