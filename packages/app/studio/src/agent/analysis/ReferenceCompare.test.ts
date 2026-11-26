@@ -37,6 +37,7 @@ describe("ReferenceCompare", () => {
         expect(mixRatio).toBeGreaterThan(refRatio + 3)
         expect(result.sample).toBe("ref.wav")
         expect(result.seconds).toBe(4)
+        console.info(`reference: ${JSON.stringify(result).length} chars ${JSON.stringify(result)}`)
         expect(JSON.stringify(result).length).toBeLessThan(600)
     })
 })

@@ -72,6 +72,7 @@ describe("ChannelRelation", () => {
         expect(summary.hits).toBe(Beats)
         expect(summary.overlapping).toBe(Beats)
         expect(Array.isArray(summary.worst) && summary.worst.length).toBe(3)
+        console.info(`relation summary: ${JSON.stringify(summary).length} chars ${JSON.stringify(summary)}`)
         expect(JSON.stringify(summary).length).toBeLessThan(400)
     })
     it("reads a second channel already sounding at the hit as full overlap with its ducking depth", () => {

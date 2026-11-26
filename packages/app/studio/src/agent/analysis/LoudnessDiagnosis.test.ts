@@ -43,6 +43,7 @@ describe("LoudnessDiagnosis", () => {
         const drivers = result?.drivenBy
         expect(Array.isArray(drivers) && drivers[0]).toEqual({stem: "PsyKick", share: 1})
         expect(String(result?.verdict)).toContain("'PsyKick' peaks carry 100%")
+        console.info(`loudness diagnosis: ${JSON.stringify(result).length} chars`)
         expect(JSON.stringify(result).length).toBeLessThan(400)
     })
     it("leaves buses fed by other stems out and falls back to the mix peaks without a limiter", () => {
