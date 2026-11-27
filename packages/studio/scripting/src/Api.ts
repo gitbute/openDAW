@@ -3605,7 +3605,9 @@ export interface Api {
     add(id: `preset:${string}`, target: AnyAudioUnit, index?: int): Promise<AnyAudioEffect | AnyMIDIEffect>
     add(id: string, target: Project | AnyAudioUnit, index?: int): Promise<AnyDevice>
     /**
-     * The first audio effect of this type in a chain, typed (no casts needed), optionally matched by its label; null if none
+     * The first audio effect of this type in a chain, typed (no casts needed), optionally matched by its label; null if none.
+     * Script and plugin effects too: "Werkstatt" gives a {@link WerkstattEffect}, "Wclap" a {@link WclapEffect}. Instruments are
+     * found typed with `project.findInstrumentUnit("Lead", "Apparat")` or narrowed with `unit.hasInstrument("Apparat")`
      * @param host - A unit, Playfield slot or composite layer
      * @param key - Effect type
      * @param label - The effect's label
@@ -3613,6 +3615,8 @@ export interface Api {
      * ```ts
      * const ducker = openDAW.findAudioEffect(bass, "Compressor")
      * if (ducker !== null) {ducker.threshold = -24}
+     * const vinyl = openDAW.findAudioEffect(bass, "Werkstatt", "Vinyl")
+     * if (vinyl !== null) {vinyl.parameter("crackle").value = 0.2}
      * ```
      */
     findAudioEffect<K extends keyof AudioEffects>(host: AudioEffectHost, key: K, label?: string): Nullable<AudioEffects[K]>

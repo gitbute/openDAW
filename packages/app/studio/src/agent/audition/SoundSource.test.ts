@@ -362,4 +362,9 @@ describe("audition hints", () => {
         expect(SoundSource.hintsOf({pitch: {hz: 155.6}}, notes, loudness(-14), false)).toEqual([])
         expect(SoundSource.hintsOf({}, notes, loudness(-50), true)).toEqual([])
     })
+    it("leaves the octave hint out for chords and samples", () => {
+        const chord = [48, 51, 55].map(pitch => ({pitch, position: 0, duration: 4, velocity: 1}))
+        expect(SoundSource.hintsOf({pitch: {hz: 32.7}}, chord, loudness(-14), false)).toEqual([])
+        expect(SoundSource.hintsOf({pitch: {hz: 32.7}}, notes, loudness(-14), false, false)).toEqual([])
+    })
 })

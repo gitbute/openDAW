@@ -68,30 +68,40 @@ const LabelWidth = 8
 
 const pitchLabel = (pitch: int): string => `${NoteNames.ofMidi(pitch)}/${pitch}`.padEnd(LabelWidth)
 
+// onsets sit on their nearest 16th, so a downbeat played a little early shows in its own bar
+const nearestStep = (barStart: ppqn, position: ppqn): int => Math.round((position - barStart) / Step)
+
 const renderBar = (clock: BarClock, bar: int, notes: ReadonlyArray<ResolvedNote>): ReadonlyArray<string> => {
     const barStart = clock.barStart(bar)
     const barEnd = barStart + clock.barDuration(bar)
     const steps = Math.max(1, Math.round((barEnd - barStart) / Step))
     const rows = new Map<int, Array<string>>()
-    let offGrid = 0
-    notes.filter(note => note.position < barEnd && note.position + note.duration > barStart).forEach(note => {
+    let offGrid = 0, early = 0
+    notes.filter(note => note.position < barEnd && note.position + note.duration > barStart - Step).forEach(note => {
         const row = rows.get(note.pitch) ?? new Array<string>(steps).fill(".")
-        rows.set(note.pitch, row)
         const complete = note.position + note.duration
-        if (note.position >= barStart) {
-            const step = Math.min(steps - 1, Math.floor((note.position - barStart) / Step))
+        const step = nearestStep(barStart, note.position)
+        let drawn = false
+        if (step >= 0 && step < steps) {
             row[step] = onsetSymbol(note.velocity)
+            drawn = true
             if ((note.position - barStart) % Step !== 0) {offGrid++}
+            if (note.position < barStart + step * Step) {early++}
         }
-        for (let step = 0; step < steps; step++) {
-            const stepStart = barStart + step * Step
-            if (stepStart > note.position && stepStart < complete && row[step] === ".") {row[step] = "-"}
+        for (let index = 0; index < steps; index++) {
+            const stepStart = barStart + index * Step
+            if (stepStart > note.position && stepStart < complete && row[index] === ".") {
+                row[index] = "-"
+                drawn = true
+            }
         }
+        if (drawn) {rows.set(note.pitch, row)}
     })
     const lines = Array.from(rows.entries())
         .sort(([left], [right]) => right - left)
         .map(([pitch, row]) => `${pitchLabel(pitch)}${row.join("")}`)
-    return offGrid === 0 ? lines : [...lines, `(${offGrid} onsets off the 16th grid)`]
+    const earlyNote = early > 0 ? `, ${early} early (drawn on the 16th they lead)` : ""
+    return offGrid === 0 ? lines : [...lines, `(${offGrid} onsets off the 16th grid${earlyNote})`]
 }
 
 type UnitNotes = { readonly label: string, readonly notes: ReadonlyArray<ResolvedNote> }
@@ -104,9 +114,8 @@ const renderParts = (clock: BarClock, bar: int, parts: ReadonlyArray<UnitNotes>)
     const barStart = clock.barStart(bar)
     const steps = Math.max(1, Math.round(clock.barDuration(bar) / Step))
     const onsets = Array.from({length: steps}, (_, step) => {
-        const start = barStart + step * Step
         const hits = parts.flatMap((part, index) =>
-            part.notes.some(note => note.position >= start && note.position < start + Step) ? [index + 1] : [])
+            part.notes.some(note => nearestStep(barStart, note.position) === step) ? [index + 1] : [])
         return hits.length === 0 ? "." : hits.length === 1 ? String(hits[0]) : "+"
     })
     return [
@@ -142,7 +151,9 @@ const renderList = (clock: BarClock, notes: ReadonlyArray<ResolvedNote>): Readon
     const lines = notes.slice(0, ListLimit).map(({position, duration, pitch, velocity}) => {
         const {bar, beat} = clock.locate(position)
         const beatStart = clock.barStart(bar) + beat * PPQN.fromSignature(1, clock.segmentAtBar(bar).denominator)
-        return `${bar + 1}.${beat + 1}.${Math.round(position - beatStart)} ${pitch}(${NoteNames.ofMidi(pitch)}) ${Math.round(duration)} ${velocity.toFixed(2)}`
+        const ahead = clock.barStart(bar + 1) - position
+        const early = ahead > 0 && ahead <= Step / 2 ?` (early, bar ${bar + 2} by ${Math.round(ahead)} ticks)` : ""
+        return `${bar + 1}.${beat + 1}.${Math.round(position - beatStart)} ${pitch}(${NoteNames.ofMidi(pitch)}) ${Math.round(duration)} ${velocity.toFixed(2)}${early}`
     })
     return notes.length > ListLimit ? [...lines, `(${notes.length - ListLimit} more notes omitted)`] : lines
 }
@@ -173,7 +184,8 @@ export const inspectNotes = async (project: Project, unitLabels: ReadonlyArray<s
     const truncated = bars.isEmpty() && content.to - content.from + 1 > DefaultBarLimit
     const span: BarSpan = truncated ? {from: content.from, to: content.from + DefaultBarLimit - 1} : content
     const range: NoteRange = {from: clock.barStart(span.from), to: clock.barStart(span.to + 1)}
-    const parts: ReadonlyArray<UnitNotes> = units.map(unit => ({label: unit.label, notes: resolveNotes(unit.adapter, range)}))
+    const leading: NoteRange = {from: range.from - Step / 2, to: range.to - Step / 2}
+    const parts: ReadonlyArray<UnitNotes> = units.map(unit => ({label: unit.label, notes: resolveNotes(unit.adapter, leading)}))
     const notes = parts.flatMap(part => part.notes)
     const legend = format === "grid"
         ? "rows: name/MIDI (C4 = MIDI 60, A4 = 440 Hz); 16th grid: x=full velocity, 1-9=velocity tenths, -=sustain, .=rest"

@@ -145,7 +145,8 @@ export namespace SoundSource {
         if (silent) {return []}
         const hints: Array<string> = []
         const {pitch} = sound
-        const hz = pitched && CodexJson.isJsonObject(pitch) ? pitch.hz : undefined
+        const chords = notes.some((note, index) => notes.some((other, at) => at !== index && other.position === note.position))
+        const hz = pitched && !chords && CodexJson.isJsonObject(pitch) ? pitch.hz : undefined
         const sorted = notes.map(note => note.pitch).sort((first, second) => first - second)
         const requested = sorted.at(sorted.length >> 1)
         if (typeof hz === "number" && Number.isFinite(hz) && isDefined(requested)) {

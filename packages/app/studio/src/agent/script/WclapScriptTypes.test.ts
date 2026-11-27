@@ -94,6 +94,13 @@ describe.skipIf(declarations === null)("WebCLAP script types", () => {
             "rhodes.noteTracks[0].addRegion({position: 0, duration: PPQN.Bar})",
             "const chain = await openDAW.add(\"preset:5a1c0c52-3f0e-4c8e-9b4e-2f6c8d0a7e12\", rhodes, 0)",
             "chain.enabled = false",
+            "const vinyl = openDAW.findAudioEffect(rhodes, \"Werkstatt\", \"Vinyl\")",
+            "if (vinyl !== null) {vinyl.parameter(\"crackle\").value = 0.2}",
+            "const limiter = openDAW.findAudioEffect(rhodes, \"Wclap\")",
+            "if (limiter !== null) {await limiter.ready()}",
+            "const lead = project.findInstrumentUnit(\"Lead\", \"Apparat\")",
+            "if (lead !== null) {lead.instrument.code = vinyl?.userCode ?? \"\"}",
+            "if (rhodes.hasInstrument(\"Apparat\")) {rhodes.instrument.code = \"\"}",
             "console.log(key, code, apparat, plate.parameter(\"Mix\").value)"
         ].join("\n"))).toEqual([])
     })

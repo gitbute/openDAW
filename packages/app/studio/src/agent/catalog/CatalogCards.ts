@@ -48,6 +48,29 @@ export namespace WclapCardParameters {
             terms.some(term => [path, id, steps].some(value => isDefined(value) && String(value).toLowerCase().includes(term))))
         return {shown: found, hidden: parameters.length - named.length, matched: found.length > 0}
     }
+
+    const BareNumber = /^\s*[-+]?\d+(\.\d+)?\s*$/
+    const Decibels = /([-+]?\d+(?:\.\d+)?)\s*dB\b/i
+    const NotALevel = /thresh|ceil|floor|range|knee|limit|attack|release|min|max|gate|output|makeup|volume|trim|mix/i
+    const RiskyDb = 6
+    const MaxCautioned = 6
+
+    const listed = (entries: ReadonlyArray<JsonObject>): string => entries.slice(0, MaxCautioned)
+        .map(({path, text}) => `${String(path)} "${String(text)}"`).join(", ") + (entries.length > MaxCautioned ? `, … ${entries.length - MaxCautioned} more` : "")
+
+    /** What a card should warn about: continuous values shown without a unit, large boosts or cuts at the default. */
+    export const cautions = (parameters: ReadonlyArray<JsonObject>): ReadonlyArray<string> => {
+        const named = parameters.filter(parameter => !isPlaceholder(parameter) && typeof parameter.text === "string")
+        const bare = named.filter(({kind, text}) => !isDefined(kind) && BareNumber.test(String(text)))
+        const risky = named.filter(({path, text, value, default: defaultValue}) => {
+            const decibels = String(text).match(Decibels)
+            return value === defaultValue && isDefined(decibels) && Math.abs(Number(decibels[1])) >= RiskyDb && !NotALevel.test(String(path))
+        })
+        return [
+            ...(bare.length > 0 ? [`no unit in the plugin's text (${bare.length}): ${listed(bare)}; the scale is the plugin's own, measure with probe/listen before trusting a number`] : []),
+            ...(risky.length > 0 ? [`risky defaults (large boost or cut out of the box): ${listed(risky)}; set them deliberately`] : [])
+        ]
+    }
 }
 
 export type ManualTopic = { readonly slug: string, readonly title: string, readonly markdown: string }
@@ -121,6 +144,7 @@ export class CatalogCards {
                     ? [`… ${shown.length - MaxCardParameters} more: device_reference({device: "wclap:${info.clapId}", search: "<name or module>"})` +
                     ", several terms with | (\"Filter|Waveshaper\"), or plugin.parameters in a script"] : []),
                 ...(hidden > 0 ? [`${hidden} unnamed placeholder slots hidden (still in plugin.parameters)`] : []),
+                ...WclapCardParameters.cautions(parameters),
                 `set: ${WclapPlugins.Usage}`,
                 presets.length > 0
                     ? `presets (await plugin.loadPreset("<name>")): ${presets.slice(0, MaxCardPresets).join(", ")}` +

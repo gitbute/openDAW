@@ -388,6 +388,22 @@ describe("CatalogCards", () => {
         expect(WclapCardParameters.isPlaceholder({path: "Param 12"})).toBe(true)
     })
 
+    it("flags values without units and large boosts or cuts at the default", () => {
+        const cautions = WclapCardParameters.cautions([
+            {path: "Wow/Wobble Depth", value: 0.05, text: "0.05", default: 0.05},
+            {path: "Saturation", value: 0, text: "1.0000", default: 0},
+            {path: "Mode", value: 1, text: "2", default: 1, kind: "stepped"},
+            {path: "EQ1/Gain", value: 0.9, text: "+17.4 dB", default: 0.9},
+            {path: "EQ2/Gain", value: 0.5, text: "+17.4 dB", default: 0.2},
+            {path: "Threshold", value: 0.1, text: "-24 dB", default: 0.1},
+            {path: "Drive", value: 0.1, text: "+2 dB", default: 0.1}
+        ])
+        expect(cautions).toEqual([
+            "no unit in the plugin's text (2): Wow/Wobble Depth \"0.05\", Saturation \"1.0000\"; the scale is the plugin's own, measure with probe/listen before trusting a number",
+            "risky defaults (large boost or cut out of the box): EQ1/Gain \"+17.4 dB\"; set them deliberately"
+        ])
+    })
+
     it("renders community script cards with their declarations, project scripts with their source", async () => {
         const wobble = (await cards.card("community:tape-wobble")).unwrap()
         expect(wobble).toContain("author: Ada | tags: lo-fi, modulation")

@@ -117,32 +117,51 @@ export class ApiReference {
 
     /** Every property and method of a type with its inherited ones, one line each, grouped by the declaring type. */
     membersOf(name: string): Option<string> {
-        return this.#index.find(name).map(declaration => {
-            const alternatives = this.#index.unionOf(declaration.name)
-            if (alternatives.length > 0) {
-                return `${declaration.name} is one of: ${alternatives.join(" | ")}. ` +
-                    `Members of each: api_reference("members:${alternatives[0]}")`
-            }
-            const seen = new Set<string>()
-            const visited = new Set<string>()
-            const sections: Array<string> = []
-            const walk = (current: Declaration): void => {
-                if (visited.has(current.name)) {return}
-                visited.add(current.name)
-                const fresh = current.members.filter(member => !seen.has(member.name))
-                fresh.forEach(member => seen.add(member.name))
-                if (fresh.length > 0) {
-                    const title = current === declaration ? "own" : `from ${current.name}`
-                    sections.push(`${title}:`, ...fresh.map(member => memberLine(member)))
-                }
-                current.parents.forEach(parent => this.#index.find(parent).ifSome(walk))
-            }
-            walk(declaration)
-            const parents = declaration.parents.length > 0 ? ` (extends ${declaration.parents.join(", ")})` : ""
-            const summary = Declarations.plainLinks(Declarations.summaryOf(declaration.doc))
-            return [`${declaration.kind} ${declaration.name}${parents}${summary.length > 0 ? `: ${summary}` : ""}`,
-                ...(sections.length > 0 ? sections : ["no members"])].join("\n")
+        return this.#index.find(name).match({
+            none: () => this.#closestType(name).map(declaration =>
+                `(no type '${name}'; the scripting API calls it ${declaration.name})\n${this.#listMembers(declaration)}`),
+            some: declaration => Option.wrap(this.#listMembers(declaration))
         })
+    }
+
+    // runtime or studio names (AuxSendBox, AudioUnitImpl) for the API type they contain or extend (Send, AudioUnit)
+    #closestType(name: string): Option<Declaration> {
+        const stripped = name.replace(/(Box|Impl|Facade|Adapter)$/, "").toLowerCase()
+        return Option.wrap(this.#index.declarations
+            .filter(declaration => declaration.name.length >= 4)
+            .filter(declaration => {
+                const lower = declaration.name.toLowerCase()
+                return stripped.endsWith(lower) || stripped.startsWith(lower)
+            })
+            .toSorted((left, right) => right.name.length - left.name.length)
+            .at(0))
+    }
+
+    #listMembers(declaration: Declaration): string {
+        const alternatives = this.#index.unionOf(declaration.name)
+        if (alternatives.length > 0) {
+            return `${declaration.name} is one of: ${alternatives.join(" | ")}. ` +
+                `Members of each: api_reference("members:${alternatives[0]}")`
+        }
+        const seen = new Set<string>()
+        const visited = new Set<string>()
+        const sections: Array<string> = []
+        const walk = (current: Declaration): void => {
+            if (visited.has(current.name)) {return}
+            visited.add(current.name)
+            const fresh = current.members.filter(member => !seen.has(member.name))
+            fresh.forEach(member => seen.add(member.name))
+            if (fresh.length > 0) {
+                const title = current === declaration ? "own" : `from ${current.name}`
+                sections.push(`${title}:`, ...fresh.map(member => memberLine(member)))
+            }
+            current.parents.forEach(parent => this.#index.find(parent).ifSome(walk))
+        }
+        walk(declaration)
+        const parents = declaration.parents.length > 0 ? ` (extends ${declaration.parents.join(", ")})` : ""
+        const summary = Declarations.plainLinks(Declarations.summaryOf(declaration.doc))
+        return [`${declaration.kind} ${declaration.name}${parents}${summary.length > 0 ? `: ${summary}` : ""}`,
+            ...(sections.length > 0 ? sections : ["no members"])].join("\n")
     }
 
     static cap(text: string): string {
