@@ -20,13 +20,15 @@ export type DynamicsReading = {
     readonly reducingShare: Nullable<number>
     readonly grPerBar: ReadonlyArray<Nullable<number>>
     readonly outputPeakDb?: Nullable<number>
+    readonly staticGainDb?: number
+    readonly measuredFrom?: string
 }
 
 // gain reduction in dB per render quantum (NaN while the device is silent or absent)
 export type ReductionSeries = {
     readonly unit: string
     readonly device: string
-    readonly kind: MeteredDevice["device"]
+    readonly kind: MeteredDevice["device"] | "Limiter"
     readonly quantumFrames: int
     readonly reductionDb: Float32Array
 }

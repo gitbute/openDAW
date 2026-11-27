@@ -2,7 +2,7 @@ import {describe, expect, it} from "vitest"
 import {isDefined, Option, Terminable, UUID} from "@opendaw/lib-std"
 import {PPQN} from "@opendaw/lib-dsp"
 import {AudioBusFactory, ExportConfiguration, InstrumentFactories, ProjectSkeleton} from "@opendaw/studio-adapters"
-import {AudioSinkDeviceBox, AuxSendBox, CompressorDeviceBox} from "@opendaw/studio-boxes"
+import {AudioSinkDeviceBox, AuxSendBox, CompressorDeviceBox, WclapDeviceBox} from "@opendaw/studio-boxes"
 import {AudioUnitType, Colors, IconSymbol} from "@opendaw/studio-enums"
 import type {Project, ProjectEnv} from "@opendaw/studio-core"
 import type {AgentRenderEngine} from "./AgentRenderer"
@@ -198,6 +198,36 @@ describe("AgentRenderer", () => {
             reducingShare: 0.5, grPerBar: [-6, 0], outputPeakDb: -3})
         expect(limiter).toMatchObject({unit: "Master", device: "Maximizer #1", grAvgDb: -2, grPerBar: [-2, -2]})
         expect(JSON.stringify(ListenTool.facts(render))).toContain("\"dynamics\"")
+        project.terminate()
+    })
+    it("measures a WebCLAP limiter from its unit's output with the plugin on against bypassed", async () => {
+        const {EffectFactories} = await import("@opendaw/studio-core")
+        const project = await createProject()
+        const [, keys] = project.rootBoxAdapter.audioUnits.adapters().filter(unit => !unit.isOutput)
+        project.editing.modify(() => {
+            const limiter = project.api.insertEffect(project.primaryAudioUnitBox.audioEffects, EffectFactories.Wclap)
+            if (limiter instanceof WclapDeviceBox) {limiter.label.setValue("ZL Limiter")}
+            const comp = project.api.insertEffect(keys.box.audioEffects, EffectFactories.Wclap)
+            if (comp instanceof WclapDeviceBox) {comp.label.setValue("ZL Compressor")}
+            const eq = project.api.insertEffect(keys.box.audioEffects, EffectFactories.Wclap)
+            if (eq instanceof WclapDeviceBox) {eq.label.setValue("ZL Equalizer")}
+        })
+        const passes: Array<{ enabled: number, stems: ReadonlyArray<string> }> = []
+        const engine: AgentRenderEngine = async (source, configuration, _start, numberOfFrames) => {
+            const enabled = source.boxGraph.boxes().filter(box => box instanceof WclapDeviceBox && box.enabled.getValue()).length
+            passes.push({enabled, stems: Object.values(configuration.stems ?? {}).map(stem => stem.fileName)})
+            const limiting = enabled === 3
+            return Array.from({length: Object.keys(configuration.stems ?? {}).length * 2}, () =>
+                Float32Array.from({length: numberOfFrames}, (_value, index) => limiting && index < 2 * 48_000 ? 0.25 : 0.5))
+        }
+        const render = await AgentRenderer.render(project, {bars: {from: 1, to: 2}, stems: "none"}, undefined, {engine, sampleRate: 48_000})
+        expect(passes.map(({enabled}) => enabled)).toEqual([3, 1])
+        expect(passes[0].stems).toEqual(["Mix", `metered ${UUID.toString(keys.uuid)}`])
+        expect(render.stems).toEqual([])
+        const readings = render.dynamics ?? []
+        expect(readings.map(({unit, device}) => `${unit} ${device}`)).toEqual(["Master ZL Limiter #1", "Keys ZL Compressor #1"])
+        expect(readings[0]).toMatchObject({grAvgDb: -3, grMaxDb: -6, reducingShare: 0.5, grPerBar: [-6, 0], staticGainDb: 0})
+        expect(render.reductions?.map(({kind}) => kind)).toEqual(["Limiter", "Compressor"])
         project.terminate()
     })
 })

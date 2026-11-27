@@ -63,9 +63,11 @@ export namespace LoudnessDiagnosis {
             .slice(0, MaxDrivers)
     }
 
+    const isLimiter = ({kind}: ReductionSeries): boolean => kind === "Maximizer" || kind === "Limiter"
+
     const limiterOf = (reductions: ReadonlyArray<ReductionSeries>): Optional<ReductionSeries> =>
-        reductions.find(series => series.kind === "Maximizer" && series.unit === "Master")
-        ?? reductions.find(series => series.kind === "Maximizer")
+        reductions.findLast(series => isLimiter(series) && series.unit === "Master")
+        ?? reductions.find(series => isLimiter(series))
         ?? reductions.find(series => series.unit === "Master")
 
     const verdictOf = (drivers: ReadonlyArray<Driver>, subject: string): string => {
@@ -103,7 +105,7 @@ export namespace LoudnessDiagnosis {
         const drivers = attribute(weights, stems.map(stem => ({label: stem.label, peaks: quantumPeaks(stem.channels, QuantumFrames, quanta)})))
         if (drivers.length === 0) {return undefined}
         return {
-            basis: "the loudest 1% of the mix (no metered Maximizer; WebCLAP limiters report no gain reduction)",
+            basis: "the loudest 1% of the mix (no metered limiter)",
             drivenBy: drivers.map(({stem, share}) => ({stem, share})),
             verdict: verdictOf(drivers, "the mix peaks")
         }
