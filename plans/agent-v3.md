@@ -423,6 +423,33 @@ Status (agent/v3-round3):
    `ui/pages/code-editor/EditorCompilerOptions.ts`, used by monaco-setup), noLib, `library.d.ts` and the declarations
    via the same `?raw` imports; covers Math/Array/Number/Error/Map/Set/RegExp/Object reflection/JSON and typed API use.
 
+## Live run 2026-11-27: 8-bar brostep drop (Claude, Opus 5.5 high), after round 3
+
+Prompt: "make an 8-bar modern brostep drop in the style of Skrillex: half-time at 150 bpm, a huge punchy kick and
+snare, a clean sub underneath, and several aggressive growling, talking mid basses that trade phrases in call and
+response, with lots of movement and resampled-sounding character. the bass sounds are everything here: before you
+commit, audition several candidates side by side (plugin presets, your own designs, resampled layers) and keep only
+the ones that really bite. release quality, loud and clean."
+Run: research subagents, background sound-design subagents (Growl, Talker, Screech = Apparat hard sync + FM, drums),
+Surge XT presets (e.g. Polarity-SC-Dark), OTT, swap A/B on Growl/Talker (15-19 s each), resampled chops imported as
+samples. Renders stalled; the user answered "finish blind"; the master-chain script then failed (tab reload mid-run).
+~31 min, 363 calls, > $15, 50M cache-read tokens, 696k output tokens.
+
+Trace findings (trace-profile / trace-errors from 2026-11-27T08:07+01:00):
+1. STALLS (blocking): listen with 9 stems incl. "Chops" 231 s, a 4-stem listen 142 s (avg 9.5 s), run_script for
+   the master chain 176 s. Common factor: resampled chops (the agent's own bounces added via openDAW.addSample).
+   Suspect: the offline render waits for newly added samples (not delivered to the render worker / slow load).
+   Resampling is core for brostep; must be fixed and covered by a test.
+2. No tool timeouts: a stuck render blocks the agent for minutes instead of failing with a clear error
+   (open issue 12 from v2, still open). Add bounded timeouts with a clear message to listen/run_script/probe.
+3. Research dominates time: 156 web calls, ~16 min tool time (more than all renders). Consider a research budget
+   in the prompt or subagent definition (e.g. max searches/fetches per angle).
+4. device_reference("Apparat") fetched 4x (26k chars each, compact): each subagent loads it itself. Pass the card
+   into the subagent brief or cache/shorten further.
+5. Library gaps: `String.raw` missing in library.d.ts; api_reference("Dsp.Voices") finds nothing (Dsp blocks not
+   indexed as symbols).
+6. Good: WebCLAPs (Surge presets, OTT) and swap used for bass auditions; only ~5 real errors in 363 calls.
+
 ## Deferred
 
 `agent-core` package extraction and renames, transcript storage v2, mastering/matchering for the agent,
