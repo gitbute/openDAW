@@ -2933,7 +2933,27 @@ export interface ChordEvent {
  * Settings accepted by {@link ChordTrack.addEvent}
  * @group Timeline
  */
-export type ChordEventProps = Partial<Pick<ChordEvent, "position" | "duration" | "degree" | "shift" | "shape" | "notes" | "inversion">>
+export type ChordEventProps = Partial<Pick<ChordEvent, "position" | "duration" | "degree" | "shift" | "notes" | "inversion">> & {
+    /** Fixed chord type: a {@link ChordShapeName} ("maj7", "m7", "7b9", "9sus4") or a 12-bit mask above the root (0 = from the scale) */
+    shape?: int | ChordShapeName
+}
+
+/**
+ * Named chord types for {@link ChordEventProps.shape}, stored as the 12-bit mask of their intervals above the root.
+ * Extensions fold into the octave (a 9th sounds as a 2nd above the root); voice them with `inversion` or play them yourself.
+ * Masks: maj 145, m 137, dim 73, aug 273, sus2 133, sus4 161, 5 129, 6 657, m6 649, 7 1169, maj7 2193, m7 1161,
+ * mMaj7 2185, m7b5 1097, dim7 585, 7sus4 1185, 7#5 1297, 7b5 1105, add9 149, madd9 141, 6/9 661, 9 1173, maj9 2197,
+ * m9 1165, 7b9 1171, 7#9 1177, 9sus4 1189, 11 1189, m11 1197, 13 1685, maj7#11 2257
+ * @example
+ * ```ts
+ * project.chordTrack.addEvent({position: 0, degree: 2, shape: "m9"})
+ * project.chordTrack.addEvent({position: PPQN.Bar, degree: 5, shape: "7b9", inversion: 1})
+ * ```
+ * @group Timeline
+ */
+export type ChordShapeName = "maj" | "m" | "dim" | "aug" | "sus2" | "sus4" | "5" | "6" | "m6" | "7" | "maj7" | "m7"
+    | "mMaj7" | "m7b5" | "dim7" | "7sus4" | "7#5" | "7b5" | "add9" | "madd9" | "6/9" | "9" | "maj9" | "m9" | "7b9" | "7#9"
+    | "9sus4" | "11" | "m11" | "13" | "maj7#11"
 
 /**
  * A resolved chord, as returned by {@link ChordTrack.chordAt}

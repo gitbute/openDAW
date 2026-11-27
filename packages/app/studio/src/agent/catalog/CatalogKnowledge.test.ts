@@ -11,6 +11,8 @@ describe("CatalogKnowledge", () => {
         const reference = CatalogKnowledge.reference()
         expect(reference.lookup("ScriptSidechain").unwrap()).toContain("source: Nullable<SideChainSource>")
         expect(reference.lookup("WerkstattEffect.sideChain").unwrap()).toContain("inherited from ScriptSidechainHost")
+        expect(reference.lookup("ChordShapeName").unwrap()).toContain("7b9 1171")
+        expect(reference.lookup("ChordEventProps").unwrap()).toContain("shape?: int | ChordShapeName")
         const members = reference.lookup("members:WerkstattEffect").unwrap()
         expect(members).toMatch(/^interface WerkstattEffect \(extends AudioEffect, ScriptDevice, ScriptSidechainHost\)/)
         expect(members).toContain("from ScriptDevice:\n- code: string")
