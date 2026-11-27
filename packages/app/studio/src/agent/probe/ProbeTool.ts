@@ -62,7 +62,7 @@ export namespace ProbeTool {
                 type: "array",
                 minItems: 1,
                 maxItems: MaxVariations,
-                description: "Alternative chains measured side by side. 'effects' entries override the base effect at the same index: params merge by path, code replaces, another device replaces it, extra entries are appended. Omit to measure the base chain alone.",
+                description: "Alternative chains measured side by side. 'effects' entries override the base effect at the same index: params merge by path, code replaces, another device replaces it, extra entries are appended. The base chain is measured too (as 'base') unless a variation equals it. Omit to measure the base chain alone.",
                 items: {
                     type: "object",
                     additionalProperties: false,
@@ -109,14 +109,15 @@ export namespace ProbeTool {
             if (!isObject(entry)) {return Attempts.err(`'variations[${index}]' must be an object {label, effects}`)}
             const {label, effects} = entry
             if (typeof label !== "string" || label.trim().length === 0) {return Attempts.err(`'variations[${index}].label' must be a non-empty string`)}
-            if (label.trim() === "dry" || chains.some(chain => chain.label === label.trim())) {
+            if (label.trim() === "dry" || label.trim() === "base" || chains.some(chain => chain.label === label.trim())) {
                 return Attempts.err(`Duplicate or reserved variation label '${label}'`)
             }
             const parsed = parseEffects(effects ?? null, `variations[${index}].effects`)
             if (parsed.isFailure()) {return Attempts.err(parsed.failureReason())}
             chains.push({label: label.trim(), effects: mergeEffects(base, parsed.result())})
         }
-        return Attempts.ok(chains)
+        const baseKey = JSON.stringify(base)
+        return Attempts.ok(chains.some(chain => JSON.stringify(chain.effects) === baseKey) ? chains : [{label: "base", effects: base}, ...chains])
     }
 
     export const parseArguments = (args: JsonObject): Attempt<ProbeRequest, string> => {

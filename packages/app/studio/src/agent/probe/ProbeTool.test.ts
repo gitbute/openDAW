@@ -236,7 +236,14 @@ describe("probe schema and arguments", () => {
         expect(parsed.tests).toEqual(ProbeSignals.Tests)
         expect(parsed.views).toEqual([])
         expect([parsed.bpm, parsed.settings.sineHz, parsed.settings.imdLevelDb]).toEqual([120, 100, -6])
-        const [hot, swap] = parsed.chains
+        const [base, hot, swap] = parsed.chains
+        expect(base).toEqual({label: "base", effects: [{device: "Werkstatt", code: SoftClip, params: [{path: "drive", value: 2}]},
+            {device: "Reverb", code: undefined, params: []}]})
+        const alone = ProbeTool.parseArguments({effects: [{device: "Reverb"}], variations: [{label: "long", effects: [{device: "Reverb", params: [{path: "decay", value: 0.9}]}]}]})
+        expect(alone.result().chains.map(chain => chain.label)).toEqual(["base", "long"])
+        const same = ProbeTool.parseArguments({effects: [{device: "Reverb"}], variations: [{label: "a", effects: []}, {label: "b", effects: [{device: "Delay"}]}]})
+        expect(same.result().chains.map(chain => chain.label)).toEqual(["a", "b"])
+        expect(ProbeTool.parseArguments({effects: [{device: "Reverb"}], variations: [{label: "base", effects: []}]}).failureReason()).toMatch(/reserved/)
         expect(hot.effects[0]).toEqual({device: "Werkstatt", code: SoftClip, params: [{path: "drive", value: 8}]})
         expect(hot.effects[1].device).toBe("Reverb")
         expect(swap.effects.map(effect => effect.device)).toEqual(["Werkstatt", "Delay", "Compressor"])
