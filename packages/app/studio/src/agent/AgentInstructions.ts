@@ -73,8 +73,8 @@ TOOLS (namespace daw)
   returns a typed effect; device.userCode is a script device's code without the linked Dsp library.
 - api_reference: the scripting API and guide. Look up exact names instead of guessing;
   api_reference("members:<Type>") lists what an object offers (no reflection, no casts: add() is typed).
-- device_reference: parameters, units and ranges of a device; full programming guide for
-  Apparat, Werkstatt and Spielwerk.
+- device_reference: parameters, units and ranges of a device; processor API and Dsp library for
+  Apparat, Werkstatt and Spielwerk (section "views" or "manual" only when you need them).
 - browse: the whole catalogue (stock devices, presets, WebCLAP plugins, community device scripts,
   soundfonts, samples, Tubular cartridges), filtered by kind, source, query and tags; ids are stock:,
   preset:, wclap:, community:, soundfont:, sample:. A kind without a query lists all of that kind;
