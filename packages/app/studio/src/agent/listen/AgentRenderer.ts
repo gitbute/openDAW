@@ -10,13 +10,14 @@ import {
     ScriptLoadReport,
     TrackType
 } from "@opendaw/studio-adapters"
-import {AudioSinkDeviceBox} from "@opendaw/studio-boxes"
+import {AudioSinkDeviceBox, WclapDeviceBox} from "@opendaw/studio-boxes"
 import {OfflineEngineRenderer, Project} from "@opendaw/studio-core"
 import {AgentRender, AgentRenderRequest} from "./AgentRender"
 import {RenderSpan, RenderTimeline} from "./RenderTimeline"
 import {InspectUnits} from "@/agent/inspect/InspectUnits"
 import {DeviceLoad} from "./DeviceLoad"
 import {DynamicsMeter} from "./DynamicsMeter"
+import {WclapDynamics} from "./WclapDynamics"
 
 // the devices whose meters to record, and where the recordings go after the render
 export type BroadcastRequest = { readonly devices: ReadonlyArray<string>, readonly onRecorded: Procedure<ReadonlyArray<RecordedBroadcast>> }
@@ -125,10 +126,15 @@ export namespace AgentRenderer {
             return panic(`Unknown stem(s): ${unknown.join(", ")}. Available: ${labels.length === 0 ? "none" : labels.join(", ")}`)
         }
         const selected = indices.map(index => candidates[index])
+        const audioMetered = WclapDynamics.devicesOf([{unit: master, label: "Master"}, ...candidates])
+        const stemUnits: ReadonlyArray<string> = [master, ...selected.map(({unit}) => unit)].map(unit => UUID.toString(unit.uuid))
+        const meteredOnly = Array.from(new Set(audioMetered.map(({unitUuid}) => unitUuid)))
+            .filter(unitUuid => !stemUnits.includes(unitUuid))
         const configuration: ExportConfiguration = {
             stems: Object.fromEntries([
                 [UUID.toString(master.uuid), stemConfiguration("Mix")],
-                ...selected.map(({unit, label}) => [UUID.toString(unit.uuid), stemConfiguration(label)])
+                ...selected.map(({unit, label}) => [UUID.toString(unit.uuid), stemConfiguration(label)]),
+                ...meteredOnly.map(unitUuid => [unitUuid, stemConfiguration(`metered ${unitUuid}`)])
             ])
         }
         const owners = deviceOwners(project)
@@ -141,20 +147,42 @@ export namespace AgentRenderer {
         const unitLabels = new Map(candidates.map(({unit, label}) => [UUID.toString(unit.uuid), label]))
         const metered = DynamicsMeter.devicesOf(project.boxGraph.boxes(), uuid => owners.get(uuid),
             box => unitLabels.get(UUID.toString(box.address.uuid)))
-        const copy = project.copy()
-        const {boxGraph, timelineBox: {loopArea: {enabled}}} = copy
-        boxGraph.beginTransaction()
-        enabled.setValue(false)
-        boxGraph.endTransaction()
-        const result = await Promises.tryCatch(
-            engine(copy, configuration, startPpqn, totalFrames, sampleRate, abortSignal, onDeviceMessage,
-                report => {scriptLoad = Option.wrap(report)},
-                {devices: metered.map(({uuid}) => uuid), onRecorded: broadcasts => {recorded = broadcasts}}))
-        copy.terminate()
+        const renderCopy = async (bypassed: ReadonlyArray<string>, onMessage: typeof onDeviceMessage,
+                                  onLoad: Procedure<ScriptLoadReport>, broadcasts: BroadcastRequest) => {
+            const copy = project.copy()
+            const {boxGraph, timelineBox: {loopArea: {enabled}}} = copy
+            boxGraph.beginTransaction()
+            enabled.setValue(false)
+            bypassed.forEach(uuid => boxGraph.findBox(UUID.parse(uuid)).ifSome(box => {
+                if (box instanceof WclapDeviceBox) {box.enabled.setValue(false)}
+            }))
+            boxGraph.endTransaction()
+            const rendered = await Promises.tryCatch(
+                engine(copy, configuration, startPpqn, totalFrames, sampleRate, abortSignal, onMessage, onLoad, broadcasts))
+            copy.terminate()
+            return rendered
+        }
+        const result = await renderCopy([], onDeviceMessage, report => {scriptLoad = Option.wrap(report)},
+            {devices: metered.map(({uuid}) => uuid), onRecorded: broadcasts => {recorded = broadcasts}})
         if (result.status === "rejected") {return Promise.reject(result.error)}
         const channels = result.value
-        const pair = (index: int): ReadonlyArray<Float32Array> =>
-            [channels[index * 2] ?? new Float32Array(totalFrames), channels[index * 2 + 1] ?? new Float32Array(totalFrames)]
+        const pairOf = (source: ReadonlyArray<Float32Array>, index: int): ReadonlyArray<Float32Array> =>
+            [source[index * 2] ?? new Float32Array(totalFrames), source[index * 2 + 1] ?? new Float32Array(totalFrames)]
+        const pair = (index: int): ReadonlyArray<Float32Array> => pairOf(channels, index)
+        const stemIndexOf = (unitUuid: string): int => {
+            const index = stemUnits.indexOf(unitUuid)
+            return index >= 0 ? index : stemUnits.length + meteredOnly.indexOf(unitUuid)
+        }
+        const bypass = audioMetered.length === 0 ? undefined
+            : await renderCopy(audioMetered.map(({uuid}) => uuid), () => {}, () => {}, {devices: [], onRecorded: () => {}})
+        const audioReadings = isDefined(bypass) && bypass.status === "resolved" ? audioMetered.map(device => {
+            const index = stemIndexOf(device.unitUuid)
+            const {reductionDb, staticGainDb} = WclapDynamics.reduction(pair(index), pairOf(bypass.value, index), span.musicalFrames)
+            return {
+                reading: WclapDynamics.read(device, reductionDb, staticGainDb, span.barStartFrames, span.musicalFrames),
+                series: WclapDynamics.series(device, reductionDb)
+            }
+        }) : []
         const mix = pair(0)
         const deviceLoad = scriptLoad.mapOr(report => DeviceLoad.entries(report, DeviceLoad.identify(project, owners)), [])
         const warnings: Array<string> = [...deviceMessages, ...DeviceLoad.warnings(deviceLoad)]
@@ -189,8 +217,9 @@ export namespace AgentRenderer {
             signature: span.signature,
             warnings,
             deviceLoad,
-            dynamics: DynamicsMeter.read(metered, recorded, span.barStartFrames, span.musicalFrames),
-            reductions: DynamicsMeter.series(metered, recorded, span.musicalFrames)
+            dynamics: [...DynamicsMeter.read(metered, recorded, span.barStartFrames, span.musicalFrames),
+                ...audioReadings.map(({reading}) => reading)],
+            reductions: [...DynamicsMeter.series(metered, recorded, span.musicalFrames), ...audioReadings.map(({series}) => series)]
         }
     }
 }

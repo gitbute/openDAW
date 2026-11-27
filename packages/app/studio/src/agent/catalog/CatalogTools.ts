@@ -2,7 +2,7 @@ import {int, isDefined, Optional} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
 import {AgentTool, AgentToolResult, JsonObject, JsonValue} from "@opendaw/studio-codex"
 import {AssetCatalog, AssetKind, AssetKinds, AssetOrigin, AssetOrigins, AssetSources} from "./AssetCatalog"
-import {DeviceCatalog} from "./DeviceCatalog"
+import {CardSection, CardSections, DeviceCatalog} from "./DeviceCatalog"
 import {CatalogCards} from "./CatalogCards"
 import {ApiReference} from "./ApiReference"
 
@@ -19,7 +19,9 @@ const optInt = (args: JsonObject, key: string): Optional<int> => {
 const isAssetKind = (value: Optional<string>): value is AssetKind =>
     isDefined(value) && AssetKinds.some(kind => kind === value)
 
-const isAssetOrigin = (value: Optional<string>): value is AssetOrigin =>
+const isCardSection = (value: string): value is CardSection => CardSections.some(section => section === value)
+
+const isAssetOrigin =(value: Optional<string>): value is AssetOrigin =>
     isDefined(value) && AssetOrigins.some(origin => origin === value)
 
 export namespace CatalogTools {
@@ -41,7 +43,7 @@ export namespace CatalogTools {
                 query: {type: "string", description: "Words matched against name/description/vendor/author/tags; any word matches, more matches rank first"},
                 tags: {type: "array", items: {type: "string"}, description: "Tags every result must have, e.g. [\"reverb\"]"},
                 device: {type: "string", description: "Host device key, e.g. Vaporisateur, Compressor, Apparat, Wclap"},
-                limit: {type: "integer", minimum: 1, maximum: AssetCatalog.MaxLimit, description: "Max items (default 30)"}
+                limit: {type: "integer", minimum: 1, maximum: AssetCatalog.MaxLimit, description: `Max items (default ${AssetCatalog.DefaultLimit}); prefer a query over a high limit`}
             }
         },
         execute: async (args: JsonObject): Promise<AgentToolResult> => {
@@ -66,9 +68,9 @@ export namespace CatalogTools {
     export const deviceReference = (catalog: DeviceCatalog, cards: CatalogCards): AgentTool => ({
         name: "device_reference",
         description: "Compact card for a device type (instrument, audio or MIDI effect): how to create it in a script, " +
-            "every automatable parameter path with type, range, unit, default and meaning. Apparat/Werkstatt/Spielwerk " +
-            "cards include the full programming guide (keyAt/chordAt, @sidechain, @latency, custom views) and example names " +
-            "(pass `example` for code). The user manual is always appended. Also takes browse ids: wclap:<clapId> " +
+            "every automatable parameter path with type, range, unit, default and meaning, then its user manual. Apparat/Werkstatt/Spielwerk " +
+            "cards carry the processor API (keyAt/chordAt, @sidechain, @latency), the Dsp library and example names " +
+            "(pass `example` for code); their custom-view guide and manual come with section 'views' / 'manual' / 'full'. Also takes browse ids: wclap:<clapId> " +
             "(plugin card with its named parameters and presets; 'search' narrows the parameters), community:<slug> (script card with its declarations), and " +
             "manual:<slug> for manual topics (grooves, key-and-chords, mastering, ...). No device: list all.",
         inputSchema: {
@@ -77,6 +79,7 @@ export namespace CatalogTools {
             properties: {
                 device: {type: "string", description: "Device key (Vaporisateur, Compressor, Apparat) or id (stock:, wclap:, community:, manual:)"},
                 example: {type: "string", description: "Script devices only: example name to return its code"},
+                section: {type: "string", enum: [...CardSections], description: "Stock devices: card (default), views (script devices' custom-view guide), manual, full"},
                 search: {type: "string", description: "wclap: cards only: list just the parameters whose name, module or value texts contain this (several terms with |, e.g. 'filter|cutoff')"}
             }
         },
@@ -104,9 +107,9 @@ export namespace CatalogTools {
                             some: code => AgentToolResult.text(code)
                         })
                     }
-                    const card = catalog.card(entry)
-                    return AgentToolResult.text(catalog.manual(entry)
-                        .mapOr(markdown => `${card}\n## Manual\n${markdown}`, `${card}\n(no manual available)`))
+                    const section = optString(args, "section") ?? "card"
+                    if (!isCardSection(section)) {return AgentToolResult.failure(`section must be one of ${CardSections.join(", ")}`)}
+                    return AgentToolResult.text(catalog.reference(entry, section))
                 }
             })
         }

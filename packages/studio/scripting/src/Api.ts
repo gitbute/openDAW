@@ -2933,7 +2933,27 @@ export interface ChordEvent {
  * Settings accepted by {@link ChordTrack.addEvent}
  * @group Timeline
  */
-export type ChordEventProps = Partial<Pick<ChordEvent, "position" | "duration" | "degree" | "shift" | "shape" | "notes" | "inversion">>
+export type ChordEventProps = Partial<Pick<ChordEvent, "position" | "duration" | "degree" | "shift" | "notes" | "inversion">> & {
+    /** Fixed chord type: a {@link ChordShapeName} ("maj7", "m7", "7b9", "9sus4") or a 12-bit mask above the root (0 = from the scale) */
+    shape?: int | ChordShapeName
+}
+
+/**
+ * Named chord types for {@link ChordEventProps.shape}, stored as the 12-bit mask of their intervals above the root.
+ * Extensions fold into the octave (a 9th sounds as a 2nd above the root); voice them with `inversion` or play them yourself.
+ * Masks: maj 145, m 137, dim 73, aug 273, sus2 133, sus4 161, 5 129, 6 657, m6 649, 7 1169, maj7 2193, m7 1161,
+ * mMaj7 2185, m7b5 1097, dim7 585, 7sus4 1185, 7#5 1297, 7b5 1105, add9 149, madd9 141, 6/9 661, 9 1173, maj9 2197,
+ * m9 1165, 7b9 1171, 7#9 1177, 9sus4 1189, 11 1189, m11 1197, 13 1685, maj7#11 2257
+ * @example
+ * ```ts
+ * project.chordTrack.addEvent({position: 0, degree: 2, shape: "m9"})
+ * project.chordTrack.addEvent({position: PPQN.Bar, degree: 5, shape: "7b9", inversion: 1})
+ * ```
+ * @group Timeline
+ */
+export type ChordShapeName = "maj" | "m" | "dim" | "aug" | "sus2" | "sus4" | "5" | "6" | "m6" | "7" | "maj7" | "m7"
+    | "mMaj7" | "m7b5" | "dim7" | "7sus4" | "7#5" | "7b5" | "add9" | "madd9" | "6/9" | "9" | "maj9" | "m9" | "7b9" | "7#9"
+    | "9sus4" | "11" | "m11" | "13" | "maj7#11"
 
 /**
  * A resolved chord, as returned by {@link ChordTrack.chordAt}
@@ -3526,7 +3546,8 @@ export interface Api {
     /**
      * Load a stock or user preset. Instrument presets replace the instrument (effects and timeline stay),
      * rack presets replace the whole unit, effect presets replace the given effect or are appended to a unit's chain,
-     * chain presets are appended to a unit's chain. Returns the device holding the preset (the first one for chains)
+     * chain presets are appended to a unit's chain. Returns the device holding the preset (the first one for chains).
+     * A unit keeps its label (the preset's name applies only while it has its default name)
      * @param target - An instrument unit, an instrument (also inside a composite layer), an effect or a unit (effect presets only)
      * @param preset - Preset uuid
      * @example
@@ -3537,7 +3558,8 @@ export interface Api {
      */
     applyPreset(target: AnyAudioUnit | AnyDevice, preset: string): Promise<AnyDevice>
     /**
-     * Load a voice of a bundled DX7 cartridge into a Tubular (operators, algorithm, LFO, pitch envelope and label)
+     * Load a voice of a bundled DX7 cartridge into a Tubular (operators, algorithm, LFO, pitch envelope; the voice name
+     * becomes the label only while the unit has its default name)
      * @param target - The Tubular instrument
      * @param cartridge - Cartridge name or file name, e.g. "Tubular Classics"
      * @param voice - Voice index (0 to 31) or voice name, e.g. "Rhodes"
@@ -3555,7 +3577,9 @@ export interface Api {
      * an effect (also an effect or chain preset) is inserted into the unit's audio or MIDI chain.
      * Returns the created device, typed by the id: `stock:<Key>` its device type, `wclap:` a {@link WclapInstrument}
      * (project) or {@link WclapEffect} / {@link WclapMIDIEffect} (unit), `community:` an {@link Apparat} (project) or
-     * a {@link WerkstattEffect} / {@link SpielwerkEffect} (unit), `soundfont:` a {@link Soundfont}; an instrument's unit is `device.audioUnit`
+     * a {@link WerkstattEffect} / {@link SpielwerkEffect} (unit), `soundfont:` a {@link Soundfont}, `preset:` the instrument
+     * (project) or the first effect (unit); an instrument's unit is `device.audioUnit` (`.output`, `.addAudioEffect`, `.noteTracks`).
+     * An instrument preset keeps the label of the unit it is loaded into
      * @param id - Catalogue id
      * @param target - The project for instruments, a unit for effects
      * @param index - Chain position for effects (default: end of chain)
@@ -3565,6 +3589,8 @@ export interface Api {
      * const reverb = await openDAW.add("stock:DattorroReverb", synth.audioUnit) // DattorroReverbEffect
      * const plugin = await openDAW.add("wclap:<clapId>", synth.audioUnit, 0) // WclapEffect | WclapMIDIEffect
      * await plugin.ready() // its parameters, in this run
+     * const keys = (await openDAW.add("preset:<uuid>", project)).audioUnit // InstrumentAudioUnit
+     * keys.label = "Rhodes"
      * ```
      */
     add<K extends StockInstrumentKey>(id: `stock:${K}`, target: Project, index?: int): Promise<Instruments[K]>
@@ -3575,9 +3601,13 @@ export interface Api {
     add(id: `community:${string}`, target: Project, index?: int): Promise<Apparat>
     add(id: `community:${string}`, target: AnyAudioUnit, index?: int): Promise<WerkstattEffect | SpielwerkEffect>
     add(id: `soundfont:${string}`, target: Project, index?: int): Promise<Soundfont>
+    add(id: `preset:${string}`, target: Project, index?: int): Promise<AnyInstrument>
+    add(id: `preset:${string}`, target: AnyAudioUnit, index?: int): Promise<AnyAudioEffect | AnyMIDIEffect>
     add(id: string, target: Project | AnyAudioUnit, index?: int): Promise<AnyDevice>
     /**
-     * The first audio effect of this type in a chain, typed (no casts needed), optionally matched by its label; null if none
+     * The first audio effect of this type in a chain, typed (no casts needed), optionally matched by its label; null if none.
+     * Script and plugin effects too: "Werkstatt" gives a {@link WerkstattEffect}, "Wclap" a {@link WclapEffect}. Instruments are
+     * found typed with `project.findInstrumentUnit("Lead", "Apparat")` or narrowed with `unit.hasInstrument("Apparat")`
      * @param host - A unit, Playfield slot or composite layer
      * @param key - Effect type
      * @param label - The effect's label
@@ -3585,6 +3615,8 @@ export interface Api {
      * ```ts
      * const ducker = openDAW.findAudioEffect(bass, "Compressor")
      * if (ducker !== null) {ducker.threshold = -24}
+     * const vinyl = openDAW.findAudioEffect(bass, "Werkstatt", "Vinyl")
+     * if (vinyl !== null) {vinyl.parameter("crackle").value = 0.2}
      * ```
      */
     findAudioEffect<K extends keyof AudioEffects>(host: AudioEffectHost, key: K, label?: string): Nullable<AudioEffects[K]>

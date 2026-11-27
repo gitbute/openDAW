@@ -2,7 +2,7 @@ import {describe, expect, it} from "vitest"
 import {isDefined, Option, Terminable, UUID} from "@opendaw/lib-std"
 import {PPQN} from "@opendaw/lib-dsp"
 import {AgentToolResult, JsonObject, validateCodexToolboxes} from "@opendaw/studio-codex"
-import {ApparatDeviceBox, NoteEventBox, ReverbDeviceBox, VaporisateurDeviceBox} from "@opendaw/studio-boxes"
+import {ApparatDeviceBox, NanoDeviceBox, NoteEventBox, ReverbDeviceBox, VaporisateurDeviceBox} from "@opendaw/studio-boxes"
 import type {ScriptHostProtocol} from "@opendaw/studio-scripting"
 import type {Project, ProjectEnv} from "@opendaw/studio-core"
 import type {AgentRenderEngine} from "@/agent/listen/AgentRenderer"
@@ -41,7 +41,9 @@ const host: ScriptHostProtocol = {
     queryWclap: unavailable
 }
 
-type Captured = { frames: number, notes: number, cutoff: number, effects: ReadonlyArray<string>, apparatCode: string }
+type Captured = {
+    frames: number, notes: number, cutoff: number, effects: ReadonlyArray<string>, apparatCode: string, decays: ReadonlyArray<number>
+}
 
 const boxesOf = <T>(source: Project, type: new (...args: never[]) => T): ReadonlyArray<T> =>
     source.boxGraph.boxes().filter((box): box is T & typeof box => box instanceof type)
@@ -55,7 +57,8 @@ const fakeEngine = (captured: Array<Captured>): AgentRenderEngine =>
         const apparatCode = apparat?.code.getValue() ?? ""
         captured.push({
             frames: numberOfFrames, notes: boxesOf(source, NoteEventBox).length, cutoff, apparatCode,
-            effects: source.boxGraph.boxes().filter(box => box instanceof ReverbDeviceBox).map(box => box.name)
+            effects: source.boxGraph.boxes().filter(box => box instanceof ReverbDeviceBox).map(box => box.name),
+            decays: boxesOf(source, ReverbDeviceBox).map(box => box.decay.getValue())
         })
         const throws = apparatCode.includes("throw")
         if (throws && isDefined(apparat)) {onDeviceMessage(UUID.toString(apparat.address.uuid), "Runtime error: Error: boom")}
@@ -108,7 +111,7 @@ describe("audition schema and arguments", () => {
     })
     it("fills defaults: the base sound alone, 2 bars of quarters at 120 bpm", () => {
         const parsed = AuditionSpec.parseArguments({sound: {device: "Nano"}}).result()
-        expect(parsed.variations).toEqual([{label: "base", sound: {device: "Nano", preset: undefined, code: undefined, params: []}}])
+        expect(parsed.variations).toEqual([{label: "base", sound: {device: "Nano", preset: undefined, code: undefined, params: []}, effects: []}])
         expect([parsed.bpm, parsed.bars, parsed.pattern]).toEqual([120, 2, "quarters"])
         expect(parsed.notes.map(note => note.position)).toEqual([0, 4, 8, 12, 16, 20, 24, 28])
         expect(parsed.notes.every(note => note.pitch === 48)).toBe(true)
@@ -224,6 +227,46 @@ describe("audition rendering", () => {
         expect(payloadOf(result).loudnessMatch).toMatchObject({reference: "dark"})
         expect(result.content.filter(item => item.type === "inputImage")).toHaveLength(0)
     })
+    it("varies effect params per variation and warns about variations that compare nothing", async () => {
+        const captured: Array<Captured> = []
+        const result = await createTool(captured).execute({
+            sound: {device: "Vaporisateur"}, effects: [{device: "Reverb", params: [{path: "decay", value: 0.4}]}], soundBars: 1,
+            variations: [
+                {label: "short"}, {label: "long", effects: [{device: "Reverb", params: [{path: "decay", value: 0.9}]}]},
+                {label: "same"}
+            ]
+        })
+        expect(result.ok).toBe(true)
+        expect(captured.map(entry => entry.decays[0]).sort()).toEqual([expect.closeTo(0.4), expect.closeTo(0.4), expect.closeTo(0.9)])
+        const notes = String(payloadOf(result).notes)
+        expect(notes).toContain("variations 'short' and 'same' are identical")
+        expect(notes).toContain("variations 'short' and 'long' rendered the same audio")
+        expect(notes).not.toContain("'short' and 'same' rendered")
+    })
+    it("auditions a library sample on a Nano without a unit in the project", async () => {
+        const uuid = UUID.toString(UUID.generate())
+        const sample = {uuid, name: "Dusty Kick", duration: 0.5, bpm: 0, sample_rate: 44100}
+        const captured: Array<Captured> = []
+        const nanos: Array<{ sample: string, fixed: boolean, oneShot: boolean }> = []
+        const engine: AgentRenderEngine = async (source, ...rest) => {
+            boxesOf(source, NanoDeviceBox).forEach(box => nanos.push({
+                sample: box.file.targetVertex.mapOr(vertex => UUID.toString(vertex.box.address.uuid), "none"),
+                fixed: box.fixedPitch.getValue(), oneShot: box.oneShot.getValue()
+            }))
+            return fakeEngine(captured)(source, ...rest)
+        }
+        const tool = createListenTool({
+            project: () => {throw new Error("no project in sound tests")}, analyze: () => ({}), supportsImages: () => false,
+            sandbox: {host: {...host, listSamples: () => Promise.resolve([sample])}, env: createEnv, engine}
+        })
+        const result = await tool.execute({sound: {device: `sample:${uuid}`}, pattern: "sustain", root: 40})
+        expect(result.ok).toBe(true)
+        expect(nanos).toEqual([{sample: uuid, fixed: true, oneShot: true}])
+        expect(variationsOf(result)[0].hints).toBeUndefined()
+        const unknown = await tool.execute({sound: {device: "sample:nope"}})
+        expect(String(variationsOf(unknown)[0].error)).toMatch(/Unknown sample 'sample:nope'/)
+        expect(AuditionSpec.parseArguments({sound: {device: `sample:${uuid}`, preset: "x"}}).failureReason()).toMatch(/takes no 'preset'/)
+    })
     it("reports an Apparat that does not compile without rendering it and one that throws at runtime", async () => {
         const captured: Array<Captured> = []
         const result = await createTool(captured).execute({
@@ -318,5 +361,10 @@ describe("audition hints", () => {
         expect(SoundSource.hintsOf({pitch: {hz: 130.8}}, notes, loudness(-14), false)).toEqual([])
         expect(SoundSource.hintsOf({pitch: {hz: 155.6}}, notes, loudness(-14), false)).toEqual([])
         expect(SoundSource.hintsOf({}, notes, loudness(-50), true)).toEqual([])
+    })
+    it("leaves the octave hint out for chords and samples", () => {
+        const chord = [48, 51, 55].map(pitch => ({pitch, position: 0, duration: 4, velocity: 1}))
+        expect(SoundSource.hintsOf({pitch: {hz: 32.7}}, chord, loudness(-14), false)).toEqual([])
+        expect(SoundSource.hintsOf({pitch: {hz: 32.7}}, notes, loudness(-14), false, false)).toEqual([])
     })
 })

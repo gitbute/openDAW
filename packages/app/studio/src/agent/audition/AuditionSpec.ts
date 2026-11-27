@@ -18,7 +18,9 @@ export type AuditionNote = { readonly pitch: int, readonly position: number, rea
 
 export type AuditionPattern = "sustain" | "quarters" | "8ths" | "16ths" | "offbeats" | "chord-stabs" | "chords" | "arp"
 
-export type AuditionVariation = { readonly label: string, readonly sound: SoundSpec }
+export type AuditionVariation = {
+    readonly label: string, readonly sound: SoundSpec, readonly effects: ReadonlyArray<EffectSpec>
+}
 
 export type AuditionRequest = {
     readonly effects: ReadonlyArray<EffectSpec>
@@ -58,10 +60,26 @@ export namespace AuditionSpec {
     })
 
     const soundProperties = (subject: string): JsonObject => ({
-        device: {type: "string", description: "Instrument key as device_reference lists it (e.g. 'Apparat', 'Vaporisateur', 'Nano') or a WebCLAP instrument 'wclap:<clapId>'. Optional when 'preset' is given."},
+        device: {type: "string", description: "Instrument key as device_reference lists it (e.g. 'Apparat', 'Vaporisateur', 'Nano'), a WebCLAP instrument 'wclap:<clapId>' or a library sample 'sample:<uuid>' (browse kind sample; a Nano plays it whole at its own pitch on every note, fixedPitch/oneShot on; params set the Nano). Optional when 'preset' is given."},
         preset: {type: "string", description: "Preset uuid from browse (for a WebCLAP: one of its own preset names); loaded first, then 'code' and 'params' apply on top."},
         code: {type: "string", description: "Apparat script source (the same code you would assign to apparat.code)."},
         params: paramsSchema(subject)
+    })
+
+    const effectsSchema = (description: string): JsonObject => ({
+        type: "array",
+        maxItems: MaxEffects,
+        description,
+        items: {
+            type: "object",
+            additionalProperties: false,
+            properties: {
+                device: {type: "string", description: "Audio effect key as device_reference lists it (e.g. 'Reverb', 'Werkstatt') or a WebCLAP effect 'wclap:<clapId>'."},
+                code: {type: "string", description: "Werkstatt script source."},
+                params: paramsSchema("Effect")
+            },
+            required: ["device"]
+        }
     })
 
     /** Request properties as listen takes them next to its own (bars there doubles as the project bar range). */
@@ -72,21 +90,7 @@ export namespace AuditionSpec {
             description: "Listen to this instrument instead of the project: it plays the pattern or notes in a throwaway sandbox project (the open project is never touched). Every variation starts from it.",
             properties: soundProperties("Instrument")
         },
-        effects: {
-            type: "array",
-            maxItems: MaxEffects,
-            description: "Audio effects after the instrument, in order (shared by all variations).",
-            items: {
-                type: "object",
-                additionalProperties: false,
-                properties: {
-                    device: {type: "string", description: "Audio effect key as device_reference lists it (e.g. 'Reverb', 'Werkstatt') or a WebCLAP effect 'wclap:<clapId>'."},
-                    code: {type: "string", description: "Werkstatt script source."},
-                    params: paramsSchema("Effect")
-                },
-                required: ["device"]
-            }
-        },
+        effects: effectsSchema("Audio effects after the instrument, in order (every variation starts from them)."),
         notes: {
             type: "array",
             maxItems: MaxNotes,
@@ -115,11 +119,14 @@ export namespace AuditionSpec {
             type: "array",
             minItems: 1,
             maxItems: MaxVariations,
-            description: "Alternatives to compare, each rendered separately. Each overrides the base sound: 'params' are merged over the base params, 'code'/'preset' replace them, a different 'device' starts from scratch. Omit to render the base sound alone.",
+            description: "Alternatives to compare, each rendered separately. Each overrides the base sound: 'params' are merged over the base params, 'code'/'preset' replace them, a different 'device' starts from scratch. 'effects' override the base effect at the same index (params merge by path, another device replaces it, extra entries are appended). Omit to render the base sound alone.",
             items: {
                 type: "object",
                 additionalProperties: false,
-                properties: {label: {type: "string", description: "Short unique name"}, ...soundProperties("Instrument")},
+                properties: {
+                    label: {type: "string", description: "Short unique name"}, ...soundProperties("Instrument"),
+                    effects: effectsSchema("Effect overrides by index for this variation, e.g. [{device: \"Reverb\", params: [{path: \"decay\", value: 0.8}]}].")
+                },
                 required: ["label"]
             }
         }
@@ -133,6 +140,8 @@ export namespace AuditionSpec {
     const isArray = (value: Optional<JsonValue>): value is ReadonlyArray<JsonValue> => Array.isArray(value)
 
     const isPattern = (value: JsonValue): value is AuditionPattern => Patterns.some(pattern => pattern === value)
+
+    export const isSample = (device: Optional<string>): device is `sample:${string}` => isDefined(device) && device.startsWith("sample:")
 
     const optionalString = (value: Optional<JsonValue>, name: string): Attempt<Optional<string>, string> => {
         if (!isDefined(value)) {return Attempts.ok(undefined)}
@@ -189,8 +198,27 @@ export namespace AuditionSpec {
         }
     }
 
-    const parseVariations = (value: Optional<JsonValue>, base: SoundSpec): Attempt<ReadonlyArray<AuditionVariation>, string> => {
-        if (!isDefined(value)) {return Attempts.ok([{label: "base", sound: base}])}
+    export const mergeEffects = (base: ReadonlyArray<EffectSpec>, override: ReadonlyArray<EffectSpec>): ReadonlyArray<EffectSpec> => [
+        ...base.map((effect, index) => {
+            const other = override[index]
+            if (!isDefined(other)) {return effect}
+            const merged = mergeSound({...effect, preset: undefined}, {...other, preset: undefined})
+            return {device: merged.device ?? other.device, code: merged.code, params: merged.params}
+        }),
+        ...override.slice(base.length)
+    ]
+
+    // two variations that set the same sound and chain render the same audio
+    export const identicalPairs = (variations: ReadonlyArray<AuditionVariation>): ReadonlyArray<[string, string]> => {
+        const keyOf = ({sound, effects}: AuditionVariation): string => JSON.stringify({sound, effects})
+        return variations.flatMap((variation, index) => variations.slice(index + 1)
+            .filter(other => keyOf(other) === keyOf(variation))
+            .map((other): [string, string] => [variation.label, other.label]))
+    }
+
+    const parseVariations = (value: Optional<JsonValue>, base: SoundSpec,
+                             effects: ReadonlyArray<EffectSpec>): Attempt<ReadonlyArray<AuditionVariation>, string> => {
+        if (!isDefined(value)) {return Attempts.ok([{label: "base", sound: base, effects}])}
         if (!isArray(value) || value.length === 0) {return Attempts.err("'variations' must be a non-empty list")}
         if (value.length > MaxVariations) {return Attempts.err(`${value.length} variations; listen renders at most ${MaxVariations} per call`)}
         const variations: Array<AuditionVariation> = []
@@ -201,22 +229,24 @@ export namespace AuditionSpec {
             if (variations.some(variation => variation.label === label.trim())) {return Attempts.err(`Duplicate variation label '${label}'`)}
             const sound = parseSound(entry, `variations[${index}]`)
             if (sound.isFailure()) {return Attempts.err(sound.failureReason())}
-            variations.push({label: label.trim(), sound: mergeSound(base, sound.result())})
+            const overrides = parseEffects(entry.effects, `variations[${index}].effects`)
+            if (overrides.isFailure()) {return Attempts.err(overrides.failureReason())}
+            variations.push({label: label.trim(), sound: mergeSound(base, sound.result()), effects: mergeEffects(effects, overrides.result())})
         }
         return Attempts.ok(variations)
     }
 
-    export const parseEffects = (value: Optional<JsonValue>): Attempt<ReadonlyArray<EffectSpec>, string> => {
+    export const parseEffects = (value: Optional<JsonValue>, name: string = "effects"): Attempt<ReadonlyArray<EffectSpec>, string> => {
         if (!isDefined(value)) {return Attempts.ok([])}
-        if (!isArray(value)) {return Attempts.err("'effects' must be a list of {device, params?}")}
+        if (!isArray(value)) {return Attempts.err(`'${name}' must be a list of {device, params?}`)}
         if (value.length > MaxEffects) {return Attempts.err(`${value.length} effects; at most ${MaxEffects}`)}
         const effects: Array<EffectSpec> = []
         for (const [index, entry] of value.entries()) {
-            if (!isObject(entry)) {return Attempts.err(`'effects[${index}]' must be an object`)}
+            if (!isObject(entry)) {return Attempts.err(`'${name}[${index}]' must be an object`)}
             const {device, code, params: paramsValue} = entry
-            if (typeof device !== "string" || device.length === 0) {return Attempts.err(`'effects[${index}].device' must be an effect key`)}
-            if (isDefined(code) && typeof code !== "string") {return Attempts.err(`'effects[${index}].code' must be a string`)}
-            const params = parseParams(paramsValue, `effects[${index}].params`)
+            if (typeof device !== "string" || device.length === 0) {return Attempts.err(`'${name}[${index}].device' must be an effect key`)}
+            if (isDefined(code) && typeof code !== "string") {return Attempts.err(`'${name}[${index}].code' must be a string`)}
+            const params = parseParams(paramsValue, `${name}[${index}].params`)
             if (params.isFailure()) {return Attempts.err(params.failureReason())}
             effects.push({device, code: typeof code === "string" ? code : undefined, params: params.result()})
         }
@@ -304,12 +334,14 @@ export namespace AuditionSpec {
         if (!isObject(soundValue)) {return Attempts.err("'sound' is required: {device?, preset?, code?, params?}")}
         const base = parseSound(soundValue, "sound")
         if (base.isFailure()) {return Attempts.err(base.failureReason())}
-        const variations = parseVariations(variationsValue, base.result())
+        const effects = parseEffects(effectsValue)
+        if (effects.isFailure()) {return Attempts.err(effects.failureReason())}
+        const variations = parseVariations(variationsValue, base.result(), effects.result())
         if (variations.isFailure()) {return Attempts.err(variations.failureReason())}
         const unspecified = variations.result().find(({sound}) => !isDefined(sound.device) && !isDefined(sound.preset))
         if (isDefined(unspecified)) {return Attempts.err(`Variation '${unspecified.label}' has neither a 'device' nor a 'preset'`)}
-        const effects = parseEffects(effectsValue)
-        if (effects.isFailure()) {return Attempts.err(effects.failureReason())}
+        const sampled = variations.result().find(({sound}) => isSample(sound.device) && (isDefined(sound.preset) || isDefined(sound.code)))
+        if (isDefined(sampled)) {return Attempts.err(`Variation '${sampled.label}': a sample: sound takes no 'preset' or 'code' (params set its Nano)`)}
         const bpm = numberIn(bpmValue, "bpm", DefaultBpm, 30, 300, false)
         if (bpm.isFailure()) {return Attempts.err(bpm.failureReason())}
         const bars = numberIn(barsValue, "soundBars", DefaultBars, 1, MaxBars, true)

@@ -73,8 +73,8 @@ TOOLS (namespace daw)
   returns a typed effect; device.userCode is a script device's code without the linked Dsp library.
 - api_reference: the scripting API and guide. Look up exact names instead of guessing;
   api_reference("members:<Type>") lists what an object offers (no reflection, no casts: add() is typed).
-- device_reference: parameters, units and ranges of a device; full programming guide for
-  Apparat, Werkstatt and Spielwerk.
+- device_reference: parameters, units and ranges of a device; processor API and Dsp library for
+  Apparat, Werkstatt and Spielwerk (section "views" or "manual" only when you need them).
 - browse: the whole catalogue (stock devices, presets, WebCLAP plugins, community device scripts,
   soundfonts, samples, Tubular cartridges), filtered by kind, source, query and tags; ids are stock:,
   preset:, wclap:, community:, soundfont:, sample:. A kind without a query lists all of that kind;
@@ -93,7 +93,7 @@ TOOLS (namespace daw)
 - listen: renders the project (or bars, or stems) offline, or with 'sound' one instrument plus
   effects (and variations of it, loudness-matched) in a sandbox. You do not hear audio; this is
   your ears. Read it critically. It returns loudness, true peak, spectrum, stereo, timing, masking,
-  silent stems and the gain reduction of every compressor, sidechain duck and maximizer, plus sound descriptors (envelope, pitch, timbre, movement, space, dynamics)
+  silent stems and the gain reduction of every compressor, sidechain duck, maximizer and WebCLAP limiter, plus sound descriptors (envelope, pitch, timbre, movement, space, dynamics)
   per 'sound' variation and, in the project, for every stem you list by label. Every view works on
   any mixer channel ('viewOf': a track, a bus, the mix) and at any zoom ('focus': bars, a beat,
   one note). Views answer different questions: spectrogram (arrangement, frequency over

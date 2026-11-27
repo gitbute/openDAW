@@ -62,8 +62,8 @@ type Item = {
 }
 
 export namespace AssetCatalog {
-    export const DefaultLimit = 30
-    export const MaxLimit = 200
+    export const DefaultLimit = 20
+    export const MaxLimit = 100
 
     const Usage: Readonly<Record<Group, string>> = {
         stock: "instrument: await openDAW.add(\"<id>\", project) (or project.addInstrumentUnit(\"<Key>\")); " +
@@ -79,7 +79,8 @@ export namespace AssetCatalog {
             "device \"project\" scripts are not devices",
         soundfont: "await openDAW.add(\"<id>\", project) creates a Soundfont unit, or soundfont.file = " +
             "{uuid: \"<uuid>\", name: \"<name>\"}; soundfont.presetIndex = 0 (<uuid> = id without \"soundfont:\")",
-        sample: "const sample = (await openDAW.listSamples()).find(entry => entry.uuid === \"<uuid>\"); nano.sample = sample " +
+        sample: "audition without a unit: listen({sound: {device: \"<id>\"}, pattern: \"sustain\"}) (several as variations); " +
+            "const sample = (await openDAW.listSamples()).find(entry => entry.uuid === \"<uuid>\"); nano.sample = sample " +
             "// <uuid> = id without \"sample:\"; or playfield.addSample(sample, {note: 36}), audioTrack.addRegion(sample)",
         cartridge: "await openDAW.loadTubularVoice(tubular, \"<cartridge>\", <voice index or \"voice name\">)"
     }
@@ -203,8 +204,8 @@ export namespace AssetCatalog {
             kind: "sample", group: "sample", role: undefined, origin, device: "", name: sample.name,
             haystack: [sample.name, sample.origin], tags: [],
             json: {
-                id: `sample:${sample.uuid}`, kind: "sample", name: sample.name, bpm: round(sample.bpm),
-                duration: round(sample.duration), source: origin
+                id: `sample:${sample.uuid}`, kind: "sample", name: sample.name, ...(sample.bpm > 0 ? {bpm: round(sample.bpm)} : {}),
+                seconds: round(sample.duration), source: origin
             }
         }
     }
@@ -290,8 +291,10 @@ export namespace AssetCatalog {
         items.forEach(item => {counts[item.kind] = (counts[item.kind] ?? 0) + 1})
         const usage: Record<string, string> = {}
         shown.forEach(item => {usage[item.group] = Usage[item.group]})
+        const compact = (json: JsonObject): JsonObject => Object.fromEntries(Object.entries(json)
+            .filter(([key, value]) => !(key === "kind" && value === kind) && !(key === "source" && isDefined(source))))
         return {
-            total: items.length, shown: shown.length, counts, items: shown.map(item => item.json), usage,
+            total: items.length, shown: shown.length, counts, items: shown.map(item => compact(item.json)), usage,
             ...(items.length > limit ? {hint: "more results: narrow with kind/source/query/tags/device or raise limit"} : {}),
             ...(unavailable.length > 0 ? {unavailable: `could not load: ${unavailable.join(", ")}`} : {})
         }

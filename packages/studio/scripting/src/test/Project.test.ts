@@ -3,6 +3,8 @@ import {readFileSync} from "node:fs"
 import {fileURLToPath} from "node:url"
 import {Interpolation, MidiKeys, PPQN} from "@opendaw/lib-dsp"
 import {createFixture} from "./Fixture"
+import {ChordShapeName} from "../Api"
+import {ChordShapes} from "../impl/timeline/ChordShapes"
 
 describe("Project", () => {
     it("creates an empty project with an output unit", () => {
@@ -200,6 +202,22 @@ describe("Project", () => {
         expect(() => chordTrack.addEvent({duration: 0})).toThrow(RangeError)
         chordTrack.clearEvents()
         expect(chordTrack.events.length).toBe(0)
+    })
+
+    it("takes named chord shapes next to masks and documents their masks", () => {
+        const {project: {chordTrack}} = createFixture()
+        expect(chordTrack.addEvent({position: 0, degree: 2, shape: "m7"}).shape).toBe(1161)
+        expect(chordTrack.chordAt(0)).toEqual({root: 2, notes: [0, 3, 7, 10], name: "Dm7"})
+        expect(chordTrack.addEvent({position: PPQN.Bar, degree: 5, shape: "7b9"}).shape).toBe(1171)
+        expect(chordTrack.addEvent({position: PPQN.Bar * 2, degree: 5, shape: "9sus4"}).shape).toBe(1189)
+        expect(chordTrack.addEvent({position: PPQN.Bar * 3, degree: 1, shape: 2193}).shape).toBe(2193)
+        expect(chordTrack.chordAt(PPQN.Bar * 3)?.name).toBe("Cmaj7")
+        expect(() => chordTrack.addEvent({position: PPQN.Bar * 4, shape: "m13" as ChordShapeName})).toThrow(/a 12-bit mask or one of .*maj7.*7b9/)
+        const docs = readFileSync(fileURLToPath(new URL("../Api.ts", import.meta.url)), "utf-8").replace(/\s*\n\s*\*\s*/g, " ")
+        Object.keys(ChordShapes.Intervals).forEach(name => {
+            const mask = ChordShapes.maskOf(name as ChordShapeName)
+            expect(docs, name).toMatch(new RegExp(`[ ,]${name.replace(/[#/]/g, "\\$&")} ${mask}[,\\s]`))
+        })
     })
 
     it("opens in the studio and validates", () => {

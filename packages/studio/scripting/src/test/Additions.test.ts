@@ -86,11 +86,13 @@ describe("openDAW.add", () => {
     it("adds presets as new units or into a chain, and soundfonts as players", async () => {
         const {api, host, project} = createFixture()
         const scratch = createFixture().project
-        const source = scratch.addInstrumentUnit("Neon", {label: "Lead"})
+        const source = scratch.addInstrumentUnit("Neon", {label: "DL RHODES4"})
         const delay = source.addAudioEffect("Delay", {feedback: 0.7})
         host.additions.set("preset:lead", {type: "preset", preset: {
             uuid: "lead", name: "Lead", category: "instrument", buffer: PresetEncoder.encode((source as InstrumentAudioUnitImpl).box) as ArrayBuffer
         }})
+        const addition = host.additions.get("preset:lead")
+        if (addition?.type === "preset") {host.presets.set("lead", addition.preset)}
         host.additions.set("preset:echo", {type: "preset", preset: {
             uuid: "echo", name: "Echo", category: "audio-effect",
             buffer: PresetEncoder.encodeEffects([(delay as unknown as Facade).box], PresetHeader.ChainKind.Audio) as ArrayBuffer
@@ -98,8 +100,16 @@ describe("openDAW.add", () => {
         host.additions.set("soundfont:piano", {type: "soundfont", uuid: "0aab1f52-7d7a-4f0b-9c2d-3e6f7a8b9c0d", name: "Piano"})
         const lead = await api.add("preset:lead", project)
         expect(lead.key).toBe("Neon")
-        const unit = lead.audioUnit as InstrumentAudioUnit
+        const unit = lead.audioUnit
+        expect(unit.label).toBe("Lead")
+        expect(unit.noteTracks).toHaveLength(1)
         unit.addAudioEffect("Reverb")
+        const keys = project.addInstrumentUnit("Vaporisateur", {label: "Keys"})
+        await api.applyPreset(keys, "preset:lead")
+        expect(keys.label).toBe("Keys")
+        const plain = project.addInstrumentUnit("Vaporisateur")
+        await api.applyPreset(plain, "lead")
+        expect(plain.label).toBe("DL RHODES4")
         const echo = await api.add("preset:echo", unit, 0)
         expect(echo.key).toBe("Delay")
         expect(unit.audioEffects.map(effect => effect.key)).toEqual(["Delay", "Reverb"])

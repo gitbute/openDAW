@@ -373,7 +373,7 @@ Top 5 wishes (lofi):
    the same on the TapElectric card; wow/flutter depth in cents in the movement descriptors.
 5. Groove tooling: named templates (MPC 60 54-66%, Dilla late snare / early kick) per Playfield pad, humanize on regions.
 
-## Next round (3) (planned, not started; one agent, tight scope)
+## Next round (3) (one agent, tight scope; done on `agent/v3-round3`, status below)
 
 From the lofi trace and feedback, ordered by value:
 1. Context: compact mode for Apparat/Werkstatt device_reference (processor API + Dsp list by default; views
@@ -394,6 +394,34 @@ From the lofi trace and feedback, ordered by value:
 Bigger topics to decide separately: sampled instruments / soundfonts (Rhodes, felt piano, upright bass, jazz
 guitar; licensing), genre reference curves, a characterised tape/vinyl device, groove templates (MPC, Dilla),
 Maximizer output ceiling, project-wide tuning/phase checks, Neural Demux for references, Codex re-test after merge.
+
+Status (agent/v3-round3):
+1. Done. Script-device cards are compact by default (processor API, entry points, Dsp library, sidechain routing,
+   example names, a "more on request" line); `section: "views" | "manual" | "full"` returns the rest. Apparat 49.5k ->
+   26.4k chars, Werkstatt 47.1k -> 24.0k, Spielwerk 34.9k -> 11.9k (views 9.3k, manual 14k on request). browse default
+   limit 30 -> 20, max 200 -> 100, items drop `kind`/`source` when the request fixes them, samples drop `bpm: 0`
+   (300 samples: default 2.7k chars, limit 100 11.8k; was ~28k at limit 200).
+2. Done. `add("preset:", project)` is typed `AnyInstrument` (`.audioUnit` is an InstrumentAudioUnit), `add("preset:",
+   unit)` an effect. Instrument and rack presets (applyPreset, add) and loadTubularVoice keep a unit's own label (the
+   preset's applies only while the unit has its default name). Renames of existing units were already noticed.
+3. Done, descriptors not: 'sound' takes `sample:<uuid>` (a Nano, fixedPitch + oneShot), variations take `effects`
+   overrides by index (shared `AuditionSpec.mergeEffects` with probe); notes for variations with identical specs and for
+   variations that rendered sample-identical audio. browse sample descriptors skipped (needs decoding every sample).
+4. Done. probe adds the base chain as 'base' unless a variation equals it ('base' is reserved).
+5. Done (per-device chain levels not). WebCLAP effects named like compressors/limiters are metered from audio: one
+   extra render with them bypassed, unit output on vs off per 1024-frame window, static gain (90th percentile) removed;
+   `dynamics` gets grAvg/grMax/share/perBar + staticGainDb + measuredFrom, loudnessDiagnosis takes a WebCLAP limiter on
+   the master. Caveats: upstream metered plugins are bypassed too, post-device nonlinear effects colour the ratio.
+6. Done. `ChordEventProps.shape` takes `ChordShapeName` (maj, m, 7, maj7, m7, m7b5, 7b9, 9sus4, m9, 13, ...) or a mask;
+   masks documented on `ChordShapeName` (api_reference) and checked against the table by a test.
+7. Done. No octave hint for chords (notes sharing a start) or samples; inspect_notes draws onsets on their nearest
+   16th (a downbeat 4 ticks early sits in its own bar, "n early" in the off-grid note) and the list marks "(early, bar N)";
+   findAudioEffect was already typed for Werkstatt/Wclap, now documented with findInstrumentUnit(label, "Apparat");
+   WebCLAP cards list bare-number texts (no unit) and dB boosts/cuts >= 6 dB at the default; `members:AuxSend`
+   resolves to `Send` (runtime/studio names map to the API type they contain).
+8. Done. `MonacoTypes.test.ts` compiles with the editor's options (now shared in
+   `ui/pages/code-editor/EditorCompilerOptions.ts`, used by monaco-setup), noLib, `library.d.ts` and the declarations
+   via the same `?raw` imports; covers Math/Array/Number/Error/Map/Set/RegExp/Object reflection/JSON and typed API use.
 
 ## Deferred
 

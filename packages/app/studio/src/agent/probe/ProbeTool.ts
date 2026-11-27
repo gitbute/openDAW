@@ -62,7 +62,7 @@ export namespace ProbeTool {
                 type: "array",
                 minItems: 1,
                 maxItems: MaxVariations,
-                description: "Alternative chains measured side by side. 'effects' entries override the base effect at the same index: params merge by path, code replaces, another device replaces it, extra entries are appended. Omit to measure the base chain alone.",
+                description: "Alternative chains measured side by side. 'effects' entries override the base effect at the same index: params merge by path, code replaces, another device replaces it, extra entries are appended. The base chain is measured too (as 'base') unless a variation equals it. Omit to measure the base chain alone.",
                 items: {
                     type: "object",
                     additionalProperties: false,
@@ -82,20 +82,9 @@ export namespace ProbeTool {
         isDefined(value) && typeof value === "object" && !Array.isArray(value)
 
     export const parseEffects = (value: JsonValue, name: string): Attempt<ReadonlyArray<EffectSpec>, string> =>
-        AuditionSpec.parseEffects(value).match<Attempt<ReadonlyArray<EffectSpec>, string>>({
-            ok: effects => Attempts.ok(effects),
-            err: reason => Attempts.err(name === "effects" ? reason : reason.replaceAll("'effects", `'${name}`))
-        })
+        AuditionSpec.parseEffects(value, name)
 
-    export const mergeEffects = (base: ReadonlyArray<EffectSpec>, override: ReadonlyArray<EffectSpec>): ReadonlyArray<EffectSpec> => [
-        ...base.map((effect, index) => {
-            const other = override[index]
-            if (!isDefined(other)) {return effect}
-            const merged = AuditionSpec.mergeSound({...effect, preset: undefined}, {...other, preset: undefined})
-            return {device: merged.device ?? other.device, code: merged.code, params: merged.params}
-        }),
-        ...override.slice(base.length)
-    ]
+    export const mergeEffects = AuditionSpec.mergeEffects
 
     const parseTests = (value: Optional<JsonValue>, name: string, fallback: ReadonlyArray<ProbeTest>): Attempt<ReadonlyArray<ProbeTest>, string> => {
         if (!isDefined(value)) {return Attempts.ok(fallback)}
@@ -120,14 +109,15 @@ export namespace ProbeTool {
             if (!isObject(entry)) {return Attempts.err(`'variations[${index}]' must be an object {label, effects}`)}
             const {label, effects} = entry
             if (typeof label !== "string" || label.trim().length === 0) {return Attempts.err(`'variations[${index}].label' must be a non-empty string`)}
-            if (label.trim() === "dry" || chains.some(chain => chain.label === label.trim())) {
+            if (label.trim() === "dry" || label.trim() === "base" || chains.some(chain => chain.label === label.trim())) {
                 return Attempts.err(`Duplicate or reserved variation label '${label}'`)
             }
             const parsed = parseEffects(effects ?? null, `variations[${index}].effects`)
             if (parsed.isFailure()) {return Attempts.err(parsed.failureReason())}
             chains.push({label: label.trim(), effects: mergeEffects(base, parsed.result())})
         }
-        return Attempts.ok(chains)
+        const baseKey = JSON.stringify(base)
+        return Attempts.ok(chains.some(chain => JSON.stringify(chain.effects) === baseKey) ? chains : [{label: "base", effects: base}, ...chains])
     }
 
     export const parseArguments = (args: JsonObject): Attempt<ProbeRequest, string> => {

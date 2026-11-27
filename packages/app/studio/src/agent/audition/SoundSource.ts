@@ -14,7 +14,7 @@ import {SoundDescriptors} from "@/agent/analysis/SoundDescriptors"
 import {ListenAnalysis, ListenDetail} from "@/agent/analysis/ListenAnalysis"
 import type {SoundNote} from "@/agent/analysis/SoundTarget"
 import {AuditionSandbox} from "./AuditionSandbox"
-import {AuditionNote, AuditionRequest, AuditionVariation} from "./AuditionSpec"
+import {AuditionNote, AuditionRequest, AuditionSpec, AuditionVariation} from "./AuditionSpec"
 
 /** What listen needs to render sounds in throwaway sandbox projects. */
 export type SoundSourceDeps = {
@@ -141,11 +141,12 @@ export namespace SoundSource {
 
     // a preset that plays octaves away from the notes or very quietly misleads a comparison; say so
     export const hintsOf = (sound: JsonObject, notes: ReadonlyArray<AuditionNote>, loudness: AudioMetrics.Loudness,
-                            silent: boolean): ReadonlyArray<string> => {
+                            silent: boolean, pitched: boolean = true): ReadonlyArray<string> => {
         if (silent) {return []}
         const hints: Array<string> = []
         const {pitch} = sound
-        const hz = CodexJson.isJsonObject(pitch) ? pitch.hz : undefined
+        const chords = notes.some((note, index) => notes.some((other, at) => at !== index && other.position === note.position))
+        const hz = pitched && !chords && CodexJson.isJsonObject(pitch) ? pitch.hz : undefined
         const sorted = notes.map(note => note.pitch).sort((first, second) => first - second)
         const requested = sorted.at(sorted.length >> 1)
         if (typeof hz === "number" && Number.isFinite(hz) && isDefined(requested)) {
@@ -164,9 +165,9 @@ export namespace SoundSource {
     export const failed = ({label, error, deviceErrors}: AuditionOutcome): JsonObject =>
         ({label, error: error ?? "not rendered", ...(deviceErrors.length > 0 ? {deviceErrors: [...deviceErrors]} : {})})
 
-    const renderVariation = async ({host, env, engine}: SoundSourceDeps, {label, sound}: AuditionVariation,
+    const renderVariation = async ({host, env, engine}: SoundSourceDeps, {label, sound, effects}: AuditionVariation,
                                    request: AuditionRequest): Promise<AuditionOutcome> => {
-        const {effects, notes, bpm, bars} = request
+        const {notes, bpm, bars} = request
         const timer = {started: performance.now()}
         const elapsed = (): number => (performance.now() - timer.started) / 1000
         const failure = (error: string, deviceErrors: ReadonlyArray<string> = []): AuditionOutcome =>
@@ -190,6 +191,28 @@ export namespace SoundSource {
         return {label, render: rendered.value, error: undefined, deviceErrors, warnings: [...setupWarnings, ...warnings], seconds: elapsed()}
     }
 
+    export const sameAudio = (left: ReadonlyArray<Float32Array>, right: ReadonlyArray<Float32Array>): boolean =>
+        left.length === right.length && left.every((channel, index) => {
+            const other = right[index]
+            return channel.length === other.length && channel.every((sample, frame) => sample === other[frame])
+        })
+
+    // variations that set the same thing, or whose changes did not change a sample, compare nothing
+    export const identicalNotes = (variations: ReadonlyArray<AuditionVariation>,
+                                   outcomes: ReadonlyArray<AuditionOutcome>): ReadonlyArray<string> => {
+        const specified = AuditionSpec.identicalPairs(variations)
+        const isSpecified = (left: string, right: string): boolean =>
+            specified.some(([first, second]) => first === left && second === right)
+        const rendered = outcomes.flatMap((outcome, index) => outcomes.slice(index + 1)
+            .filter(other => isDefined(outcome.render) && isDefined(other.render) && !isSpecified(outcome.label, other.label)
+                && sameAudio(outcome.render.mix, other.render.mix))
+            .map(other => [outcome.label, other.label]))
+        return [
+            ...specified.map(([left, right]) => `variations '${left}' and '${right}' are identical (same sound and effects): give one of them its own params, or 'effects' overrides for the chain`),
+            ...rendered.map(([left, right]) => `variations '${left}' and '${right}' rendered the same audio: their differences have no audible effect here (check the paths, the parameter range or whether the device is reached)`)
+        ]
+    }
+
     type Zoom = { readonly window: Optional<FrameWindow>, readonly notes: ReadonlyArray<SoundNote> }
 
     const zoomOf = (render: AgentRender, notes: ReadonlyArray<SoundNote>, focus: Optional<ListenFocus>): Attempt<Zoom, string> => {
@@ -210,7 +233,7 @@ export namespace SoundSource {
         })
         const reference = referenceOf(measured.flatMap(entry => entry.mapOr(value => [value], [])))
         const images: Array<string> = []
-        const notes: Array<string> = []
+        const notes: Array<string> = [...identicalNotes(request.variations, outcomes)]
         if (views.length > 0 && !supportsImages) {notes.push("The current model does not accept images; views were skipped.")}
         const variations: Array<JsonValue> = []
         let focusInfo: Optional<JsonObject> = undefined
@@ -234,7 +257,8 @@ export namespace SoundSource {
                 offsetSeconds: isDefined(window) ? window.startFrame / render.sampleRate : 0,
                 loudness: isDefined(window) ? undefined : entry.analysis.loudness
             })
-            const hints = hintsOf(sound, request.notes, entry.analysis.loudness, entry.silent)
+            const hints = hintsOf(sound, request.notes, entry.analysis.loudness, entry.silent,
+                !AuditionSpec.isSample(request.variations[index].sound.device))
             const summary = {
                 ...summarize(entry, reference), sound,
                 ...(hints.length > 0 ? {hints} : {}),

@@ -8,6 +8,7 @@ import {Facade, Props} from "../Common"
 import {Fields} from "../Fields"
 import {Guard} from "../Guard"
 import {KeyTrackImpl} from "./KeyTrackImpl"
+import {ChordShapes} from "./ChordShapes"
 
 export class ChordEventImpl extends Facade<ChordEventBox> implements ChordEvent {
     static wrap(context: Context, box: ChordEventBox): ChordEventImpl {
@@ -79,7 +80,9 @@ export class ChordTrackImpl implements ChordTrack {
                 box.duration.setValue(duration)
                 box.degree.setValue(1)
             })
-            const added = Props.apply(ChordEventImpl.wrap(this.#context, box), Props.without(props, "position", "duration"))
+            const settings = Props.without(props, "position", "duration")
+            const shaped = isDefined(settings.shape) ? {...settings, shape: ChordShapes.resolve(settings.shape)} : settings
+            const added = Props.apply(ChordEventImpl.wrap(this.#context, box), shaped)
             ChordOverlaps.resolve(this.#context.boxGraph, this.events.map(event => event.box), [box])
             return added
         })

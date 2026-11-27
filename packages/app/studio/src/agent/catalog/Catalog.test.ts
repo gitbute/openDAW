@@ -73,8 +73,8 @@ const chapters = [
 const reference = new ApiReference(declarations, chapters)
 
 const devices = new DeviceCatalog(reference.declarations,
-    {Apparat: {guide: apparatGuide, examples: [{name: "Simple Sine Synth", code: simpleSine}]}},
-    key => key === "Compressor" ? Option.wrap("# Compressor\n\n![shot](c.webp)\n\nSquashes peaks.") : Option.None)
+    {Apparat: {guide: apparatGuide, views: "## Custom views\nDraw with // @view.", examples: [{name: "Simple Sine Synth", code: simpleSine}]}},
+    key => key === "Compressor" || key === "Apparat" ? Option.wrap(`# ${key}\n\n![shot](c.webp)\n\nSquashes peaks.`) : Option.None)
 
 const cardOf = (device: string): string => devices.card(devices.find(device).unwrap(device))
 
@@ -269,7 +269,7 @@ describe("AssetCatalog", () => {
         const result = await AssetCatalog.browse(sources, {kind: "preset", device: "vaporisateur"})
         const items = itemsOf(result)
         expect(items.map(item => item.name)).toEqual(["Acid Lead", "Warm Pad"])
-        expect(Object.keys(items[0]).sort()).toEqual(["brief", "category", "device", "id", "kind", "name", "source"])
+        expect(Object.keys(items[0]).sort()).toEqual(["brief", "category", "device", "id", "name", "source"])
         expect(items[0].id).toMatch(/^preset:[0-9a-f-]{36}$/)
         expect(JSON.stringify(result.usage)).toContain("openDAW.applyPreset")
         const chains = await AssetCatalog.browse(sources, {kind: "preset", query: "chain"})
@@ -287,14 +287,15 @@ describe("AssetCatalog", () => {
 
     it("lists samples, soundfonts and cartridge voices with stable ids", async () => {
         const samples = await AssetCatalog.browse(sources, {kind: "sample", query: "kick"})
-        expect(samples.items).toEqual([expect.objectContaining({name: "Kick 909", bpm: 0, duration: 0.46, source: "stock"})])
-        expect(itemsOf(samples)[0].id).toMatch(/^sample:/)
-        expect(itemsOf(await AssetCatalog.browse(sources, {kind: "sample", source: "user"})).map(item => item.name)).toEqual(["Break 120"])
+        expect(samples.items).toEqual([{id: expect.stringMatching(/^sample:/), name: "Kick 909", seconds: 0.46, source: "stock"}])
+        expect(itemsOf(await AssetCatalog.browse(sources, {kind: "sample", source: "user"}))).toEqual([
+            {id: expect.stringMatching(/^sample:/), name: "Break 120", bpm: 120, seconds: 8}
+        ])
         const soundfonts = await AssetCatalog.browse(sources, {kind: "soundfont"})
         expect(itemsOf(soundfonts)[0].id).toBe(`soundfont:${soundfontId}`)
         expect(JSON.stringify(soundfonts.usage)).toContain("soundfont.file")
         const voices = await AssetCatalog.browse(sources, {kind: "cartridge", query: "rh"})
-        expect(voices.items).toEqual([{id: "cartridge:Tubular Classics", kind: "cartridge", cartridge: "Tubular Classics", author: "openDAW", voices: "0:Rhodes, 1:Soft Rhds"}])
+        expect(voices.items).toEqual([{id: "cartridge:Tubular Classics", cartridge: "Tubular Classics", author: "openDAW", voices: "0:Rhodes, 1:Soft Rhds"}])
         expect(JSON.stringify(voices.usage)).toContain("loadTubularVoice")
     })
 
@@ -302,7 +303,7 @@ describe("AssetCatalog", () => {
         const plugins = itemsOf(await AssetCatalog.browse(sources, {kind: "wclap"}))
         expect(plugins.map(item => item.id)).toEqual(["wclap:org.local.fx", "wclap:com.acme.arp", "wclap:com.acme.synth", "wclap:com.acme.verb"])
         expect(plugins[2]).toEqual({
-            id: "wclap:com.acme.synth", kind: "wclap", role: "instrument", name: "Acme Synth", vendor: "Acme", source: "webclap",
+            id: "wclap:com.acme.synth", role: "instrument", name: "Acme Synth", vendor: "Acme", source: "webclap",
             brief: "Acme Synth is a plugin.", tags: "instrument, synthesizer"
         })
         expect(itemsOf(await AssetCatalog.browse(sources, {kind: "wclap", source: "user"})).map(item => item.id)).toEqual(["wclap:org.local.fx"])
@@ -385,6 +386,22 @@ describe("CatalogCards", () => {
         expect((await cards.card("wclap:com.acme.verb", "shape")).unwrap()).toContain("38=Shape 38|39=Shape 39}")
         expect(WclapCardParameters.isPlaceholder({path: "Osc 1/Pitch"})).toBe(false)
         expect(WclapCardParameters.isPlaceholder({path: "Param 12"})).toBe(true)
+    })
+
+    it("flags values without units and large boosts or cuts at the default", () => {
+        const cautions = WclapCardParameters.cautions([
+            {path: "Wow/Wobble Depth", value: 0.05, text: "0.05", default: 0.05},
+            {path: "Saturation", value: 0, text: "1.0000", default: 0},
+            {path: "Mode", value: 1, text: "2", default: 1, kind: "stepped"},
+            {path: "EQ1/Gain", value: 0.9, text: "+17.4 dB", default: 0.9},
+            {path: "EQ2/Gain", value: 0.5, text: "+17.4 dB", default: 0.2},
+            {path: "Threshold", value: 0.1, text: "-24 dB", default: 0.1},
+            {path: "Drive", value: 0.1, text: "+2 dB", default: 0.1}
+        ])
+        expect(cautions).toEqual([
+            "no unit in the plugin's text (2): Wow/Wobble Depth \"0.05\", Saturation \"1.0000\"; the scale is the plugin's own, measure with probe/listen before trusting a number",
+            "risky defaults (large boost or cut out of the box): EQ1/Gain \"+17.4 dB\"; set them deliberately"
+        ])
     })
 
     it("renders community script cards with their declarations, project scripts with their source", async () => {
@@ -514,7 +531,7 @@ describe("DeviceCatalog", () => {
     it("shows the DSP library reference and collapses the linked library in examples", () => {
         const linked = ScriptDsp.link("// @label DSP Filter\nclass Processor { constructor() { this.filter = new Dsp.Svf() } process() {} }")
         const catalog = new DeviceCatalog(reference.declarations,
-            {Apparat: {guide: ScriptDsp.reference("Apparat"), examples: [{name: "DSP Filter", code: linked}]}}, () => Option.None)
+            {Apparat: {guide: ScriptDsp.reference("Apparat"), views: "", examples: [{name: "DSP Filter", code: linked}]}}, () => Option.None)
         const entry = catalog.find("Apparat").unwrap()
         const example = catalog.example(entry, "dsp filter").unwrap()
         expect(example).toContain("// openDAW DSP library v1: core, svf (collapsed here, linked automatically when assigned to device.code)")
@@ -577,6 +594,19 @@ describe("CatalogTools", () => {
         expect(JSON.stringify(unknown.content)).toContain("Unknown device")
         const manual = await device.execute({device: "Compressor"})
         expect(JSON.stringify(manual.content)).toContain("## Manual")
+        const compact = JSON.stringify((await device.execute({device: "Apparat"})).content)
+        expect(compact).toContain("## Programming guide")
+        expect(compact).not.toContain("Squashes peaks.")
+        expect(compact).not.toContain("Draw with")
+        expect(compact).toContain("section \\\"views\\\" custom-view guide")
+        const views = JSON.stringify((await device.execute({device: "Apparat", section: "views"})).content)
+        expect(views).toContain("Draw with")
+        expect(views).not.toContain("## Programming guide")
+        expect(JSON.stringify((await device.execute({device: "Apparat", section: "manual"})).content)).toContain("Squashes peaks.")
+        const full = JSON.stringify((await device.execute({device: "Apparat", section: "full"})).content)
+        expect(full).toContain("Draw with")
+        expect(full).toContain("Squashes peaks.")
+        expect((await device.execute({device: "Apparat", section: "nope"})).ok).toBe(false)
         const index = await api.execute({})
         expect(JSON.stringify(index.content)).toContain("Entry points")
         const missing = await api.execute({topic: "Regionz"})

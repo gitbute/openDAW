@@ -40,7 +40,7 @@ const setup = async () => {
         soundfontManager: undefined, sampleService: undefined, soundfontService: undefined
     } as never, skeleton)
     const {api, boxGraph, timelineBox} = project
-    project.editing.modify(() => {
+    const leadTrack = project.editing.modify(() => {
         timelineBox.bpm.setValue(124)
         timelineBox.durationInPulses.setValue(Bar * 8)
         MarkerBox.create(boxGraph, UUID.generate(), box => {
@@ -98,8 +98,9 @@ const setup = async () => {
         const drumRegion = api.createNoteRegion({trackBox: drums.trackBox, position: Bar * 4, duration: Bar})
         api.createNoteEvent({owner: drumRegion, position: 0, duration: Sixteenth, pitch: 36})
         api.createNoteEvent({owner: drumRegion, position: Sixteenth * 2 + 10, duration: Sixteenth, pitch: 42})
-    })
-    return {project, createInspectProjectTool, createInspectNotesTool}
+        return script.trackBox
+    }).unwrap()
+    return {project, leadTrack, createInspectProjectTool, createInspectNotesTool}
 }
 
 const textOf = (result: AgentToolResult): string =>
@@ -207,6 +208,20 @@ describe("inspect_notes", () => {
             "G2/43   ........8.......",
             "C2/36   x...5--........."
         ])
+    })
+
+    it("shows a downbeat played a little early in its own bar", async () => {
+        const {project, leadTrack, createInspectNotesTool} = await setup()
+        project.editing.modify(() => {
+            const region = project.api.createNoteRegion({trackBox: leadTrack, position: 0, duration: Bar * 2})
+            project.api.createNoteEvent({owner: region, position: 0, duration: Sixteenth, pitch: 60})
+            project.api.createNoteEvent({owner: region, position: Bar - 4, duration: Sixteenth, pitch: 60})
+        })
+        const tool = createInspectNotesTool(() => project)
+        const grid = textOf(await tool.execute({unit: "Lead", bars: {from: 2, to: 2}})).split("\n")
+        expect(grid.slice(1)).toEqual(["bar 2:", "C4/60   x...............", "(1 onsets off the 16th grid, 1 early (drawn on the 16th they lead))"])
+        const list = textOf(await tool.execute({unit: "Lead", format: "list"})).split("\n")
+        expect(list.slice(1)).toEqual(["1.1.0 60(C4) 240 1.00", "1.4.956 60(C4) 240 1.00 (early, bar 2 by 4 ticks)"])
     })
 
     it("lists notes with bar.beat.tick positions and marks off-grid onsets", async () => {

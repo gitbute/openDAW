@@ -2,7 +2,7 @@ import {AudioData} from "@opendaw/lib-dsp"
 import {ProjectSkeleton} from "@opendaw/studio-adapters"
 import {int, isDefined, isNull, Nullable, panic} from "@opendaw/lib-std"
 import {
-    AnyAudioEffect, AnyAudioUnit, AnyDevice, Api, Apparat, AudioEffectHost, AudioEffects, Instruments, MIDIEffects, Project,
+    AnyAudioEffect, AnyAudioUnit, AnyDevice, AnyInstrument, AnyMIDIEffect, Api, Apparat, AudioEffectHost, AudioEffects, Instruments, MIDIEffects, Project,
     Sample, Soundfont, SpielwerkEffect, StockAudioEffectKey, StockInstrumentKey, StockMIDIEffectKey, Tubular, WclapEffect,
     WclapInstrument, WclapMIDIEffect, WerkstattEffect
 } from "../Api"
@@ -82,6 +82,8 @@ export class ApiImpl implements Api {
     add(id: `community:${string}`, target: Project, index?: int): Promise<Apparat>
     add(id: `community:${string}`, target: AnyAudioUnit, index?: int): Promise<WerkstattEffect | SpielwerkEffect>
     add(id: `soundfont:${string}`, target: Project, index?: int): Promise<Soundfont>
+    add(id: `preset:${string}`, target: Project, index?: int): Promise<AnyInstrument>
+    add(id: `preset:${string}`, target: AnyAudioUnit, index?: int): Promise<AnyAudioEffect | AnyMIDIEffect>
     add(id: string, target: Project | AnyAudioUnit, index?: int): Promise<AnyDevice>
     async add(id: string, target: Project | AnyAudioUnit, index?: int): Promise<AnyDevice> {
         const text = Guard.string(id, "id").trim()
