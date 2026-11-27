@@ -28,7 +28,7 @@ const GuideFiles: ReadonlyArray<[string, string]> = [
 ]
 
 const scriptGuide = (starter: string, entryPoints: string, dsp: string, routing: string = ""): string =>
-    [starter.trim(), viewsGuide.trim(), entryPoints, dsp, routing].filter(part => part.length > 0).join("\n\n")
+    [starter.trim(), entryPoints, dsp, routing].filter(part => part.length > 0).join("\n\n")
 
 const SidechainRouting = "## Routing a // @sidechain from run_script\n" +
     "device.sidechain(\"<name>\").source = kickUnit (a unit, instrument or effect; null disconnects), or device.sideChain = kickUnit " +
@@ -37,15 +37,15 @@ const SidechainRouting = "## Routing a // @sidechain from run_script\n" +
 const ScriptDocs: Readonly<Record<string, ScriptDeviceDocs>> = {
     Apparat: {
         guide: scriptGuide(apparatGuide, ScriptEntryPointSummary.of(ScriptEntryPointDocs.apparat), ScriptDsp.reference("Apparat"), SidechainRouting),
-        examples: ApparatExamples
+        views: viewsGuide, examples: ApparatExamples
     },
     Werkstatt: {
         guide: scriptGuide(werkstattGuide, ScriptEntryPointSummary.of(ScriptEntryPointDocs.werkstatt), ScriptDsp.reference("Werkstatt"), SidechainRouting),
-        examples: WerkstattExamples
+        views: viewsGuide, examples: WerkstattExamples
     },
     Spielwerk: {
         guide: scriptGuide(spielwerkGuide, ScriptEntryPointSummary.of(ScriptEntryPointDocs.spielwerk), ""),
-        examples: SpielwerkExamples
+        views: viewsGuide, examples: SpielwerkExamples
     }
 }
 

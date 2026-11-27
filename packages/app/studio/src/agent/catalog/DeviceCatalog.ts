@@ -6,8 +6,12 @@ import {DeviceCategory, DeviceProbe, ProbedField} from "./DeviceProbe"
 
 export type ScriptDeviceDocs = {
     readonly guide: string
+    readonly views: string
     readonly examples: ReadonlyArray<ScriptExample>
 }
+
+export const CardSections = ["card", "views", "manual", "full"] as const
+export type CardSection = typeof CardSections[number]
 
 export type DeviceEntry = {
     readonly key: string
@@ -137,6 +141,27 @@ export class DeviceCatalog {
             `// ${entry.key} example: ${example.name}\n${ScriptDsp.collapse(example.code).replace(LabelLine, "")}`)
     }
 
+    isScript({key}: DeviceEntry): boolean {return isDefined(this.#scripts[key])}
+
+    views({key}: DeviceEntry): Option<string> {
+        const docs = this.#scripts[key]
+        return isDefined(docs) && docs.views.length > 0 ? Option.wrap(docs.views.trim()) : Option.None
+    }
+
+    reference(entry: DeviceEntry, section: CardSection): string {
+        const manual = (): string => this.manual(entry).mapOr(markdown => `## Manual\n${markdown}`, "(no manual available)")
+        switch (section) {
+            case "card":
+                return this.isScript(entry) ? this.card(entry) : `${this.card(entry)}\n${manual()}`
+            case "views":
+                return this.views(entry).unwrapOrElse(() => `${entry.key} has no custom-view guide`)
+            case "manual":
+                return manual()
+            case "full":
+                return [this.card(entry), ...this.views(entry).mapOr(views => [views], []), manual()].join("\n")
+        }
+    }
+
     manual(entry: DeviceEntry): Option<string> {
         return this.#manual(entry.key).map(markdown => {
             const text = markdown.replace(/^!\[.*\]\(.*\)\s*$/gm, "").replace(/^---\s*$/gm, "").replace(/\n{3,}/g, "\n\n").trim()
@@ -172,6 +197,12 @@ export class DeviceCatalog {
         if (isDefined(docs)) {
             lines.push(`examples (device_reference({device: "${key}", example: name}) for code): ${docs.examples.map(example => example.name).join(", ")}`)
             lines.push("## Programming guide", docs.guide.trim())
+            const size = (text: string): string => `~${Math.ceil(text.length / 1000)}k chars`
+            const more = [
+                ...this.views(entry).mapOr(views => [`"views" custom-view guide (@view, @collection, @stream; ${size(views)})`], []),
+                ...this.manual(entry).mapOr(manual => [`"manual" user manual (${size(manual)})`], []), "\"full\" all of it"
+            ]
+            lines.push(`more on request: device_reference({device: "${key}", section}) with section ${more.join(", ")}`)
         }
         return lines.filter(line => line.length > 0).join("\n")
     }
