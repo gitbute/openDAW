@@ -17,7 +17,7 @@ import {
     WerkstattEffect
 } from "@opendaw/studio-scripting"
 import {Project, ProjectEnv} from "@opendaw/studio-core"
-import {AuditionNote, EffectSpec, ParamSetting, SoundSpec} from "./AuditionSpec"
+import {AuditionNote, AuditionSpec, EffectSpec, ParamSetting, SoundSpec} from "./AuditionSpec"
 
 export type SandboxSpec = {
     readonly sound: SoundSpec
@@ -154,14 +154,31 @@ export namespace AuditionSandbox {
         return unit
     }
 
+    // a library sample on a Nano: every note plays it whole at its own pitch (params may change that)
+    const sampleUnit = async (host: ScriptHostProtocol, scripted: ProjectImpl, device: `sample:${string}`, {params}: SoundSpec,
+                              warnings: Optional<Array<string>>): Promise<InstrumentAudioUnit> => {
+        const uuid = device.slice("sample:".length).trim()
+        const sample = (await host.listSamples()).find(entry => entry.uuid === uuid)
+        if (!isDefined(sample)) {return panic(`Unknown sample '${device}': find ids with browse({kind: "sample"})`)}
+        const unit = scripted.addInstrumentUnit("Nano", {label: UnitLabel})
+        const nano = unit.instrument
+        if (nano.key !== "Nano") {return panic("expected a Nano")}
+        nano.sample = sample
+        nano.fixedPitch = true
+        nano.oneShot = true
+        applyParams(nano, params, `params (${device})`, warnings)
+        return unit
+    }
+
     /** The sandbox project; unknown parameter paths land in `warnings` when given, else they throw. */
     export const build = async (host: ScriptHostProtocol, env: ProjectEnv, {sound, effects, notes, bpm, bars}: SandboxSpec,
                                 warnings?: Array<string>): Promise<Project> => {
         const scripted = new ProjectImpl(host, ProjectSkeleton.empty({createDefaultUser: true, createOutputMaximizer: false}), "Audition")
         scripted.bpm = bpm
         const {device} = sound
-        const unit = isDefined(device) && isWclap(device)
-            ? await wclapUnit(host, scripted, device, sound, warnings) : await stockUnit(host, scripted, sound, warnings)
+        const unit = isDefined(device) && isWclap(device) ? await wclapUnit(host, scripted, device, sound, warnings)
+            : AuditionSpec.isSample(device) ? await sampleUnit(host, scripted, device, sound, warnings)
+                : await stockUnit(host, scripted, sound, warnings)
         for (const [index, effect] of effects.entries()) {await addEffect(host, unit, effect, index, warnings)}
         addNotes(unit, notes, bars)
         const skeleton = ProjectSkeleton.decode(ProjectSkeleton.encode(scripted.context.skeleton.boxGraph))

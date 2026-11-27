@@ -79,7 +79,8 @@ export namespace AssetCatalog {
             "device \"project\" scripts are not devices",
         soundfont: "await openDAW.add(\"<id>\", project) creates a Soundfont unit, or soundfont.file = " +
             "{uuid: \"<uuid>\", name: \"<name>\"}; soundfont.presetIndex = 0 (<uuid> = id without \"soundfont:\")",
-        sample: "const sample = (await openDAW.listSamples()).find(entry => entry.uuid === \"<uuid>\"); nano.sample = sample " +
+        sample: "audition without a unit: listen({sound: {device: \"<id>\"}, pattern: \"sustain\"}) (several as variations); " +
+            "const sample = (await openDAW.listSamples()).find(entry => entry.uuid === \"<uuid>\"); nano.sample = sample " +
             "// <uuid> = id without \"sample:\"; or playfield.addSample(sample, {note: 36}), audioTrack.addRegion(sample)",
         cartridge: "await openDAW.loadTubularVoice(tubular, \"<cartridge>\", <voice index or \"voice name\">)"
     }
