@@ -3526,7 +3526,8 @@ export interface Api {
     /**
      * Load a stock or user preset. Instrument presets replace the instrument (effects and timeline stay),
      * rack presets replace the whole unit, effect presets replace the given effect or are appended to a unit's chain,
-     * chain presets are appended to a unit's chain. Returns the device holding the preset (the first one for chains)
+     * chain presets are appended to a unit's chain. Returns the device holding the preset (the first one for chains).
+     * A unit keeps its label (the preset's name applies only while it has its default name)
      * @param target - An instrument unit, an instrument (also inside a composite layer), an effect or a unit (effect presets only)
      * @param preset - Preset uuid
      * @example
@@ -3537,7 +3538,8 @@ export interface Api {
      */
     applyPreset(target: AnyAudioUnit | AnyDevice, preset: string): Promise<AnyDevice>
     /**
-     * Load a voice of a bundled DX7 cartridge into a Tubular (operators, algorithm, LFO, pitch envelope and label)
+     * Load a voice of a bundled DX7 cartridge into a Tubular (operators, algorithm, LFO, pitch envelope; the voice name
+     * becomes the label only while the unit has its default name)
      * @param target - The Tubular instrument
      * @param cartridge - Cartridge name or file name, e.g. "Tubular Classics"
      * @param voice - Voice index (0 to 31) or voice name, e.g. "Rhodes"
@@ -3555,7 +3557,9 @@ export interface Api {
      * an effect (also an effect or chain preset) is inserted into the unit's audio or MIDI chain.
      * Returns the created device, typed by the id: `stock:<Key>` its device type, `wclap:` a {@link WclapInstrument}
      * (project) or {@link WclapEffect} / {@link WclapMIDIEffect} (unit), `community:` an {@link Apparat} (project) or
-     * a {@link WerkstattEffect} / {@link SpielwerkEffect} (unit), `soundfont:` a {@link Soundfont}; an instrument's unit is `device.audioUnit`
+     * a {@link WerkstattEffect} / {@link SpielwerkEffect} (unit), `soundfont:` a {@link Soundfont}, `preset:` the instrument
+     * (project) or the first effect (unit); an instrument's unit is `device.audioUnit` (`.output`, `.addAudioEffect`, `.noteTracks`).
+     * An instrument preset keeps the label of the unit it is loaded into
      * @param id - Catalogue id
      * @param target - The project for instruments, a unit for effects
      * @param index - Chain position for effects (default: end of chain)
@@ -3565,6 +3569,8 @@ export interface Api {
      * const reverb = await openDAW.add("stock:DattorroReverb", synth.audioUnit) // DattorroReverbEffect
      * const plugin = await openDAW.add("wclap:<clapId>", synth.audioUnit, 0) // WclapEffect | WclapMIDIEffect
      * await plugin.ready() // its parameters, in this run
+     * const keys = (await openDAW.add("preset:<uuid>", project)).audioUnit // InstrumentAudioUnit
+     * keys.label = "Rhodes"
      * ```
      */
     add<K extends StockInstrumentKey>(id: `stock:${K}`, target: Project, index?: int): Promise<Instruments[K]>
@@ -3575,6 +3581,8 @@ export interface Api {
     add(id: `community:${string}`, target: Project, index?: int): Promise<Apparat>
     add(id: `community:${string}`, target: AnyAudioUnit, index?: int): Promise<WerkstattEffect | SpielwerkEffect>
     add(id: `soundfont:${string}`, target: Project, index?: int): Promise<Soundfont>
+    add(id: `preset:${string}`, target: Project, index?: int): Promise<AnyInstrument>
+    add(id: `preset:${string}`, target: AnyAudioUnit, index?: int): Promise<AnyAudioEffect | AnyMIDIEffect>
     add(id: string, target: Project | AnyAudioUnit, index?: int): Promise<AnyDevice>
     /**
      * The first audio effect of this type in a chain, typed (no casts needed), optionally matched by its label; null if none

@@ -1,8 +1,10 @@
 import {Box, Field, IndexedBox} from "@opendaw/lib-box"
-import {Attempt, isDefined, panic} from "@opendaw/lib-std"
+import {Attempt, isDefined, Optional, panic} from "@opendaw/lib-std"
 import {AudioUnitBox, InstrumentCompositeCellBox} from "@opendaw/studio-boxes"
 import {AudioUnitType} from "@opendaw/studio-enums"
-import {Dx7Sysex, EffectPointerType, PresetDecoder, PresetHeader, TubularPreset} from "@opendaw/studio-adapters"
+import {
+    Dx7Sysex, EffectPointerType, InstrumentFactories, PresetDecoder, PresetHeader, TubularPreset
+} from "@opendaw/studio-adapters"
 import {AnyDevice} from "../Api"
 import {ScriptPreset} from "../ScriptHostProtocol"
 import {Context} from "./Context"
@@ -42,14 +44,21 @@ export namespace Presets {
         return insert(context, preset, field, IndexedBox.collectIndexedBoxes(field).length)
     }
 
+    export const ownLabel = ({key, label}: AnyDevice): Optional<string> =>
+        Object.hasOwn(InstrumentFactories.Named, key)
+        && InstrumentFactories.Named[key as keyof typeof InstrumentFactories.Named].defaultName === label ? undefined : label
+
     const replaceInstrument = (context: Context, preset: ScriptPreset, audioUnitBox: AudioUnitBox): AnyDevice => {
         if (audioUnitBox.type.getValue() !== AudioUnitType.Instrument) {
             return panic(new TypeError(`'${preset.name}' is an instrument preset and needs an instrument unit`))
         }
+        const label = ownLabel(instrumentOf(context, audioUnitBox))
         const keep = preset.category === "instrument"
         succeed(PresetDecoder.replaceAudioUnit(preset.buffer, audioUnitBox,
             {keepMIDIEffects: keep, keepAudioEffects: keep, keepTimeline: keep}), preset)
-        return instrumentOf(context, audioUnitBox)
+        const instrument = instrumentOf(context, audioUnitBox)
+        if (isDefined(label) && instrument.label !== label) {instrument.label = label}
+        return instrument
     }
 
     const applyToInstrument = (context: Context, preset: ScriptPreset, box: Box): AnyDevice => {
@@ -109,6 +118,10 @@ export namespace Presets {
         if (!isDefined(voice) || voice.length !== Dx7Sysex.PATCH_SIZE) {
             return panic(new RangeError(`loadTubularVoice: expected ${Dx7Sysex.PATCH_SIZE} bytes of voice data`))
         }
-        target.context.edit(() => TubularPreset.apply(target.box, voice))
+        const label = ownLabel(target)
+        target.context.edit(() => {
+            TubularPreset.apply(target.box, voice)
+            if (isDefined(label)) {target.box.label.setValue(label)}
+        })
     }
 }

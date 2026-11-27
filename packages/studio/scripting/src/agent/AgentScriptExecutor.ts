@@ -4,7 +4,7 @@ import {AudioData} from "@opendaw/lib-dsp"
 import {UpdateTask} from "@opendaw/lib-box"
 import {BoxIO} from "@opendaw/studio-boxes"
 import {
-    AnyAudioUnit, AnyDevice, Api, Apparat, AudioEffectHost, AudioEffects, Instruments, MIDIEffects, Project, Sample, Soundfont,
+    AnyAudioEffect, AnyAudioUnit, AnyDevice, AnyInstrument, AnyMIDIEffect, Api, Apparat, AudioEffectHost, AudioEffects, Instruments, MIDIEffects, Project, Sample, Soundfont,
     SpielwerkEffect, StockAudioEffectKey, StockInstrumentKey, StockMIDIEffectKey, Tubular, WclapEffect, WclapInstrument,
     WclapMIDIEffect, WerkstattEffect
 } from "../Api"
@@ -135,6 +135,8 @@ class AgentApi implements Api {
     add(id: `community:${string}`, target: Project, index?: int): Promise<Apparat>
     add(id: `community:${string}`, target: AnyAudioUnit, index?: int): Promise<WerkstattEffect | SpielwerkEffect>
     add(id: `soundfont:${string}`, target: Project, index?: int): Promise<Soundfont>
+    add(id: `preset:${string}`, target: Project, index?: int): Promise<AnyInstrument>
+    add(id: `preset:${string}`, target: AnyAudioUnit, index?: int): Promise<AnyAudioEffect | AnyMIDIEffect>
     add(id: string, target: Project | AnyAudioUnit, index?: int): Promise<AnyDevice>
     add(id: string, target: Project | AnyAudioUnit, index?: int): Promise<AnyDevice> {return this.#api.add(id, target, index)}
     findAudioEffect<K extends keyof AudioEffects>(host: AudioEffectHost, key: K, label?: string): Nullable<AudioEffects[K]> {

@@ -88,6 +88,12 @@ describe.skipIf(declarations === null)("WebCLAP script types", () => {
             "const code: string = shaper.userCode",
             "const synth = await openDAW.add(\"community:my-synth\", project)",
             "const apparat: \"Apparat\" = synth.key",
+            "const rhodes = (await openDAW.add(\"preset:5a1c0c52-3f0e-4c8e-9b4e-2f6c8d0a7e11\", project)).audioUnit",
+            "rhodes.output = null",
+            "rhodes.addAudioEffect(\"Compressor\").threshold = -20",
+            "rhodes.noteTracks[0].addRegion({position: 0, duration: PPQN.Bar})",
+            "const chain = await openDAW.add(\"preset:5a1c0c52-3f0e-4c8e-9b4e-2f6c8d0a7e12\", rhodes, 0)",
+            "chain.enabled = false",
             "console.log(key, code, apparat, plate.parameter(\"Mix\").value)"
         ].join("\n"))).toEqual([])
     })
