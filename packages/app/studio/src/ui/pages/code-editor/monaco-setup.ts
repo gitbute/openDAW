@@ -5,28 +5,15 @@ import "monaco-editor/esm/vs/basic-languages/typescript/typescript.contribution"
 import declarations from "@opendaw/studio-scripting/api.declaration?raw"
 import library from "@opendaw/studio-scripting/library?raw"
 import {TopLevelReturn} from "./TopLevelReturn"
+import {EditorCompilerOptions, EditorLibraryUris} from "./EditorCompilerOptions"
 
 // Configure TypeScript defaults
 const tsDefaults = monaco.languages.typescript.typescriptDefaults
 
 tsDefaults.setEagerModelSync(true)
 
-tsDefaults.setCompilerOptions({
-    target: monaco.languages.typescript.ScriptTarget.ES2020,
-    module: monaco.languages.typescript.ModuleKind.ESNext,
-    moduleResolution: monaco.languages.typescript.ModuleResolutionKind.NodeJs,
-    allowJs: true,
-    noLib: true,
-    checkJs: false,
-    strict: true,
-    jsx: monaco.languages.typescript.JsxEmit.Preserve,
-    noEmit: false,
-    sourceMap: true,
-    esModuleInterop: true,
-    allowSyntheticDefaultImports: true,
-    // Every script is a module (top-level await, no global leaks) without the user writing `export {}`
-    moduleDetection: 3
-})
+// Every script is a module (top-level await, no global leaks) without the user writing `export {}` (moduleDetection)
+tsDefaults.setCompilerOptions({...EditorCompilerOptions})
 
 tsDefaults.setDiagnosticsOptions({
     noSemanticValidation: false,
@@ -36,8 +23,8 @@ tsDefaults.setDiagnosticsOptions({
     diagnosticCodesToIgnore: [TopLevelReturn]
 })
 
-tsDefaults.addExtraLib(library, "file:///library.d.ts")
-tsDefaults.addExtraLib(declarations, "ts:opendaw.d.ts")
+tsDefaults.addExtraLib(library, EditorLibraryUris.library)
+tsDefaults.addExtraLib(declarations, EditorLibraryUris.declarations)
 
 export {monaco}
 export type Monaco = typeof monaco
