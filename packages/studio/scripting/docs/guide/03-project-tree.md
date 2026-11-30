@@ -39,6 +39,8 @@ if (drums !== null && reverb !== null) {drums.addSend(reverb, {amount: -12})}
 const bass = project.findAudioUnit("Bass", "instrument")          // same as findInstrumentUnit("Bass")
 ```
 
+`project.findByUuid(uuid)` finds any unit, device, track, region or note by its `uuid`, or returns null.
+
 ## Instruments
 
 `addInstrumentUnit` creates the unit together with one default track that matches the instrument: a note track
@@ -53,6 +55,14 @@ if (unit.hasInstrument("Vaporisateur")) {unit.instrument.cutoff = 900}
 ```
 
 Available keys are the properties of {@link Instruments}.
+
+## Devices scripts cannot edit yet
+
+A project can hold devices without script support: WebCLAP plugins, Korpus, Modular and placeholders for unknown
+devices. They appear as {@link UnsupportedInstrument}, {@link UnsupportedMIDIEffect} and
+{@link UnsupportedAudioEffect} (`key` is `"WebCLAP"`, `"Korpus"`, `"Noop"`, `"Modular"` or `"Unknown"`). Label,
+enabled, minimized, move and remove work, the parameters are not exposed. The unit and its tracks work as usual,
+and `setInstrument(key)` replaces such an instrument with a supported one.
 
 ## Effects
 

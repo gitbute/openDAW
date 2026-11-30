@@ -1,9 +1,10 @@
 import {Arrays, asInstanceOf, Bytes, int, isDefined, Option, Optional, StringComparator, UUID} from "@opendaw/lib-std"
 import {Box} from "@opendaw/lib-box"
 import {IconSymbol} from "@opendaw/studio-enums"
-import {SoundfontDeviceBox, SoundfontFileBox, WclapDeviceBox, WclapInstrumentBox, WclapMidiEffectBox} from "@opendaw/studio-boxes"
+import {SamplerDeviceBox, WclapDeviceBox, WclapInstrumentBox, WclapMidiEffectBox} from "@opendaw/studio-boxes"
 import {InstrumentFactories, InstrumentFactory, PresetDecoder, ScriptCompiler, Soundfont} from "@opendaw/studio-adapters"
-import {EffectFactories, EffectFactory, PresetEntry, Project, SoundfontStorage, WclapBoxes, WclapStates} from "@opendaw/studio-core"
+import {EffectFactories, EffectFactory, PresetEntry, Project, SampleStorage, SoundfontStorage, WclapBoxes, WclapStates,
+    WclapStorage} from "@opendaw/studio-core"
 import {OpenSoundfontAPI} from "@/opendaw-api"
 import type {StudioService} from "@/service/StudioService"
 import {CommunityAPI} from "@/opendaw-api/CommunityAPI"
@@ -15,6 +16,7 @@ import {DeviceSlot} from "@/ui/browse/DeviceSlot"
 import {DeviceTags} from "@/ui/browse/DeviceTags"
 import {SpotlightCreate} from "@/ui/spotlight/SpotlightCreate"
 import {ScriptCompilers} from "@/ui/devices/ScriptCompilers"
+import type {SamplerImporter} from "@/ui/devices/instruments/SamplerDeviceEditor/SamplerImporter"
 
 // a device, preset, script or plugin applied at a slot: `apply` runs inside an unmarked modify, `settle` after it
 export interface DeviceCandidate {
@@ -28,6 +30,8 @@ export type DeviceEntryKind = "device" | "user-preset" | "stock-preset" | "scrip
 export type DeviceFact = { readonly label: string, readonly value: string }
 
 export type DeviceBundle = "rack" | "chain"
+
+export type DeviceDownload = { readonly size: number, readonly stored: () => Promise<boolean> }
 
 export type DeviceEntry = {
     readonly key: string
@@ -44,10 +48,21 @@ export type DeviceEntry = {
     readonly tags: ReadonlyArray<string>
     readonly preset: Option<PresetEntry>
     readonly bundle: Option<DeviceBundle>
+    readonly download: Option<DeviceDownload>
     readonly prepare: () => Promise<DeviceCandidate>
 }
 
 export namespace DeviceCatalog {
+    export const DownloadThreshold = 500 * 1024
+
+    // an unknown size (0) counts as large
+    export const isLarge = (entry: DeviceEntry): boolean =>
+        entry.download.mapOr(({size}) => size === 0 || size >= DownloadThreshold, false)
+
+    // above the auto load limit in MB a download waits for Load, 0 loads everything at once
+    export const exceedsLimit = (entry: DeviceEntry, limitMegabytes: number): boolean =>
+        limitMegabytes > 0 && entry.download.mapOr(({size}) => size === 0 || size > limitMegabytes * 1024 * 1024, false)
+
     export type Sources = {
         readonly presets: ReadonlyArray<PresetEntry>
         readonly scripts: ReadonlyArray<CommunityScript>
@@ -55,7 +70,7 @@ export namespace DeviceCatalog {
         readonly soundfonts: ReadonlyArray<SoundfontSource>
     }
 
-    export type SoundfontSource = { readonly soundfont: Soundfont, readonly local: boolean }
+    export type SoundfontSource = { readonly soundfont: Soundfont, readonly local: boolean, readonly stored: boolean }
 
     // the openDAW library plus what was imported on this device
     export const loadSoundfonts = async (): Promise<ReadonlyArray<SoundfontSource>> => {
@@ -67,8 +82,8 @@ export namespace DeviceCatalog {
             SoundfontStorage.get().list()
         ])
         return [
-            ...cloud.map(soundfont => ({soundfont, local: false})),
-            ...Arrays.subtract(stored, cloud, ({uuid: a}, {uuid: b}) => a === b).map(soundfont => ({soundfont, local: true}))
+            ...cloud.map(soundfont => ({soundfont, local: false, stored: stored.some(({uuid}) => uuid === soundfont.uuid)})),
+            ...Arrays.subtract(stored, cloud, ({uuid: a}, {uuid: b}) => a === b).map(soundfont => ({soundfont, local: true, stored: true}))
         ]
     }
 
@@ -128,6 +143,7 @@ export namespace DeviceCatalog {
         key: `device:${stock.key}`, kind: "device", local: false, name: stock.name, brief: stock.brief,
         caption: stock.kindLabel, description: stock.description, icon: stock.icon, iconUrl: stock.iconUrl,
         deviceKey: stock.key, facts: [], tags: DeviceTags.of(stock.key), preset: Option.None, bundle: Option.None,
+        download: Option.None,
         prepare: () => Promise.resolve(plainCandidate((project, slot) => stock.apply(project, slot).nonEmpty()))
     })
 
@@ -148,8 +164,8 @@ export namespace DeviceCatalog {
             key: `preset:${entry.source}:${entry.uuid}`, kind: user ? "user-preset" : "stock-preset", local: user,
             name: entry.name, brief: entry.description, caption: `${user ? "User" : "Stock"} ${look.caption}`,
             description: entry.description, icon: look.icon, iconUrl: look.iconUrl, deviceKey: look.deviceKey,
-            facts: look.facts, tags: [...(entry.tags ?? []), ...look.tags], preset: Option.wrap(entry),
-            bundle: look.bundle,
+            facts: [...downloadFacts(entry), ...creditFacts(entry), ...look.facts, ...folderFacts(entry)], tags: [...(entry.tags ?? []), ...look.tags],
+            preset: Option.wrap(entry), bundle: look.bundle, download: presetDownload(entry),
             prepare: async () => {
                 const bytes = await PresetApplication.fetchBytes(entry.uuid, entry.source)
                 return {
@@ -161,13 +177,38 @@ export namespace DeviceCatalog {
         }
     }
 
+    const creditFacts = ({author, license, credits}: PresetEntry): ReadonlyArray<DeviceFact> => [
+        ...(isDefined(author) ? [{label: "Author", value: author}] : []),
+        ...(isDefined(license) ? [{label: "License", value: license}] : []),
+        ...(isDefined(credits) ? [{label: "Credits", value: credits}] : [])
+    ]
+
+    const folderFacts = ({folder}: PresetEntry): ReadonlyArray<DeviceFact> =>
+        isDefined(folder) ? [{label: "Folder", value: folder}] : []
+
+    const downloadFacts = ({download}: PresetEntry): ReadonlyArray<DeviceFact> =>
+        isDefined(download) ? [{label: "Size", value: download.size > 0 ? Bytes.toString(download.size) : "-"}] : []
+
+    // stored once every file it plays is in the local storage
+    const presetDownload = ({download}: PresetEntry): Option<DeviceDownload> =>
+        Option.wrap(download).map(({samples, soundfonts, size}) => ({
+            size,
+            stored: async () => {
+                const sampleStored = await Promise.all(samples.map(uuid => SampleStorage.get().exists(UUID.parse(uuid))))
+                if (sampleStored.includes(false)) {return false}
+                if (soundfonts.length === 0) {return true}
+                const stored = await SoundfontStorage.get().list()
+                return soundfonts.every(uuid => stored.some(soundfont => soundfont.uuid === uuid))
+            }
+        }))
+
     const timelineFact = (entry: PresetEntry): DeviceFact =>
         ({label: "Timeline", value: entry.hasTimeline === true ? "Included" : "None"})
 
     const presetEntry = (slot: DeviceSlot, entry: PresetEntry, stock: Stock): DeviceEntry =>
         presetEntryWith(slot, entry, {
             caption: `preset for ${stock.name}`, icon: stock.icon, iconUrl: stock.iconUrl, deviceKey: stock.key,
-            facts: [{label: "Device", value: stock.name}], tags: DeviceTags.of(stock.key), bundle: Option.None,
+            facts: [{label: "Device", value: stock.name}], tags: Arrays.empty(), bundle: Option.None,
             apply: (project, slot, bytes, keepTimeline) =>
                 DeviceSlot.placePreset(project, slot, bytes, deviceKeyOf(entry), keepTimeline)
         })
@@ -191,7 +232,7 @@ export namespace DeviceCatalog {
         caption: `Community script for ${host.name}`, description: script.description, icon: host.icon,
         iconUrl: host.iconUrl, deviceKey: host.key,
         facts: [{label: "Author", value: script.author.name}, {label: "License", value: script.license}],
-        tags: script.tags, preset: Option.None, bundle: Option.None,
+        tags: script.tags, preset: Option.None, bundle: Option.None, download: Option.None,
         prepare: async () => {
             const source = await CommunityAPI.get().loadSource(script)
             const compiler = ScriptCompiler.create(ScriptCompilers[SpotlightCreate.scriptConfigs[target]])
@@ -228,6 +269,7 @@ export namespace DeviceCatalog {
         ],
         // openDAW's own features (the device panel, its width) are for the studio, not tags
         tags: wclap.info.features.filter(feature => !feature.startsWith("opendaw:")), preset: Option.None, bundle: Option.None,
+        download: wclap.local ? Option.None : Option.wrap({size: wclap.size, stored: () => WclapStorage.exists(wclap.id)}),
         prepare: async () => {
             const url = await SpotlightCreate.storeWclap(wclap)
             const {clapId, name} = wclap.info
@@ -252,7 +294,7 @@ export namespace DeviceCatalog {
         }
     })
 
-    const soundfontEntry = ({soundfont, local}: SoundfontSource, player: Stock): DeviceEntry => ({
+    const soundfontEntry = ({soundfont, local, stored}: SoundfontSource, player: Stock): DeviceEntry => ({
         key: `soundfont:${soundfont.uuid}`, kind: "soundfont", local, name: soundfont.name,
         brief: local ? "Imported soundfont" : "Soundfont from openDAW", caption: `Soundfont for ${player.name}`,
         description: "", icon: player.icon, iconUrl: Option.None, deviceKey: player.key,
@@ -262,15 +304,29 @@ export namespace DeviceCatalog {
             {label: "Stored", value: local ? "On this device" : "openDAW cloud"}
         ],
         tags: ["soundfont"], preset: Option.None, bundle: Option.None,
-        prepare: () => Promise.resolve(plainCandidate((project, slot) => {
-            const {boxGraph} = project
-            const uuid = UUID.parse(soundfont.uuid)
-            const device = DeviceSlot.placeInstrument(project, slot, InstrumentFactories.Soundfont)
-                .map(box => asInstanceOf(box, SoundfontDeviceBox))
-            device.ifSome(box => box.file.refer(boxGraph.findBox<SoundfontFileBox>(uuid).unwrapOrElse(() =>
-                SoundfontFileBox.create(boxGraph, uuid, file => file.fileName.setValue(soundfont.name)))))
-            return device.nonEmpty()
-        }))
+        download: stored ? Option.None : Option.wrap({size: soundfont.size, stored: () => Promise.resolve(false)}),
+        // the preset is chosen and its samples stored once, every pick of the entry then only applies them
+        prepare: async () => {
+            const created: { box: Option<SamplerDeviceBox> } = {box: Option.None}
+            let prepared: Option<Promise<Option<SamplerImporter.Prepared>>> = Option.None
+            return {
+                offersTimeline: false,
+                apply: (project, slot) => {
+                    created.box = DeviceSlot.placeInstrument(project, slot, InstrumentFactories.Sampler)
+                        .map(box => asInstanceOf(box, SamplerDeviceBox))
+                    return created.box.nonEmpty()
+                },
+                settle: async service => {
+                    const {SamplerImporter} = await import("@/ui/devices/instruments/SamplerDeviceEditor/SamplerImporter")
+                    if (prepared.isEmpty()) {prepared = Option.wrap(SamplerImporter.prepareFromLibrary(service, soundfont))}
+                    const result = await prepared.unwrap()
+                    const {project} = service
+                    created.box.ifSome(box => result.ifSome(stored => {
+                        if (box.isAttached()) {project.editing.modify(() => SamplerImporter.applyPrepared(project, box, stored), false)}
+                    }))
+                }
+            }
+        }
     })
 
     export const entriesFor = (slot: DeviceSlot, {presets, scripts, wclaps, soundfonts}: Sources): ReadonlyArray<DeviceEntry> => {
@@ -302,7 +358,7 @@ export namespace DeviceCatalog {
                 ? scripts.filter(script => script.target === scriptTarget).map(script => scriptEntry(script, scriptTarget, scriptHost))
                 : []),
             ...soundfonts.flatMap(source => {
-                const player = stockByKey.get("Soundfont")
+                const player = stockByKey.get("Sampler")
                 return isDefined(player) ? [soundfontEntry(source, player)] : []
             }),
             ...(stockByKey.has(wclapStock)

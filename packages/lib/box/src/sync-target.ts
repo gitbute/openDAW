@@ -15,14 +15,15 @@ export const applyUpdateTasks = <M>(graph: BoxGraph<M>, updates: ReadonlyArray<U
         if (type === "new") {
             graph.createBox(update.name, update.uuid, box => box.read(new ByteArrayInput(update.buffer)))
         } else if (type === "update-primitive") {
-            (graph.findVertex(Address.reconstruct(update.address))
-                .unwrap(() => `Could not find primitive field ${update.address}`) as PrimitiveField)
-                .setValue(update.value as PrimitiveValues)
+            const field = graph.findVertex(Address.reconstruct(update.address))
+                .unwrap(() => `Could not find primitive field ${update.address}`)
+            if (!(field instanceof PrimitiveField)) {return panic(`${update.address} is no primitive field`)}
+            field.replayValue(update.value as PrimitiveValues)
         } else if (type === "update-bytes") {
             const field = graph.findVertex(Address.reconstruct(update.address))
                 .unwrap(() => `Could not find bytes field ${update.address}`)
             if (!(field instanceof ByteArrayField)) {return panic(`${update.address} is no bytes field`)}
-            field.setValue(BytesSplice.apply(field.getValue(),
+            field.replayValue(BytesSplice.apply(field.getValue(),
                 {offset: update.offset, deleteCount: update.deleteCount, insert: update.bytes}))
         } else if (type === "update-pointer") {
             (graph.findVertex(Address.reconstruct(update.address))

@@ -8,10 +8,7 @@ import {DefaultSoundfontLoader} from "./DefaultSoundfontLoader"
 
 // Riffle (20 Nov 2026): a fetched soundfont ended in error because its cache write failed
 const meta: SoundfontMetaData = {name: "Piano", size: 4, url: "", license: "", origin: "openDAW"}
-class FakeSoundFont2 {
-    readonly bytes: Uint8Array
-    constructor(bytes: Uint8Array) {this.bytes = bytes}
-}
+type FakeBank = { readonly bytes: Uint8Array }
 
 const settled = (manager: GlobalSoundfontLoaderManager, uuid: UUID.Bytes): Promise<SoundfontLoaderState> => {
     const loader = manager.getOrCreate(uuid)
@@ -29,8 +26,9 @@ describe("DefaultSoundfontLoader when the cache write fails", () => {
     beforeEach(() => {
         saveError = null
         vi.spyOn(console, "warn").mockImplementation(() => {})
-        vi.spyOn(ExternalLib, "SoundFont2").mockImplementation(async () =>
-            ({status: "resolved", value: FakeSoundFont2}) as unknown as Awaited<ReturnType<typeof ExternalLib.SoundFont2>>)
+        const reader = (bytes: ArrayBuffer) => ({bytes: new Uint8Array(bytes)})
+        vi.spyOn(ExternalLib, "Soundfont").mockImplementation(async () =>
+            ({status: "resolved", value: reader}) as unknown as Awaited<ReturnType<typeof ExternalLib.Soundfont>>)
         vi.spyOn(SoundfontStorage, "get").mockReturnValue({
             load: async () => {throw new DOMException("not stored", "NotFoundError")},
             save: async () => {if (isDefined(saveError)) {throw saveError}}
@@ -46,7 +44,7 @@ describe("DefaultSoundfontLoader when the cache write fails", () => {
         expect((await settled(manager, uuid)).type).toBe("loaded")
         const loader = manager.getOrCreate(uuid) as DefaultSoundfontLoader
         expect(loader.meta.unwrap()).toEqual(meta)
-        expect(Array.from((loader.soundfont.unwrap() as unknown as FakeSoundFont2).bytes)).toEqual([1, 2, 3, 4])
+        expect(Array.from((loader.soundfont.unwrap() as unknown as FakeBank).bytes)).toEqual([1, 2, 3, 4])
         expect(loader.file.unwrap()).toBe(file)
     })
 

@@ -73,4 +73,12 @@ export enum Pointers {
     KeyTrack,
     ChordTrack,
     ViewState,
+    SamplerZone,
+    SamplerGroup,
+    SamplerGroupZone,
+    SamplerModulation,
+    EuclidLane,
+    NoteEventChance,
+    NoteEventGroup,
+    NoteEventRepeat,
 }

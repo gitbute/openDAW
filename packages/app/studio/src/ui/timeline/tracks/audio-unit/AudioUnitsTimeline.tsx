@@ -1,5 +1,5 @@
 import css from "./AudioUnitsTimeline.sass?inline"
-import {DefaultObservableValue, int, isNotNull, Lifecycle, Option, UUID} from "@opendaw/lib-std"
+import {asInstanceOf, DefaultObservableValue, int, isInstanceOf, isNotNull, Lifecycle, Option, UUID} from "@opendaw/lib-std"
 import {createElement} from "@opendaw/lib-jsx"
 import {StudioService} from "@/service/StudioService.ts"
 import {Scroller} from "@/ui/components/Scroller.tsx"
@@ -13,13 +13,14 @@ import {
     AudioUnitBoxAdapter,
     InstrumentFactories,
     ModulatorBoxAdapter,
+    PlayfieldPads,
     TrackBoxAdapter
 } from "@opendaw/studio-adapters"
 import {AnimationFrame, Events, Html} from "@opendaw/lib-dom"
 import {ExtraSpace} from "./Constants.ts"
 import {HeadersArea} from "@/ui/timeline/tracks/audio-unit/headers/HeadersArea"
 import {AudioUnitsClipboard, ClipboardManager} from "@opendaw/studio-core"
-import {AudioUnitBox} from "@opendaw/studio-boxes"
+import {AudioUnitBox, InstrumentCompositeCellBox, PlayfieldDeviceBox, SamplerDeviceBox} from "@opendaw/studio-boxes"
 import {DragAndDrop} from "@/ui/DragAndDrop"
 import {AnyDragData} from "@/ui/AnyDragData"
 import {installAutoScroll} from "@/ui/AutoScroll"
@@ -27,7 +28,7 @@ import {Config} from "@/ui/timeline/Config"
 import {UnitInsertion} from "./UnitInsertion"
 import {PresetApplication} from "@/ui/browse/PresetApplication"
 import {SpotlightCreate} from "@/ui/spotlight/SpotlightCreate"
-import {NewInstrumentRegion} from "@/ui/timeline/NewInstrumentRegion"
+import {SoundfontToSampler} from "@/ui/browse/SoundfontToSampler"
 import {CreateTrackButtons} from "@/ui/browse/CreateTrackButtons"
 import {TourAnchors} from "@/ui/tour/TourAnchors"
 import {TrackGrouping} from "@/ui/timeline/tracks/audio-unit/TrackGrouping"
@@ -117,10 +118,17 @@ export const AudioUnitsTimeline = ({lifecycle, service}: Construct) => {
         </div>
     )
     const unitInsertion = new UnitInsertion(element, manager, rootBoxAdapter)
+    const draggedPad = (dragData: AnyDragData): Option<InstrumentCompositeCellBox> => dragData.type !== "playfield-slot"
+        ? Option.None
+        : boxGraph.findBox(UUID.parse(dragData.uuid))
+            .flatMap(box => isInstanceOf(box, PlayfieldDeviceBox) ? PlayfieldPads.padAt(box, dragData.index) : Option.None)
+            .flatMap(pad => pad.instrument.pointerHub.incoming().length > 0 ? Option.wrap(pad) : Option.None)
     const isNewUnit = (dragData: AnyDragData): boolean =>
         (dragData.type === "instrument" && dragData.device !== null)
         || (dragData.type === "preset" && (dragData.category === "instrument" || dragData.category === "audio-unit"))
         || (dragData.type === "script" && dragData.script.target === "apparat")
+        || dragData.type === "soundfont"
+        || draggedPad(dragData).nonEmpty()
     lifecycle.ownAll(
         // The root sees drags over headers, lanes, gaps and the empty band alike, so a new unit can land
         // between any two units. The inner targets (effects onto a header, samples onto a lane) keep theirs.
@@ -134,12 +142,12 @@ export const AudioUnitsTimeline = ({lifecycle, service}: Construct) => {
                 unitInsertion.hide()
                 if (!isNewUnit(dragData)) {return}
                 const anchor = unitInsertion.anchorAt(event.clientY)
-                if (dragData.type === "instrument" && dragData.device !== null) {
+                if (dragData.type === "playfield-slot") {
+                    draggedPad(dragData).ifSome(pad => editing.modify(() => api.movePadToUnit(pad, Option.wrap(api.insertionBefore(anchor)))
+                        .match({ok: unit => userEditingManager.audioUnit.edit(unit.editing), err: reason => console.warn(reason)})))
+                } else if (dragData.type === "instrument" && dragData.device !== null) {
                     const factory = InstrumentFactories[dragData.device]
-                    editing.modify(() => {
-                        const {audioUnitBox} = api.createInstrumentAt(factory, api.insertionBefore(anchor))
-                        NewInstrumentRegion.create(service.project, service.timeline.snapping, audioUnitBox)
-                    })
+                    editing.modify(() => api.createInstrumentAt(factory, api.insertionBefore(anchor)))
                 } else if (dragData.type === "preset") {
                     if (dragData.category === "audio-unit") {
                         PresetApplication.createNewAudioUnitFromRack(service, dragData.uuid, dragData.source, api.insertionBefore(anchor))
@@ -148,12 +156,14 @@ export const AudioUnitsTimeline = ({lifecycle, service}: Construct) => {
                         PresetApplication.createNewAudioUnitFromInstrument(
                             service, dragData.uuid, dragData.device, dragData.source, api.insertionBefore(anchor)).catch(console.warn)
                     }
+                } else if (dragData.type === "soundfont") {
+                    SoundfontToSampler.run(service, dragData.soundfont, Option.None, project => asInstanceOf(project.api
+                        .createInstrumentAt(InstrumentFactories.Sampler, project.api.insertionBefore(anchor)).instrumentBox,
+                        SamplerDeviceBox)).catch(console.warn)
                 } else if (dragData.type === "script") {
                     SpotlightCreate.script(service, dragData.script, Option.wrap(project => {
-                        const {audioUnitBox, instrumentBox} = project.api.createInstrumentAt(
-                            SpotlightCreate.ScriptHosts.apparat, project.api.insertionBefore(anchor))
-                        NewInstrumentRegion.create(project, service.timeline.snapping, audioUnitBox)
-                        return Option.wrap(instrumentBox)
+                        return Option.wrap(project.api.createInstrumentAt(
+                            SpotlightCreate.ScriptHosts.apparat, project.api.insertionBefore(anchor)).instrumentBox)
                     }))
                 }
             },
@@ -230,7 +240,7 @@ export const AudioUnitsTimeline = ({lifecycle, service}: Construct) => {
             element.style.setProperty("--rest-height", `${element.clientHeight - contentSize}px`)
         }),
         Events.subscribe(element, "pointerdown", (event: PointerEvent) => {
-            if (event.button !== 0 || event.clientY < extra.getBoundingClientRect().top) {return}
+            if (!Events.isPrimaryButton(event) || event.clientY < extra.getBoundingClientRect().top) {return}
             if (!(event.target instanceof Node) || createButtons.contains(event.target) || scroller.contains(event.target)) {return}
             if (event.target instanceof Element && isNotNull(event.target.closest("button"))) {return}
             service.project.audioUnitSelection.deselectAll()

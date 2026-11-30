@@ -2,8 +2,11 @@ import {Communicator, Messenger} from "@opendaw/lib-runtime"
 import {AudioData} from "@opendaw/lib-dsp"
 import {UpdateTask} from "@opendaw/lib-box"
 import {BoxIO} from "@opendaw/studio-boxes"
-import {int} from "@opendaw/lib-std"
-import {MixdownRequest, ScriptAddition, ScriptHostProtocol, ScriptPreset, ScriptWclapAnswer, ScriptWclapQuery} from "./ScriptHostProtocol"
+import {int, Nullable} from "@opendaw/lib-std"
+import {
+    DialogRequest, DialogValue, MixdownRequest, ScriptAddition, ScriptHostProtocol, ScriptPreset, ScriptWclapAnswer,
+    ScriptWclapQuery
+} from "./ScriptHostProtocol"
 import {Sample} from "./Api"
 
 export namespace ScriptHostSender {
@@ -23,6 +26,9 @@ export namespace ScriptHostSender {
             }
             showInfo(headline: string, message: string): Promise<void> {
                 return dispatcher.dispatchAndReturn(this.showInfo, headline, message)
+            }
+            showDialog(request: DialogRequest): Promise<Nullable<ReadonlyArray<DialogValue>>> {
+                return dispatcher.dispatchAndReturn(this.showDialog, request)
             }
             addSample(data: AudioData, name: string, bpm?: number): Promise<Sample> {
                 return dispatcher.dispatchAndReturn(this.addSample, data, name, bpm)

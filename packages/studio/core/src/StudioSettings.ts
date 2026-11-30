@@ -78,17 +78,20 @@ export const StudioSettingsSchema = z.object({
     }),
     "editing": z.object({
         "overlapping-regions-behaviour": z.enum(OverlappingRegionsBehaviourOptions),
-        "show-clipboard-menu": z.boolean(),
-        "new-instrument-note-region": z.boolean().catch(true)
+        "show-clipboard-menu": z.boolean()
     }).default({
         "overlapping-regions-behaviour": "clip",
-        "show-clipboard-menu": false,
-        "new-instrument-note-region": true
+        "show-clipboard-menu": false
     }),
     "webclap": z.object({
         "default-zoom": z.union(WclapZoomOptions.map(value => z.literal(value))).catch(({input}) => nearestWclapZoom(input))
     }).default({
         "default-zoom": 75
+    }),
+    "device-browser": z.object({
+        "auto-load-limit": z.number().int().min(0).catch(10)
+    }).default({
+        "auto-load-limit": 10
     }),
     "debug": z.object({
         "footer-show-fps-meter": z.boolean(),

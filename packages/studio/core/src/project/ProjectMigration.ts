@@ -7,9 +7,13 @@ import {
     AudioTimeStretchBox,
     AudioUnitBox,
     BoxVisitor,
+    EuclidLaneBox,
     GrooveShuffleBox,
     MIDIOutputDeviceBox,
     NeuralAmpDeviceBox,
+    NoteEventBox,
+    NoteEventChanceBox,
+    NoteEventRepeatBox,
     RevampDeviceBox,
     TimelineBox,
     ValueEventBox,
@@ -19,10 +23,10 @@ import {
     WclapInstrumentBox,
     ZeitgeistDeviceBox
 } from "@opendaw/studio-boxes"
-import {panic, Subscription, tryCatch, UUID} from "@opendaw/lib-std"
+import {panic, tryCatch, UUID} from "@opendaw/lib-std"
 import {Box} from "@opendaw/lib-box"
-import {DeviceMigration, isGrooveBox, ProjectSkeleton} from "@opendaw/studio-adapters"
-import {AudioData} from "@opendaw/lib-dsp"
+import {DeviceMigration, isGrooveBox, ProjectSkeleton, SampleLoader} from "@opendaw/studio-adapters"
+import {AudioInfo} from "@opendaw/lib-dsp"
 import {ProjectEnv} from "./ProjectEnv"
 import {
     migrateAudioClipBox,
@@ -32,11 +36,14 @@ import {
     migrateAudioUnitBox,
     migrateCaptureTrackMismatch,
     migrateDefaultLabels,
+    migrateEuclidLaneBox,
     migrateMIDIOutputDeviceBox,
     migrateNeuralAmpDeviceBox,
     migrateRevampDeviceBox,
     migrateTimelineBox,
     migrateValueEventBox,
+    migrateNoteEventBox,
+    migrateDefaultNoteFeature,
     migrateValueEventCollection,
     migrateUndefinedTracks,
     migrateUnsatisfiedMandatory,
@@ -72,20 +79,9 @@ export class ProjectMigration {
             boxGraph.endTransaction()
         }
         const beforeGrooveList = migrateGrooveCollection(boxGraph, rootBox)
-        const loadAudioData = (uuid: Uint8Array): Promise<AudioData> => {
-            const {promise, resolve, reject} = Promise.withResolvers<AudioData>()
+        const loadAudioData = (uuid: Uint8Array): Promise<AudioInfo> => {
             const loader = env.sampleManager.getOrCreate(uuid)
-            let subscription: Subscription
-            subscription = loader.subscribe(state => {
-                if (state.type === "loaded") {
-                    queueMicrotask(() => subscription.terminate())
-                    resolve(loader.data.unwrap("State mismatch"))
-                } else if (state.type === "error") {
-                    queueMicrotask(() => subscription.terminate())
-                    reject(new Error(state.reason))
-                }
-            })
-            return promise
+            return SampleLoader.loaded(loader).then(() => SampleLoader.infoOf(loader).unwrap("State mismatch"))
         }
         const orphans = boxGraph.findOrphans(rootBox)
         if (orphans.length > 0) {
@@ -131,8 +127,12 @@ export class ProjectMigration {
             visitMIDIOutputDeviceBox: (box: MIDIOutputDeviceBox) => migrateMIDIOutputDeviceBox(boxGraph, box, outputMidiDevices),
             visitZeitgeistDeviceBox: (box: ZeitgeistDeviceBox) => migrateZeitgeistDeviceBox(boxGraph, box, grooveTarget, beforeGrooveList),
             visitValueEventBox: (box: ValueEventBox) => migrateValueEventBox(boxGraph, box),
+            visitNoteEventBox: (box: NoteEventBox) => migrateNoteEventBox(boxGraph, box),
+            visitNoteEventChanceBox: (box: NoteEventChanceBox) => migrateDefaultNoteFeature(boxGraph, box),
+            visitNoteEventRepeatBox: (box: NoteEventRepeatBox) => migrateDefaultNoteFeature(boxGraph, box),
             visitAudioUnitBox: (box: AudioUnitBox) => migrateAudioUnitBox(boxGraph, box),
             visitRevampDeviceBox: (box: RevampDeviceBox) => migrateRevampDeviceBox(boxGraph, box),
+            visitEuclidLaneBox: (box: EuclidLaneBox) => migrateEuclidLaneBox(boxGraph, box),
             visitVaporisateurDeviceBox: (box: VaporisateurDeviceBox) => migrateVaporisateurDeviceBox(boxGraph, box),
             visitValueEventCollectionBox: (box: ValueEventCollectionBox) => migrateValueEventCollection(boxGraph, box),
             visitWclapDeviceBox: (box: WclapDeviceBox) => migrateWclapState(boxGraph, box),

@@ -1,11 +1,11 @@
 {
   "type": "module",
   "name": "yjs-server",
-  "version": "1.0.36",
+  "version": "1.0.37",
   "private": true,
   "main": "index.js",
   "scripts": {
-    "test": "echo \"No tests to run\"",
+    "test": "node --test test/*.test.js",
     "dev": "node ../../../scripts/run-with-env.mjs NODE_ENV=development HOST=0.0.0.0 PORT=1234 node server.js",
     "start": "node ../../../scripts/run-with-env.mjs NODE_ENV=production HOST=0.0.0.0 PORT=443 node server.js",
     "yjs-server": "node ../../../scripts/run-with-env.mjs HOST=0.0.0.0 PORT=443 y-websocket"

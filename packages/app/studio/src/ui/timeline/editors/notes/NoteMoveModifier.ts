@@ -13,7 +13,7 @@ import {
 } from "@opendaw/lib-std"
 import {Snapping} from "@/ui/timeline/Snapping.ts"
 import {Line, NoteModifyStrategy} from "./NoteModifyStrategies"
-import {NoteEventBoxAdapter} from "@opendaw/studio-adapters"
+import {NoteEventBoxAdapter, NoteEventFeatures} from "@opendaw/studio-adapters"
 import {EventCollection, NoteEvent, ppqn} from "@opendaw/lib-dsp"
 import {NoteModifier} from "@/ui/timeline/editors/notes/NoteModifier.ts"
 import {PitchPositioner} from "@/ui/timeline/editors/notes/pitch/PitchPositioner.ts"
@@ -111,12 +111,12 @@ export class NoteMoveModifier implements NoteModifier {
     selectedModifyStrategy(): NoteModifyStrategy {return this.#selectedModifyStrategy}
     unselectedModifyStrategy(): NoteModifyStrategy {return NoteModifyStrategy.Identity}
 
-    update({clientX, clientY, ctrlKey, shiftKey}: Dragging.Event): void {
+    update({clientX, clientY, ctrlKey, shiftKey, altKey}: Dragging.Event): void {
         const clientRect = this.#element.getBoundingClientRect()
         const deltaPitch: int = this.#positioner
             .yToPitch(clientY - clientRect.top) - this.#pointerPitch
         const deltaPosition: int = this.#snapping
-            .computeDelta(this.#pointerPulse, clientX - clientRect.left, this.#reference.position)
+            .computeDelta(this.#pointerPulse, clientX - clientRect.left, this.#reference.position, shiftKey)
         let change = false
         if (this.#deltaPosition !== deltaPosition) {
             this.#deltaPosition = deltaPosition
@@ -132,7 +132,7 @@ export class NoteMoveModifier implements NoteModifier {
             change = true
         }
         if (change) {this.#dispatchChange()}
-        this.#repeat = shiftKey
+        this.#repeat = altKey
     }
 
     approve(): void {
@@ -153,15 +153,18 @@ export class NoteMoveModifier implements NoteModifier {
                 if (this.#repeat && this.#deltaPosition !== 0) {
                     const numberOfCopies = 1 // TODO Open a dialog and ask for number of copies
                     for (let i = 0; i < numberOfCopies; i++) {
+                        const groups = NoteEventFeatures.createGroupMapping()
                         result.map(({adapter, position}) => adapter.copyTo({
                             position: position + this.#deltaPosition * i,
                             pitch: this.#selectedModifyStrategy.readPitch(adapter),
+                            groups,
                             events
                         }))
                     }
                 } else {
+                    const groups = NoteEventFeatures.createGroupMapping()
                     this.#selection.select(...(result
-                        .map(({adapter, position, pitch}) => adapter.copyTo({position, pitch, events}))))
+                        .map(({adapter, position, pitch}) => adapter.copyTo({position, pitch, groups, events}))))
                 }
             } else {
                 result.forEach(({adapter: {box}, position, pitch}) => {

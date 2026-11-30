@@ -6,11 +6,13 @@ import {
     AutotuneDeviceBox,
     CompressorDeviceBox,
     ConvolverDeviceBox,
+    CorrodeDeviceBox,
     CrusherDeviceBox,
     DattorroReverbDeviceBox,
     DelayDeviceBox,
     FoldDeviceBox,
     FrequencySplitBox,
+    MidSideCompositeBox,
     GateDeviceBox,
     MaximizerDeviceBox,
     NeuralAmpDeviceBox,
@@ -22,7 +24,9 @@ import {
     VocoderDeviceBox,
     WaveshaperDeviceBox,
     WclapDeviceBox,
-    WerkstattDeviceBox
+    WerkstattDeviceBox,
+    ModularDeviceBox,
+    UnknownAudioEffectDeviceBox
 } from "@opendaw/studio-boxes"
 import {Box, Field, IndexedBox, PointerField} from "@opendaw/lib-box"
 import {Mixing, Waveshaper} from "@opendaw/lib-dsp"
@@ -38,6 +42,7 @@ import {
     AuxAudioUnit,
     CompressorEffect,
     ConvolverEffect,
+    CorrodeEffect,
     CrusherEffect,
     DattorroReverbEffect,
     DeepPartial,
@@ -60,13 +65,15 @@ import {
     SideChainSource,
     SinkEffect,
     StereoSplitEffect,
+    MidSideSplitEffect,
     StereoToolEffect,
     TidalEffect,
     VocoderEffect,
     WaveshaperEffect,
     WclapEffect,
     WclapParameter,
-    WerkstattEffect
+    WerkstattEffect,
+    UnsupportedAudioEffect
 } from "../../Api"
 import {Context} from "../Context"
 import {Accessors, Facade, Props} from "../Common"
@@ -81,7 +88,7 @@ import {AudioUnitImpls} from "../AudioUnits"
 import {Sends} from "../Sends"
 
 export abstract class AudioEffectFacade<B extends EffectDeviceBox = EffectDeviceBox> extends EffectFacade<B> {
-    abstract readonly key: keyof AudioEffects
+    abstract readonly key: keyof AudioEffects | UnsupportedAudioEffect["key"]
     get audioUnit(): AnyAudioUnit {return Facades.audioUnitOf(this.context, this.box)}
 }
 
@@ -112,10 +119,22 @@ export abstract class SideChainableEffect<B extends SideChainBox> extends AudioE
 }
 
 export type AnyAudioEffectImpl =
-    | AutotuneEffectImpl | CompressorEffectImpl | ConvolverEffectImpl | CrusherEffectImpl | DattorroReverbEffectImpl
+    | AutotuneEffectImpl | CompressorEffectImpl | ConvolverEffectImpl | CorrodeEffectImpl | CrusherEffectImpl | DattorroReverbEffectImpl
     | DelayEffectImpl | FoldEffectImpl | GateEffectImpl | MaximizerEffectImpl | NeuralAmpEffectImpl | RevampEffectImpl
     | ReverbEffectImpl | StereoToolEffectImpl | SinkEffectImpl | TidalEffectImpl | VocoderEffectImpl | WaveshaperEffectImpl
-    | WerkstattEffectImpl | AudioEffectCompositeImpl | StereoSplitEffectImpl | FrequencySplitEffectImpl | WclapEffectImpl
+    | WerkstattEffectImpl | AudioEffectCompositeImpl | StereoSplitEffectImpl | MidSideSplitEffectImpl | FrequencySplitEffectImpl
+    | WclapEffectImpl | UnsupportedAudioEffectImpl
+
+type UnsupportedAudioEffectBox = ModularDeviceBox | UnknownAudioEffectDeviceBox
+
+export class UnsupportedAudioEffectImpl extends AudioEffectFacade<UnsupportedAudioEffectBox> implements UnsupportedAudioEffect {
+    readonly key: UnsupportedAudioEffect["key"]
+
+    constructor(context: Context, box: UnsupportedAudioEffectBox) {
+        super(context, box)
+        this.key = box instanceof ModularDeviceBox ? "Modular" : "Unknown"
+    }
+}
 
 export class AutotuneEffectImpl extends AudioEffectFacade<AutotuneDeviceBox> implements AutotuneEffect {
     readonly key = "Autotune" as const
@@ -180,6 +199,19 @@ export class ConvolverEffectImpl extends AudioEffectFacade<ConvolverDeviceBox> i
     }
     set impulse(sample: Nullable<Sample>) {
         AudioFiles.assign(this.context, this.box.file, () => isNull(sample) ? null : AudioFiles.use(this.context, sample))
+    }
+}
+
+export class CorrodeEffectImpl extends AudioEffectFacade<CorrodeDeviceBox> implements CorrodeEffect {
+    readonly key = "Corrode" as const
+    declare mode: int
+    declare frequency: float
+    declare width: float
+    declare amount: float
+
+    constructor(context: Context, box: CorrodeDeviceBox) {
+        super(context, box)
+        this.bind({mode: box.mode, frequency: box.frequency, width: box.width, amount: box.amount})
     }
 }
 
@@ -499,7 +531,7 @@ export class WclapEffectImpl extends AudioEffectFacade<WclapDeviceBox> implement
 
 // ---- Composites
 
-export type CompositeBox = AudioEffectCompositeBox | StereoCompositeBox | FrequencySplitBox
+export type CompositeBox = AudioEffectCompositeBox | StereoCompositeBox | MidSideCompositeBox | FrequencySplitBox
 
 export class AudioEffectCompositeEntryImpl extends Facade<AudioEffectCompositeCellBox> implements AudioEffectCompositeEntry {
     static wrap(context: Context, box: AudioEffectCompositeCellBox): AudioEffectCompositeEntryImpl {
@@ -509,19 +541,21 @@ export class AudioEffectCompositeEntryImpl extends Facade<AudioEffectCompositeCe
     declare gain: float
     declare mute: boolean
     declare solo: boolean
+    declare send: boolean
     declare pan: bipolar
     readonly #chain: EffectChain<AnyAudioEffectImpl>
 
     private constructor(context: Context, box: AudioEffectCompositeCellBox) {
         super(context, box)
-        this.bind({gain: box.gain, mute: box.mute, solo: box.solo, pan: box.pan})
+        this.bind({gain: box.gain, mute: box.mute, solo: box.solo, send: box.send, pan: box.pan})
         this.#chain = new EffectChain<AnyAudioEffectImpl>(context, box.audioEffects, box => AudioEffectImpls.wrap(context, box))
     }
 
     get index(): int {return this.box.index.getValue()}
-    get composite(): AudioEffectCompositeEffect | StereoSplitEffect | FrequencySplitEffect {
+    get composite(): AudioEffectCompositeEffect | StereoSplitEffect | MidSideSplitEffect | FrequencySplitEffect {
         const compositeBox = this.box.composite.targetVertex.unwrap("entry has no composite").box
-        return AudioEffectImpls.wrap(this.context, compositeBox) as AudioEffectCompositeImpl | StereoSplitEffectImpl | FrequencySplitEffectImpl
+        return AudioEffectImpls.wrap(this.context, compositeBox) as AudioEffectCompositeImpl | StereoSplitEffectImpl | MidSideSplitEffectImpl
+            | FrequencySplitEffectImpl
     }
     get audioEffects(): ReadonlyArray<AnyAudioEffect> {return this.#chain.list()}
 
@@ -560,7 +594,7 @@ export class AudioEffectCompositeImpl extends AudioEffectFacade<AudioEffectCompo
 
     get entries(): ReadonlyArray<AudioEffectCompositeEntry> {return listEntries(this.context, this.box.entries)}
 
-    addEntry(props?: Partial<Pick<AudioEffectCompositeEntry, "gain" | "mute" | "solo" | "pan">>): AudioEffectCompositeEntry {
+    addEntry(props?: Partial<Pick<AudioEffectCompositeEntry, "gain" | "mute" | "solo" | "send" | "pan">>): AudioEffectCompositeEntry {
         return this.context.edit(() => {
             const index = this.box.entries.pointerHub.incoming().length
             const box = DeviceBoxes.createCompositeEntry(this.context.boxGraph, this.box.entries, index)
@@ -575,6 +609,19 @@ export class StereoSplitEffectImpl extends AudioEffectFacade<StereoCompositeBox>
     declare wet: float
 
     constructor(context: Context, box: StereoCompositeBox) {
+        super(context, box)
+        this.bind({dry: box.dry, wet: box.wet})
+    }
+
+    get entries(): ReadonlyArray<AudioEffectCompositeEntry> {return listEntries(this.context, this.box.entries)}
+}
+
+export class MidSideSplitEffectImpl extends AudioEffectFacade<MidSideCompositeBox> implements MidSideSplitEffect {
+    readonly key = "MidSideSplit" as const
+    declare dry: float
+    declare wet: float
+
+    constructor(context: Context, box: MidSideCompositeBox) {
         super(context, box)
         this.bind({dry: box.dry, wet: box.wet})
     }
@@ -603,6 +650,7 @@ export namespace AudioEffectImpls {
         if (box instanceof AutotuneDeviceBox) {return new AutotuneEffectImpl(context, box)}
         if (box instanceof CompressorDeviceBox) {return new CompressorEffectImpl(context, box)}
         if (box instanceof ConvolverDeviceBox) {return new ConvolverEffectImpl(context, box)}
+        if (box instanceof CorrodeDeviceBox) {return new CorrodeEffectImpl(context, box)}
         if (box instanceof CrusherDeviceBox) {return new CrusherEffectImpl(context, box)}
         if (box instanceof DattorroReverbDeviceBox) {return new DattorroReverbEffectImpl(context, box)}
         if (box instanceof DelayDeviceBox) {return new DelayEffectImpl(context, box)}
@@ -620,13 +668,19 @@ export namespace AudioEffectImpls {
         if (box instanceof WerkstattDeviceBox) {return new WerkstattEffectImpl(context, box)}
         if (box instanceof AudioEffectCompositeBox) {return new AudioEffectCompositeImpl(context, box)}
         if (box instanceof StereoCompositeBox) {return new StereoSplitEffectImpl(context, box)}
+        if (box instanceof MidSideCompositeBox) {return new MidSideSplitEffectImpl(context, box)}
         if (box instanceof FrequencySplitBox) {return new FrequencySplitEffectImpl(context, box)}
         if (box instanceof WclapDeviceBox) {return new WclapEffectImpl(context, box)}
+        if (AudioEffectImpls.isUnsupportedBox(box)) {return new UnsupportedAudioEffectImpl(context, box)}
         return panic(`${box.name} is not a supported audio-effect`)
     }) as AnyAudioEffectImpl
 
     export const isBox = (box: Box): box is AudioEffectBox => DeviceBoxes.isAudioEffectBox(box.name)
 
+    export const isUnsupportedBox = (box: Box): box is UnsupportedAudioEffectBox =>
+        box instanceof ModularDeviceBox || box instanceof UnknownAudioEffectDeviceBox
+
     export const isCompositeBox = (box: Box): box is CompositeBox =>
-        box instanceof AudioEffectCompositeBox || box instanceof StereoCompositeBox || box instanceof FrequencySplitBox
+        box instanceof AudioEffectCompositeBox || box instanceof StereoCompositeBox || box instanceof MidSideCompositeBox
+        || box instanceof FrequencySplitBox
 }

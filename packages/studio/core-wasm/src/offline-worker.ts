@@ -18,7 +18,7 @@ import {
     UUID
 } from "@opendaw/lib-std"
 import {Communicator, Messenger, Wait} from "@opendaw/lib-runtime"
-import {AudioAnalyser, AudioData, dbToGain, ppqn, RenderQuantum} from "@opendaw/lib-dsp"
+import {AudioAnalyser, AudioData, dbToGain, PcmData, ppqn, RenderQuantum} from "@opendaw/lib-dsp"
 import {LiveStreamBroadcaster} from "@opendaw/lib-fusion"
 import {UpdateTask} from "@opendaw/lib-box"
 import {BoxIO} from "@opendaw/studio-boxes"
@@ -40,6 +40,7 @@ import {
     RecordedBroadcast,
     ScriptLoadReport,
     SignalGraph,
+    SoundfontBank,
     TransportAnchor,
     WclapBundle,
     WclapGuiInfo,
@@ -51,13 +52,13 @@ import {
     WclapPluginInfo,
     WclapStatus
 } from "@opendaw/studio-adapters"
-import type {SoundFont2} from "soundfont2"
 import {EngineExports, settleCompensation, takeNotices, takeReportMessage} from "./engine-exports"
 import {createEngineMemory, ExtraDevice, loadEngineModules} from "./engine-modules"
 import {serializeUpdateTasks} from "./sync/serialize-update-tasks"
 import {WasmMidiDrain} from "./midi-drain"
 import {QuantumStepper} from "./quantum-stepper"
 import {SilenceTail} from "./silence-tail"
+import {FadeOut} from "./fade-out"
 import {createWclapBridges, describeEngineTrap, drainResourceRequests, instantiateWasmEngine} from "./boot"
 import {ScriptLoadMeter} from "./script-load-meter"
 import {BroadcastRecorder} from "./broadcast-recorder"
@@ -168,7 +169,8 @@ Communicator.executor<OfflineEngineProtocol>(
                     notice(notice: EngineNotice): void {dispatcher.dispatchAndForget(this.notice, notice)}
                     deviceMessage(uuid: string, message: string): void {dispatcher.dispatchAndForget(this.deviceMessage, uuid, message)}
                     fetchAudio(uuid: UUID.Bytes): Promise<AudioData> {return dispatcher.dispatchAndReturn(this.fetchAudio, uuid)}
-                    fetchSoundfont(uuid: UUID.Bytes): Promise<SoundFont2> {return dispatcher.dispatchAndReturn(this.fetchSoundfont, uuid)}
+                    fetchSample(uuid: UUID.Bytes): Promise<PcmData> {return dispatcher.dispatchAndReturn(this.fetchSample, uuid)}
+                    fetchSoundfont(uuid: UUID.Bytes): Promise<SoundfontBank.Bank> {return dispatcher.dispatchAndReturn(this.fetchSoundfont, uuid)}
                     fetchNamWasm(): Promise<ArrayBuffer> {return dispatcher.dispatchAndReturn(this.fetchNamWasm)}
                     fetchWclapBundle(url: string): Promise<WclapBundle> {return dispatcher.dispatchAndReturn(this.fetchWclapBundle, url)}
                     wclapSend(uuid: string, bytes: ArrayBuffer): void {dispatcher.dispatchAndForget(this.wclapSend, uuid, bytes)}
@@ -215,6 +217,8 @@ Communicator.executor<OfflineEngineProtocol>(
                 : null
             const {engine} = instantiateWasmEngine(modules, memory, config.sampleRate, engineToClient,
                 createWclapBridges(memory, config.sampleRate, engineToClient, track), () => null, scriptLoadMeter)
+            // nothing here has a quantum to keep, and a render must not start without its samples
+            engine.set_sample_float_budget(0xFFFFFFFF)
             // The metronome is OFF unless the export configuration asks for it: a mixdown must never pick up a
             // click by accident. The LIVE engine takes these off the "engine-preferences" channel, which an
             // offline render has no host for, so they are settled once here (TS ExportMetronomeConfiguration).
@@ -310,7 +314,7 @@ Communicator.executor<OfflineEngineProtocol>(
                 })
             ]
             drainResourceRequests(engine, memory, engineToClient, pending, config.sampleRate,
-                reason => engineToClient.error(describeEngineTrap(engine, memory, reason)))
+                reason => engineToClient.error(describeEngineTrap(engine, memory, reason)), config.fetchSample === true)
             const stateSender = SyncStream.writer(EngineStateSchema(), config.syncStreamBuffer, engineState => {
                 const statePtr = engine.engine_state_ptr()
                 const view = new DataView(memory.buffer, statePtr, engine.engine_state_len())
@@ -428,13 +432,17 @@ Communicator.executor<OfflineEngineProtocol>(
             engine.running = true
             await Wait.timeSpan(TimeSpan.seconds(0))
             settle(engine)
+            let endedInSilence = false
             while (engine.running && engine.totalFrames < maxFrames) {
                 const outputChannels: Float32Array[] = Arrays.create(() => new Float32Array(RenderQuantum), numberOfChannels)
                 renderQuantum(engine, outputChannels)
                 const start = trimStart(engine)
                 if (start === RenderQuantum) {continue}
                 const kept = start === 0 ? outputChannels : outputChannels.map(channel => channel.subarray(start))
-                if (!tail.accept(kept)) {break}
+                if (!tail.accept(kept)) {
+                    endedInSilence = true
+                    break
+                }
                 for (let channel = 0; channel < numberOfChannels; channel++) {
                     chunks[channel].push(kept[channel].slice())
                 }
@@ -446,7 +454,8 @@ Communicator.executor<OfflineEngineProtocol>(
                 }
             }
             const framesToKeep = tail.framesToKeep
-            return Arrays.create(channelIndex => {
+            const reachedLimit = engine.running && !endedInSilence && engine.totalFrames >= maxFrames
+            const output = Arrays.create(channelIndex => {
                 const total = new Float32Array(framesToKeep)
                 let offset = 0
                 for (const chunk of chunks[channelIndex]) {
@@ -457,6 +466,8 @@ Communicator.executor<OfflineEngineProtocol>(
                 }
                 return total
             }, numberOfChannels)
+            if (reachedLimit) {FadeOut.apply(output, engine.sampleRate)}
+            return output
         },
         async scriptLoad(): Promise<Nullable<ScriptLoadReport>> {
             return state.unwrap("state.scriptLoad").scriptLoadMeter?.report() ?? null

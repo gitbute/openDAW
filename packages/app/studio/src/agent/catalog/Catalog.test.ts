@@ -220,7 +220,8 @@ describe("Declarations", () => {
 describe("ApiReference", () => {
     it("keeps the index compact", () => {
         const overview = reference.overview()
-        expect(overview.length).toBeLessThanOrEqual(2500)
+        // next-release added openDrum, Sampler, Guitar, Surgeon and dialog types
+        expect(overview.length).toBeLessThanOrEqual(2700)
         expect(overview).toContain("Getting Started")
         expect(overview).toContain("Project:")
         expect(overview).toContain("NoteTrack:")

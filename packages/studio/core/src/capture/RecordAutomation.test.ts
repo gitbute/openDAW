@@ -317,6 +317,62 @@ describe("RecordAutomation", () => {
         })
     })
 
+    describe("writes that take effect later", () => {
+        it("records a step at the given position, holding the previous value until then", async () => {
+            const {parameter, project, record, seek, events} = await setup({target: "mute"})
+            record(true)
+            seek(PPQN.Quarter + 13)
+            const previous = parameter.getUnitValue()
+            project.editing.modify(() => parameter.setValueAt(true, Option.wrap(PPQN.Bar)), false)
+            expect(parameter.getValue()).toBe(true)
+            expect(events().map(event => [event.position, event.value])).toEqual([[0, previous], [PPQN.Bar, 1]])
+            expect(events()[1].interpolation.type).toBe("none")
+        })
+
+        it("opens the take at the bar the write was made in", async () => {
+            const {parameter, project, record, seek, regions, positions} = await setup({target: "mute"})
+            record(true)
+            seek(PPQN.Bar + PPQN.Quarter + 13)
+            project.editing.modify(() => parameter.setValueAt(true, Option.wrap(PPQN.Bar * 2)), false)
+            expect(regions()[0].position).toBe(PPQN.Bar)
+            expect(positions()).toEqual([0, PPQN.Bar])
+        })
+
+        it("opens the take where the last region ends when that is later than the bar", async () => {
+            const {parameter, project, record, seek, stop, regions} = await setup({target: "mute"})
+            record(true)
+            seek(PPQN.Quarter)
+            project.editing.modify(() => parameter.setValueAt(true, Option.wrap(PPQN.Bar)), false)
+            seek(PPQN.Bar + PPQN.Quarter)
+            stop()
+            const ended = regions()[0].complete
+            const next = await import("./RecordAutomation")
+            const recorder = next.RecordAutomation.start(project)
+            record(true)
+            seek(PPQN.Bar + PPQN.Quarter * 2)
+            project.editing.modify(() => parameter.setValueAt(false, Option.wrap(PPQN.Bar * 2)), false)
+            expect(regions().map(region => region.position)).toEqual([0, ended])
+            recorder.terminate()
+        })
+
+        it("adds a later step to an open take at its position", async () => {
+            const {parameter, project, record, seek, positions} = await setup({target: "mute"})
+            record(true)
+            project.editing.modify(() => parameter.setValueAt(true, Option.wrap(PPQN.Bar)), false)
+            seek(PPQN.Bar + PPQN.Quarter)
+            project.editing.modify(() => parameter.setValueAt(false, Option.wrap(PPQN.Bar * 2)), false)
+            expect(positions()).toEqual([0, PPQN.Bar, PPQN.Bar * 2])
+        })
+
+        it("never records a step behind the playhead", async () => {
+            const {parameter, project, record, seek, positions} = await setup({target: "mute"})
+            record(true)
+            seek(PPQN.Quarter)
+            project.editing.modify(() => parameter.setValueAt(true, Option.wrap(0)), false)
+            expect(positions()).toEqual([0, 0])
+        })
+    })
+
     describe("latching", () => {
         it("keeps the take open across a gap in the writes", async () => {
             const {record, seek, write, regions} = await setup()
@@ -336,6 +392,25 @@ describe("RecordAutomation", () => {
             expect(regions()[0].duration).toBe(PPQN.Quarter)
             seek(PPQN.Bar)
             expect(regions()[0].duration).toBe(PPQN.Bar)
+        })
+
+        // #567: the position ticks with every frame, each transaction reached the audio thread
+        it("opens no transaction while the quantized duration stands still", async () => {
+            const {project, record, seek, write, regions} = await setup()
+            record(true)
+            write(0.25)
+            let transactions = 0
+            const subscription = project.boxGraph.subscribeTransaction({
+                onBeginTransaction: () => transactions++, onEndTransaction: () => {}
+            })
+            seek(PPQN.SemiQuaver * 0.25)
+            seek(PPQN.SemiQuaver * 0.5)
+            seek(PPQN.SemiQuaver)
+            expect(transactions).toBe(0)
+            seek(PPQN.SemiQuaver + 1)
+            expect(transactions).toBe(1)
+            expect(regions()[0].duration).toBe(PPQN.SemiQuaver * 2)
+            subscription.terminate()
         })
 
         it("closes the take on transport stop with a quantized duration and a held tail event", async () => {
@@ -568,16 +643,7 @@ describe("RecordAutomation", () => {
     describe("midi", () => {
         it("records a take driven by a MIDI controller", async () => {
             const {project, parameter, record, regions, events} = await setup({createTrackUpfront: true})
-            const {MidiDevices} = await import("../midi/MidiDevices")
             const {MIDIControllerBox} = await import("@opendaw/studio-boxes")
-            if (!isDefined(Reflect.get(globalThis, "MIDIInput"))) {
-                Reflect.set(globalThis, "MIDIInput", class {})
-            }
-            const observers: Array<(event: MIDIMessageEvent) => void> = []
-            vi.spyOn(MidiDevices, "subscribeMessageEvents").mockImplementation(observer => {
-                observers.push(observer)
-                return Terminable.Empty
-            })
             project.editing.modify(() => MIDIControllerBox.create(project.boxGraph, UUID.generate(), box => {
                 box.controllers.refer(project.userInterfaceBoxes[0].midiControllers)
                 box.parameter.refer(parameter.field as PrimitiveField<PrimitiveValues, Pointers.MIDIControl | Pointers>)
@@ -585,9 +651,9 @@ describe("RecordAutomation", () => {
                 box.deviceChannel.setValue(-1)
                 box.controlId.setValue(7)
             }))
-            expect(observers.length).toBe(1)
+            expect(project.midiLearning.numberOfConnections).toBe(1)
             record(true)
-            observers[0]({data: new Uint8Array([0xB0, 7, 127]), target: null} as unknown as MIDIMessageEvent)
+            project.midiLearning.receive(new Uint8Array([0xB0, 7, 127]), "")
             expect(regions().length).toBe(1)
             expect(events()[events().length - 1].value).toBeCloseTo(1.0)
         })
@@ -675,6 +741,53 @@ describe("RecordAutomation", () => {
             expect(() => stop()).not.toThrow()
             expect(regions().length).toBe(1)
             expect(regions()[0].box.isAttached()).toBe(true)
+        })
+
+        it("opens a new take when the parameter is written again after its region and lane were deleted", async () => {
+            const {project, record, seek, write, stop, track, regions, events} = await setup()
+            record(true)
+            write(0.25)
+            seek(PPQN.Quarter)
+            write(0.5)
+            const lane = track().unwrap("no lane").box
+            project.editing.modify(() => {
+                regions().forEach(region => region.box.delete())
+                lane.delete()
+            })
+            expect(track().isEmpty()).toBe(true)
+            seek(PPQN.Bar)
+            expect(() => write(0.75)).not.toThrow()
+            seek(PPQN.Bar + PPQN.Quarter)
+            expect(() => write(0.8)).not.toThrow()
+            expect(regions().length).toBe(1)
+            const recorded = project.boxGraph.boxes().filter(box => box.name === "ValueEventBox").length
+            expect(recorded).toBe(events().length)
+            expect(regions()[0].box.isAttached()).toBe(true)
+            expect(regions()[0].position).toBe(PPQN.Bar)
+            expect(() => stop()).not.toThrow()
+        })
+
+        it("writes into the restored take after the deleted take was restored by undo", async () => {
+            const {project, record, seek, write, stop, regions, events} = await setup()
+            record(true)
+            write(0.25)
+            seek(PPQN.Quarter)
+            write(0.5)
+            const box = regions()[0].box
+            project.editing.mark()
+            project.editing.modify(() => box.delete())
+            project.editing.undo()
+            expect(regions()[0].box).not.toBe(box)
+            seek(PPQN.Bar)
+            write(0.75)
+            expect(regions().length).toBe(1)
+            expect(regions()[0].position).toBe(0)
+            const recorded = project.boxGraph.boxes().filter(box => box.name === "ValueEventBox").length
+            expect(recorded).toBe(events().length)
+            expect(events().map(({position, value}) => [position, value]).at(-1)).toEqual([PPQN.Bar, 0.75])
+            expect(() => stop()).not.toThrow()
+            expect(regions().length).toBe(1)
+            expect(regions()[0].duration).toBe(PPQN.Bar)
         })
     })
 })

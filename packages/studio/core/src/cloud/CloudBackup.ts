@@ -1,5 +1,6 @@
 import {
     DefaultObservableValue,
+    EmptyExec,
     Errors,
     isInstanceOf,
     Progress,
@@ -23,15 +24,24 @@ import {CloudBackupScripts} from "./CloudBackupScripts"
 import {ProjectSignals} from "../project"
 
 export namespace CloudBackup {
-    export const backup = async (cloudAuthManager: CloudAuthManager, service: CloudService) => {
-        const DialogMessage = `openDAW will never store or share your personal account details!
+    export const labelOf = (service: CloudService): string => service === "CustomServer" ? "Custom Server" : service
+
+    const messageOf = (service: CloudService): string => service === "CustomServer"
+        ? `Keep a backup of your projects, samples, presets and more on your own webspace, the same way as with Dropbox or Google Drive.
+
+            All you need is a hosting package with PHP and HTTPS, which most providers include. openDAW creates a small server file for you, you upload it once and you are ready.
+
+            Your files go to your server and nowhere else. You run it, so its security, limits and costs are in your hands.`
+        : `openDAW will never store or share your personal account details!
                                         
                                         Dropbox requires permission to read “basic account info” such as your name and email, but openDAW does not use or retain this information. We only access the files you choose to synchronize. 
                                         
                                         Clicking 'Sync' may open a new tab to authorize your dropbox.`
 
+    export const backup = async (cloudAuthManager: CloudAuthManager, service: CloudService) => {
+        const DialogMessage = messageOf(service)
         const approved = await RuntimeNotifier.approve({
-            headline: "openDAW and your data",
+            headline: service === "CustomServer" ? "Back up to your own server" : "openDAW and your data",
             message: DialogMessage,
             approveText: "Sync",
             cancelText: "Cancel"
@@ -43,6 +53,7 @@ export namespace CloudBackup {
                 const {status, error} = await Promises.tryCatch(CloudBackup.backupWithHandler(handler, service))
                 if (status === "resolved") {break}
                 if (Errors.isAbort(error)) {return}
+                if (!RuntimeNotifier.installed) {return Promise.reject(error)}
                 console.warn(error)
                 const retry = await RuntimeNotifier.approve({
                     headline: "Cloud sync failed",
@@ -63,7 +74,7 @@ export namespace CloudBackup {
             console.warn(reason)
             await RuntimeNotifier.info({
                 headline: "Cloud sync failed",
-                message: `Could not connect to ${service}.
+                message: `Could not connect to ${labelOf(service)}.
                     
                     ${String(reason)}`
             })
@@ -74,8 +85,19 @@ export namespace CloudBackup {
 
     export const backupWithHandler = async (cloudHandler: CloudHandler, service: CloudService) => {
         const progressValue = new DefaultObservableValue<unitValue>(0.0)
-        const notification = RuntimeNotifier.progress({headline: `Backup with ${service}`, progress: progressValue})
-        const log = (text: string) => notification.message = text
+        const abortController = new AbortController()
+        const {signal} = abortController
+        const aborted = new Promise<never>((_, reject) =>
+            signal.addEventListener("abort", () => reject(Errors.AbortError), {once: true}))
+        aborted.catch(EmptyExec)
+        const untilAborted = <T>(promise: Promise<T>): Promise<T> => Promise.race([promise, aborted])
+        const notification = RuntimeNotifier.progress({
+            headline: `Backup with ${labelOf(service)}`, progress: progressValue, cancel: () => abortController.abort()
+        })
+        const log = (text: string) => {
+            if (signal.aborted) {throw Errors.AbortError}
+            notification.message = text
+        }
         const [progressSamples, progressProjects, progressTemplates, progressSoundfonts, progressPresets, progressScripts, progressWclaps] =
             Progress.split(progress => progressValue.setValue(progress), 7)
         const lockPath = "lock.json"
@@ -111,13 +133,13 @@ export namespace CloudBackup {
             canReleaseLock = true
             const json: Lock = {id: Browser.id(), created: new Date().toISOString()}
             await cloudHandler.upload(lockPath, new TextEncoder().encode(JSON.stringify(json)).buffer)
-            await CloudBackupSamples.start(cloudHandler, progressSamples, log)
-            await CloudBackupProjects.start(cloudHandler, progressProjects, log)
-            await CloudBackupTemplates.start(cloudHandler, progressTemplates, log)
-            await CloudBackupSoundfonts.start(cloudHandler, progressSoundfonts, log)
-            await CloudBackupPresets.start(cloudHandler, progressPresets, log)
-            await CloudBackupScripts.start(cloudHandler, progressScripts, log)
-            await CloudBackupWclaps.start(cloudHandler, progressWclaps, log)
+            await untilAborted(CloudBackupSamples.start(cloudHandler, progressSamples, log))
+            await untilAborted(CloudBackupProjects.start(cloudHandler, progressProjects, log))
+            await untilAborted(CloudBackupTemplates.start(cloudHandler, progressTemplates, log))
+            await untilAborted(CloudBackupSoundfonts.start(cloudHandler, progressSoundfonts, log))
+            await untilAborted(CloudBackupPresets.start(cloudHandler, progressPresets, log))
+            await untilAborted(CloudBackupScripts.start(cloudHandler, progressScripts, log))
+            await untilAborted(CloudBackupWclaps.start(cloudHandler, progressWclaps, log))
         } finally {
             if (canReleaseLock) {
                 await cloudHandler.delete(lockPath)

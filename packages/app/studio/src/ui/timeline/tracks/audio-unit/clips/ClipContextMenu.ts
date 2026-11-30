@@ -12,6 +12,8 @@ import {SampleEditorService} from "@/service/SampleEditorService"
 import {GrooveMenus} from "@/ui/grooves/GrooveMenus"
 import {HarmonyDetection} from "@/service/HarmonyDetection"
 import {StudioService} from "@/service/StudioService"
+import {AudioReversals} from "@/service/AudioReversals"
+import {RegionsShortcuts} from "@/ui/shortcuts/RegionsShortcuts"
 
 type Creation = {
     element: HTMLElement
@@ -39,6 +41,8 @@ export const installClipContextMenu = ({element, project, selection, capturing, 
             const modify = <T extends AnyClipBoxAdapter>(procedure: Procedure<T>) =>
                 editing.modify(() => selection.selected().forEach(adapter => procedure(adapter as T)))
             collector.addItems(
+                ColorMenu.createPalette(hue => modify(adapter => adapter.box.hue.setValue(hue)),
+                    selection.selected().every(adapter => adapter.hue === clip.hue) ? clip.hue : undefined),
                 MenuItem.default({label: "Delete"})
                     .setTriggerProcedure(() => editing.modify(() =>
                         selection.selected().forEach(clip => clip.box.delete()))),
@@ -55,7 +59,6 @@ export const installClipContextMenu = ({element, project, selection, capturing, 
                         const newValue = !clip.box.mute.getValue()
                         modify(({box: {mute}}) => mute.setValue(newValue))
                     }),
-                ColorMenu.createItem(hue => modify(adapter => adapter.box.hue.setValue(hue))),
                 GrooveMenus.timelineItem(project, selection.selected().map(adapter => adapter.box)),
                 MenuItem.default({label: "Consolidate", selectable: clip.isMirrowed})
                     .setTriggerProcedure(() => editing.modify(() =>
@@ -66,6 +69,11 @@ export const installClipContextMenu = ({element, project, selection, capturing, 
                 MenuItem.default({label: "Detect Key", hidden: clip.type !== "note-clip"})
                     .setTriggerProcedure(() => HarmonyDetection.detectKey(service,
                         HarmonyDetection.fromClips(selection.selected(), 0))),
+                MenuItem.default({
+                    label: "Reverse",
+                    hidden: clip.type !== "audio-clip",
+                    shortcut: RegionsShortcuts["reverse-audio"].shortcut.format()
+                }).setTriggerProcedure(() => AudioReversals.reverseSelection(service, selection.selected())),
                 MenuItem.default({label: "Edit in Sample Editor", hidden: clip.type !== "audio-clip"})
                     .setTriggerProcedure(() => {
                         if (clip.type === "audio-clip") {sampleEditor.openFile(clip.file).then(EmptyExec, console.warn)}

@@ -34,12 +34,14 @@ import {Orientation, Scroller} from "@/ui/components/Scroller"
 import {DeviceMidiMeter} from "@/ui/devices/panel/DeviceMidiMeter.tsx"
 import {ChannelStrip} from "@/ui/mixer/ChannelStrip"
 import {installAutoScroll} from "@/ui/AutoScroll"
-import {deferNextFrame, Events, Html, Keyboard, ShortcutManager} from "@opendaw/lib-dom"
+import {AnimationFrame, deferNextFrame, Events, Html, Keyboard, ShortcutManager} from "@opendaw/lib-dom"
 import {DevicePanelShortcuts} from "@/ui/shortcuts/DevicePanelShortcuts"
 import {DevicePanelDragAndDrop} from "@/ui/devices/DevicePanelDragAndDrop"
 import {CompositeCellEditor} from "@/ui/devices/CompositeCellEditor"
+import {MenuItems} from "@/ui/devices/menu-items"
 import {NoAudioUnitSelectedPlaceholder} from "@/ui/devices/panel/NoAudioUnitSelectedPlaceholder"
 import {DeviceMount} from "@/ui/devices/panel/DeviceMount"
+import {ChildReconciler} from "@/ui/devices/panel/ChildReconciler"
 import {Box} from "@opendaw/lib-box"
 import {Pointers} from "@opendaw/studio-enums"
 import {DevicesClipboard, Project, ProjectProfile} from "@opendaw/studio-core"
@@ -51,29 +53,6 @@ import {DeviceDialog} from "@/ui/browse/DeviceDialog"
 import {DeviceSlot} from "@/ui/browse/DeviceSlot"
 
 const className = Html.adoptStyleSheet(css, "DevicePanel")
-
-type MovableParent = Element & { moveBefore(node: Node, child: Nullable<Node>): void }
-
-const canMoveBefore = (element: Element): element is MovableParent => typeof Reflect.get(element, "moveBefore") === "function"
-
-const flattenElements = (values: ReadonlyArray<JsxValue>): ReadonlyArray<Element> =>
-    values.flatMap(value => Array.isArray(value) ? flattenElements(value) : isInstanceOf(value, Element) ? [value] : [])
-
-// Detaching an editor reloads its iframes (script views), so surviving editors stay attached and only move if needed.
-const reconcileChildren = (container: Element, ...values: ReadonlyArray<JsxValue>): void => {
-    const children = flattenElements(values)
-    const keep = new Set<Element>(children)
-    Array.from(container.children).forEach(child => {if (!keep.has(child)) {child.remove()}})
-    children.forEach((child, index) => {
-        const current = container.children.item(index)
-        if (current === child) {return}
-        if (child.isConnected && container.isConnected && canMoveBefore(container)) {
-            container.moveBefore(child, current)
-        } else {
-            container.insertBefore(child, current)
-        }
-    })
-}
 
 type Construct = {
     lifecycle: Lifecycle
@@ -160,6 +139,19 @@ export const DevicePanel = ({lifecycle, service}: Construct) => {
 
     const chainLifecycle = lifecycle.own(new Terminator())
     const mounts = UUID.newSet<DeviceMount>(({uuid}) => uuid)
+    const pendingReveal = new MutableObservableOption<UUID.Bytes>()
+    const revealPending = (): void => pendingReveal.ifSome(uuid => {
+        mounts.opt(uuid).match({
+            none: () => pendingReveal.clear(),
+            some: mount => {
+                const editor = mount.editor()
+                if (!isInstanceOf(editor, Element) || !editor.isConnected || devices.clientWidth === 0) {return}
+                pendingReveal.clear()
+                const offset = editor.getBoundingClientRect().left - containers.getBoundingClientRect().left
+                scrollModel.position = offset - (devices.clientWidth - editor.clientWidth) / 2
+            }
+        })
+    })
     const updateDom = lifecycle.own(deferNextFrame(() => {
         // Emptying the containers detaches the focused device header, and the browser drops focus to <body>. The
         // panel's Ctrl+D context is focus-scoped, so without restoring it the next press falls through to the
@@ -180,6 +172,7 @@ export const DevicePanel = ({lifecycle, service}: Construct) => {
         const optEditing = project.userEditingManager.audioUnit.get()
         noAudioUnitSelectedPlaceholder.classList.toggle("hidden", optEditing.nonEmpty())
         if (optEditing.isEmpty()) {
+            pendingReveal.clear()
             clearChains()
             return
         }
@@ -194,7 +187,9 @@ export const DevicePanel = ({lifecycle, service}: Construct) => {
                     <div style={{margin: "1.125rem 0 0 0"}}>
                         <DeviceMidiMeter lifecycle={chainLifecycle}
                                          receiver={project.liveStreamReceiver}
-                                         address={deviceHost.audioUnitBoxAdapter().address}/>
+                                         address={deviceHost.audioUnitBoxAdapter().address}
+                                         onlyKey={deviceHost instanceof InstrumentCompositeCellBoxAdapter && deviceHost.isPad
+                                             ? () => Option.wrap(deviceHost.indexField.getValue()) : undefined}/>
                     </div>
                 )
                 // Same footprint as the midi meter (8px + 0.25em margins), so every instrument-hosting chain
@@ -204,12 +199,12 @@ export const DevicePanel = ({lifecycle, service}: Construct) => {
         // A ONE-SIDED host (a composite entry) hosts only one chain kind; the section it does not host stays empty.
         const midiAdapters = deviceHost.midiEffects.mapOr(chain => chain.adapters(), [])
         const editorOf = (uuid: UUID.Bytes): JsxValue => mounts.get(uuid).editor()
-        reconcileChildren(midiEffectsContainer, midiLead, DeviceHost.takesEffect(deviceHost, "midi")
+        ChildReconciler.reconcile(midiEffectsContainer, midiLead, DeviceHost.takesEffect(deviceHost, "midi")
             ? insertButtons(deviceHost, "midi", midiAdapters, editorOf)
             : midiAdapters.map(adapter => editorOf(adapter.uuid)))
         // A composite entry's back editor is AUDIO, so its slot line reads blue, not the instrument green.
         instrumentContainer.classList.toggle("as-audio", instrument.isEmpty() && !deviceHost.hostsInstrument)
-        reconcileChildren(instrumentContainer, instrument.match({
+        ChildReconciler.reconcile(instrumentContainer, instrument.match({
             // A host that holds no instrument AT ALL is a composite entry: show the way back out, not a void.
             none: () => deviceHost.hostsInstrument
                 ? DeviceSlot.canReplaceInstrument(deviceHost)
@@ -219,7 +214,7 @@ export const DevicePanel = ({lifecycle, service}: Construct) => {
             some: (type: AudioUnitInputAdapter) => mounts.get(type.uuid).editor()
         }))
         const audioAdapters = deviceHost.audioEffects.mapOr(chain => chain.adapters(), [])
-        reconcileChildren(audioEffectsContainer, deviceHost.audioEffects.nonEmpty()
+        ChildReconciler.reconcile(audioEffectsContainer, deviceHost.audioEffects.nonEmpty()
             ? insertButtons(deviceHost, "audio", audioAdapters, editorOf)
             : audioAdapters.map(adapter => editorOf(adapter.uuid)))
         appendChildren(channelStripContainer, (
@@ -229,6 +224,7 @@ export const DevicePanel = ({lifecycle, service}: Construct) => {
                           compact={true}/>
         ))
         updateScroller()
+        revealPending()
         if (isNotNull(previouslyFocused)) {
             // A surviving mount keeps its element, so the same header can take the focus back. A device that is
             // gone (cut, replaced) hands it to whatever is selected now.
@@ -374,13 +370,25 @@ export const DevicePanel = ({lifecycle, service}: Construct) => {
         instrumentShortcuts.register(DevicePanelShortcuts["delete-audio-unit"].shortcut, () => {
             const optHost = getCurrentDeviceHost()
             if (optHost.isEmpty()) {return false}
-            const audioUnit = optHost.unwrap().audioUnitBoxAdapter()
-            if (audioUnit.isOutput) {return false}
+            const host = optHost.unwrap()
             const {editing, api} = service.project
+            if (host instanceof InstrumentCompositeCellBoxAdapter) {
+                MenuItems.deleteCell(service, host)
+                return true
+            }
+            const audioUnit = host.audioUnitBoxAdapter()
+            if (audioUnit.isOutput) {return false}
             editing.modify(() => api.deleteAudioUnit(audioUnit.box))
             return true
         }),
-        Html.watchResize(element, updateScroller),
+        service.subscribeSignal(({uuid}) => {
+            pendingReveal.wrap(uuid)
+            AnimationFrame.once(revealPending)
+        }, "reveal-device"),
+        Html.watchResize(element, () => {
+            updateScroller()
+            revealPending()
+        }),
         Html.watchResize(containers, updateScroller),
         scrollModel.subscribe(() => devices.scrollLeft = scrollModel.position),
         Events.subscribe(element, "wheel", (event: WheelEvent) => {

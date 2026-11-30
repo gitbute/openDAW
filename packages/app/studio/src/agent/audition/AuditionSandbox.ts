@@ -3,6 +3,7 @@ import {PPQN} from "@opendaw/lib-dsp"
 import {ProjectSkeleton, ScriptCompiler} from "@opendaw/studio-adapters"
 import {ApparatDeviceBox, WerkstattDeviceBox} from "@opendaw/studio-boxes"
 import {
+    AnyAudioUnit,
     AnyDevice,
     AnyWclapDevice,
     ApiImpl,
@@ -102,7 +103,7 @@ export namespace AuditionSandbox {
         }
     }
 
-    export const addEffect = async (host: ScriptHostProtocol, unit: InstrumentAudioUnit, {device, code, params}: EffectSpec,
+    export const addEffect = async (host: ScriptHostProtocol, unit: AnyAudioUnit, {device, code, params}: EffectSpec,
                                     index: int, warnings?: Array<string>): Promise<void> => {
         const subject = `effects[${index}] (${device})`
         if (isWclap(device)) {
@@ -160,7 +161,7 @@ export namespace AuditionSandbox {
         const uuid = device.slice("sample:".length).trim()
         const sample = (await host.listSamples()).find(entry => entry.uuid === uuid)
         if (!isDefined(sample)) {return panic(`Unknown sample '${device}': find ids with browse({kind: "sample"})`)}
-        const unit = scripted.addInstrumentUnit("Nano", {label: UnitLabel})
+        const unit = scripted.addInstrumentUnit<keyof Instruments>("Nano", {label: UnitLabel})
         const nano = unit.instrument
         if (nano.key !== "Nano") {return panic("expected a Nano")}
         nano.sample = sample

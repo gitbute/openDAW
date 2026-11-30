@@ -16,7 +16,6 @@ import {WclapDescriber} from "@/service/WclapDescriber"
 import {WclapNames} from "@/service/WclapNames"
 import {PresetApplication} from "@/ui/browse/PresetApplication"
 import {ScriptCompilers} from "@/ui/devices/ScriptCompilers"
-import {NewInstrumentRegion} from "@/ui/timeline/NewInstrumentRegion"
 
 export namespace SpotlightCreate {
     export type Wclap = {
@@ -43,9 +42,7 @@ export namespace SpotlightCreate {
 
     const createInstrument = (service: StudioService, factory: InstrumentFactory): InstrumentBox => {
         const {project} = service
-        const {audioUnitBox, instrumentBox} = project.api.createInstrumentAt(factory, insertionAfterEditing(project))
-        NewInstrumentRegion.create(project, service.timeline.snapping, audioUnitBox)
-        return instrumentBox
+        return project.api.createInstrumentAt(factory, insertionAfterEditing(project)).instrumentBox
     }
 
     const effectField = (project: Project, accepts: "audio" | "midi") =>
@@ -165,7 +162,7 @@ export namespace SpotlightCreate {
         return [...cloud, ...local]
     }
 
-    export const storeWclap = async ({id, name}: Wclap): Promise<string> => {
+    export const storeWclap = async ({id, name}: Pick<Wclap, "id" | "name">): Promise<string> => {
         if (await WclapStorage.exists(id)) {return WclapStorage.urlOf(id)}
         const progress = new DefaultObservableValue(0.0)
         const controller = new AbortController()

@@ -6,11 +6,13 @@ import {
     isInstanceOf,
     Lifecycle,
     MutableObservableValue,
+    Optional,
     StringMapping,
     ValueGuard
 } from "@opendaw/lib-std"
 import {ClipboardPayload} from "./ClipboardPayload"
 import {createElement} from "@opendaw/lib-jsx"
+import {DigitDragging} from "./DigitDragging"
 
 const defaultClassName = Html.adoptStyleSheet(css, "NumberInput")
 
@@ -23,10 +25,12 @@ type Construct = {
     maxChars?: int
     step?: number
     guard?: ValueGuard<number>
+    decimal?: boolean
+    drag?: Optional<DigitDragging.Hooks>
 }
 
 export const NumberInput = ({
-                                lifecycle, model, negativeWarning, className, maxChars, mapper, step, guard
+                                lifecycle, model, negativeWarning, className, maxChars, mapper, step, guard, decimal, drag
                             }: Construct) => {
     step ??= 1.0
     maxChars ??= 3
@@ -73,6 +77,8 @@ export const NumberInput = ({
             if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {return}
             const target = event.target
             if (!isInstanceOf(target, HTMLElement)) {return}
+            // the minus sits on another physical key in non-US layouts (German: "Slash")
+            if (event.key === "-") {return}
             switch (event.code) {
                 case "ArrowUp": {
                     event.preventDefault()
@@ -113,6 +119,12 @@ export const NumberInput = ({
                 case "Backspace": {
                     break // Allow
                 }
+                case "Period":
+                case "Comma":
+                case "NumpadDecimal": {
+                    if (decimal !== true) {event.preventDefault()}
+                    break
+                }
                 default: {
                     console.debug("ignore", event.code)
                     event.preventDefault()
@@ -120,6 +132,10 @@ export const NumberInput = ({
             }
         })
     )
+    if (isDefined(drag)) {
+        lifecycle.own(DigitDragging.install(input, step, () => model.getValue(),
+            value => model.setValue(isDefined(guard) ? guard.guard(value) : value), drag))
+    }
     updateDigits()
     return element
 }

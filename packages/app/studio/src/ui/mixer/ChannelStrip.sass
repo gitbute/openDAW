@@ -2,12 +2,16 @@
 @use "@/mixins"
 @use "@/colors"
 
+$EDIT_WASH_START: 13%
+$EDIT_WASH_END: audio-unit.$EDIT_WASH_REST
+$EDIT_WASH_LENGTH: 16px
+
 component
   min-width: 74px
   max-width: 74px
   display: grid
   grid-template-rows: subgrid
-  grid-row: span 7
+  grid-row: span 9
   justify-content: center
   background-color: colors.$BRIGHTENER
   padding: var(--unit-line-width, 0.125em) 0.5em 0.5em 0.5em
@@ -59,7 +63,7 @@ component
     font-size: 18px
 
   &.editing
-    background-image: linear-gradient(to bottom, color-mix(in srgb, var(--color) audio-unit.$EDIT_WASH_START, transparent), color-mix(in srgb, var(--color) audio-unit.$EDIT_WASH_REST, transparent) 48px)
+    background-image: linear-gradient(to bottom, color-mix(in srgb, var(--color) $EDIT_WASH_START, transparent), color-mix(in srgb, var(--color) $EDIT_WASH_END, transparent) $EDIT_WASH_LENGTH)
 
   &.compact
     padding: 0.5em
@@ -109,6 +113,32 @@ component
 
     &.volume
       grid-template-rows: calc(1em - 1px) 1fr
+      min-height: 0
+
+      > .full > *
+        min-height: 0
+
+      > div.compact-volume
+        display: none
+        grid-column: 1 / -1
+        position: relative
+        justify-content: center
+        align-items: flex-start
+
+        > .meter
+          position: absolute
+          top: 0
+          right: 0
+          bottom: 0
+
+      &.compact
+        min-height: auto
+
+        > .full
+          display: none
+
+        > div.compact-volume
+          display: flex
 
       > div.value-display
         height: 100%

@@ -18,10 +18,15 @@ Press Shift+Enter or ⌘+F to open the [Spotlight](/manuals/spotlight), the quic
 * Hold Shift and scroll wheel to zoom horizontally
 * Hold ⌥ and click to cut a region
 * Hold ⌥+Shift and click to cut a region without consolidating
+* Press V for the Pointer tool, T for the [Time Selection](/manuals/time-selection) tool
+* Hold Shift while drawing a time selection to cover all tracks and the global tracks
+* Press Delete to delete the time selection, ⌘+I to insert time, ⌥+I to insert time filled with new regions
 
 ### Notes
 
 * Hold ⌘ and drag to copy notes
+* Hold ⌘⌥ and drag to copy notes without selecting the copies
+* Hold Shift while dragging to disable snapping (move, resize, draw)
 
 ### Note Properties (Velocity/Expression)
 
@@ -33,7 +38,7 @@ Press Shift+Enter or ⌘+F to open the [Spotlight](/manuals/spotlight), the quic
 * Hold ⌘ and drag to copy points
 * Hold ⌥ while dragging to freeze value (move position only)
 * Hold Shift and click on curve to create a new point
-* Hold Shift while dragging to disable value snapping
+* Hold Shift while dragging to disable grid and value snapping
 
 ### Value Dragging (Knobs, Faders)
 

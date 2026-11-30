@@ -1,9 +1,8 @@
 import {Notifier, Observer, Option, Progress, Subscription, Terminable, UUID} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
-import {SoundfontLoader, SoundfontLoaderState, SoundfontMetaData} from "@opendaw/studio-adapters"
+import {SoundfontBank, SoundfontLoader, SoundfontLoaderState, SoundfontMetaData} from "@opendaw/studio-adapters"
 import {GlobalSoundfontLoaderManager} from "./GlobalSoundfontLoaderManager"
 import {SoundfontStorage} from "./SoundfontStorage"
-import type {SoundFont2} from "soundfont2"
 import {ExternalLib} from "../ExternalLib"
 
 export class DefaultSoundfontLoader implements SoundfontLoader {
@@ -13,7 +12,7 @@ export class DefaultSoundfontLoader implements SoundfontLoader {
     readonly #notifier: Notifier<SoundfontLoaderState>
 
     #meta: Option<SoundfontMetaData> = Option.None
-    #soundfont: Option<SoundFont2> = Option.None
+    #soundfont: Option<SoundfontBank.Bank> = Option.None
     #file: Option<ArrayBuffer> = Option.None
     #state: SoundfontLoaderState = {type: "progress", progress: 0.0}
 
@@ -42,7 +41,7 @@ export class DefaultSoundfontLoader implements SoundfontLoader {
     }
 
     get uuid(): UUID.Bytes {return this.#uuid}
-    get soundfont(): Option<SoundFont2> {return this.#soundfont}
+    get soundfont(): Option<SoundfontBank.Bank> {return this.#soundfont}
     get file(): Option<ArrayBuffer> {return this.#file}
     get meta(): Option<SoundfontMetaData> {return this.#meta}
     get state(): SoundfontLoaderState {return this.#state}
@@ -56,9 +55,9 @@ export class DefaultSoundfontLoader implements SoundfontLoader {
 
     #get(): void {
         SoundfontStorage.get().load(this.#uuid).then(async ([file, meta]) => {
-                const {status, value: SoundFont2, error} = await ExternalLib.SoundFont2()
+                const {status, value: read, error} = await ExternalLib.Soundfont()
                 if (status === "rejected") return console.warn(error)
-                this.#soundfont = Option.wrap(new SoundFont2(new Uint8Array(file)))
+                this.#soundfont = Option.wrap(read(file))
                 this.#meta = Option.wrap(meta)
                 this.#setState({type: "loaded"})
             },
@@ -90,9 +89,9 @@ export class DefaultSoundfontLoader implements SoundfontLoader {
         if (stored.status === "rejected") {
             console.warn(`Soundfont ${UUID.toString(this.#uuid)} plays from memory, it could not be stored`, stored.error)
         }
-        const {status, value: SoundFont2, error} = await ExternalLib.SoundFont2()
+        const {status, value: read, error} = await ExternalLib.Soundfont()
         if (status === "rejected") return console.warn(error)
-        this.#soundfont = Option.wrap(new SoundFont2(new Uint8Array(file)))
+        this.#soundfont = Option.wrap(read(file))
         this.#file = stored.status === "rejected" ? Option.wrap(file) : Option.None
         this.#meta = Option.wrap(meta)
         this.#setState({type: "loaded"})

@@ -41,13 +41,14 @@ import {ReportNames} from "@/errors/ReportNames"
 import {AudioData} from "@opendaw/lib-dsp"
 import {ChainedSampleProvider, ChainedSoundfontProvider, ChainedWclapProvider} from "@opendaw/studio-p2p"
 import {IconSymbol, initializeColors, setColorScheme} from "@opendaw/studio-enums"
-import {SampleGarbage, StudioPreferences, WclapStorage} from "@opendaw/studio-core"
+import {SampleGarbage, SampleStorage, StudioPreferences, WclapStorage} from "@opendaw/studio-core"
 import {StudioShortcutManager} from "@/service/StudioShortcutManager"
 import {Tour} from "@/ui/tour/Tour"
 import {Menu} from "@/ui/components/Menu"
 import {TouchContextMenu} from "@/ui/TouchContextMenu"
 import {WasmEngine} from "@opendaw/studio-core-wasm"
 import {MasteringDeviceBoxType, MasteringDeviceUrl} from "@opendaw/studio-matchering/device-url"
+import {CustomServerDialogs} from "@/custom-server/CustomServerDialogs"
 import {StorageFull} from "@/storage/StorageFull"
 import {StorageUsage} from "@/storage/StorageUsage"
 
@@ -144,13 +145,14 @@ export const boot = async ({workersUrl, workletsUrl, wasmProcessorUrl, wasmOffli
     const chainedWclapProvider = new ChainedWclapProvider()
     WclapStorage.installRemote(id => WclapCatalog.get().load(id)
         .catch(() => chainedWclapProvider.fetch(UUID.parse(id), Progress.Empty)))
-    const sampleManager = new GlobalSampleLoaderManager(chainedSampleProvider)
+    SampleStorage.get().format = "smallest"
+    const sampleManager = new GlobalSampleLoaderManager(chainedSampleProvider, {retain: "while-used"})
     const soundfontManager = new GlobalSoundfontLoaderManager(chainedSoundfontProvider)
     const cloudAuthManager = CloudAuthManager.create({
         Dropbox: "jtehjzxaxf3bf1l",
         GoogleDrive: "628747153367-gt1oqcn3trr9l9a7jhigja6l1t3f1oik.apps.googleusercontent.com",
         SoundCloud: "t2NZPSxHxTi38C9g6gCMfMr7V1zjdEPa"
-    })
+    }, () => CustomServerDialogs.connect())
     const service: StudioService = new StudioService(context, audioWorklets.value, audioDevices,
         sampleManager, soundfontManager, chainedSampleProvider, chainedSoundfontProvider, chainedWclapProvider,
         cloudAuthManager, buildInfo)

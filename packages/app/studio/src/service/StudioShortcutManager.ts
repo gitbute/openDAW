@@ -1,5 +1,6 @@
 import {
     Arrays,
+    EmptyExec,
     isNull,
     JSONValue,
     Objects,
@@ -12,6 +13,7 @@ import {Devices} from "@opendaw/studio-adapters"
 import {ShortcutDefinitions, ShortcutManager} from "@opendaw/lib-dom"
 import {GlobalShortcuts, GlobalShortcutsFactory} from "@/ui/shortcuts/GlobalShortcuts"
 import {StudioService} from "@/service/StudioService"
+import {ScreenRecorder} from "@/service/ScreenRecorder"
 import {DefaultWorkspace} from "@/ui/workspace/Default"
 import {PanelType} from "@/ui/workspace/PanelType"
 import {Workspace} from "@/ui/workspace/Workspace"
@@ -26,6 +28,8 @@ import {ChordTrackShortcuts, ChordTrackShortcutsFactory} from "@/ui/shortcuts/Ch
 import {RouteLocation} from "@opendaw/lib-jsx"
 import {CreateTrack} from "@/ui/browse/CreateTrackButtons"
 import {ShortcutStorage} from "@/service/ShortcutStorage"
+import {TimeSelectionShortcuts, TimeSelectionShortcutsFactory} from "@/ui/shortcuts/TimeSelectionShortcuts"
+import {EuclidShortcuts, EuclidShortcutsFactory} from "@/ui/shortcuts/EuclidShortcuts"
 
 export namespace StudioShortcutManager {
     export type ShortcutsMap = Record<string, ShortcutDefinitions>
@@ -33,12 +37,14 @@ export namespace StudioShortcutManager {
     export const Contexts = {
         "global": {factory: GlobalShortcutsFactory, workingDefinition: GlobalShortcuts},
         "regions": {factory: RegionsShortcutsFactory, workingDefinition: RegionsShortcuts},
+        "time-selection": {factory: TimeSelectionShortcutsFactory, workingDefinition: TimeSelectionShortcuts},
         "chord-track": {factory: ChordTrackShortcutsFactory, workingDefinition: ChordTrackShortcuts},
         "note-editor": {factory: NoteEditorShortcutsFactory, workingDefinition: NoteEditorShortcuts},
         "content-editor": {factory: ContentEditorShortcutsFactory, workingDefinition: ContentEditorShortcuts},
         "device-panel": {factory: DevicePanelShortcutsFactory, workingDefinition: DevicePanelShortcuts},
         "software-midi": {factory: SoftwareMIDIShortcutsFactory, workingDefinition: SoftwareMIDIShortcuts},
-        "piano-panel": {factory: PianoPanelShortcutsFactory, workingDefinition: PianoPanelShortcuts}
+        "piano-panel": {factory: PianoPanelShortcutsFactory, workingDefinition: PianoPanelShortcuts},
+        "euclid": {factory: EuclidShortcutsFactory, workingDefinition: EuclidShortcuts}
     } as const satisfies Record<string, { factory: ShortcutDefinitions, workingDefinition: ShortcutDefinitions }>
 
     export const toJSONString = (source: ShortcutsMap): Option<string> => {
@@ -68,7 +74,7 @@ export namespace StudioShortcutManager {
             panelLayout,
             timeline: {
                 clips: {visible: clipsVisibility},
-                followCursor,
+                followCursor, tool,
                 primaryVisibility: {markers, tempo, signature, key: keyTrack, chords: chordTrack},
                 snapping
             }
@@ -124,6 +130,16 @@ export namespace StudioShortcutManager {
             }),
             gc.register(gs["capture-midi"].shortcut, () => service.runIfProject(project => project.commitMidiCapture())),
             gc.register(gs["toggle-software-keyboard"].shortcut, () => service.toggleSoftwareKeyboard()),
+            gc.register(gs["toggle-studio-recording"].shortcut, () => {
+                const {screenRecorder} = service
+                if (screenRecorder.recording.getValue()) {
+                    screenRecorder.stop()
+                    return true
+                }
+                if (!ScreenRecorder.isSupported()) {return false}
+                screenRecorder.start().then(EmptyExec)
+                return true
+            }),
             gc.register(gs["toggle-device-panel"].shortcut, () => panelLayout.getByType(PanelType.DevicePanel).toggleMinimize()),
             gc.register(gs["toggle-content-editor-panel"].shortcut, () => panelLayout.getByType(PanelType.ContentEditor).toggleMinimize()),
             gc.register(gs["toggle-browser-panel"].shortcut, () => panelLayout.getByType(PanelType.BrowserPanel).toggleMinimize()),
@@ -133,7 +149,9 @@ export namespace StudioShortcutManager {
             gc.register(gs["toggle-key-track"].shortcut, () => keyTrack.setValue(!keyTrack.getValue())),
             gc.register(gs["toggle-chord-track"].shortcut, () => chordTrack.setValue(!chordTrack.getValue())),
             gc.register(gs["toggle-clips"].shortcut, () => clipsVisibility.setValue(!clipsVisibility.getValue())),
-            gc.register(gs["toggle-follow-cursor"].shortcut, () => followCursor.setValue(!followCursor.getValue())),
+            gc.register(gs["tool-pointer"].shortcut, () => tool.setValue("pointer")),
+            gc.register(gs["tool-time-selection"].shortcut, () => tool.setValue("time-selection")),
+            gc.register(gs["toggle-follow-cursor"].shortcut,() => followCursor.setValue(!followCursor.getValue())),
             gc.register(gs["toggle-metronome"].shortcut, () => metronome.enabled = !metronome.enabled),
             gc.register(gs["toggle-loop"].shortcut, () =>
                 service.runIfProject(({editing, timelineBox: {loopArea: {enabled}}}) =>
@@ -165,8 +183,8 @@ export namespace StudioShortcutManager {
             gc.register(gs["workspace-next-screen"].shortcut, () => {
                     if (!service.hasProfile) {return}
                     const keys: Array<Workspace.ScreenKeys> = Object.entries(DefaultWorkspace)
+                        .filter(([key, screen]: [string, Workspace.Screen]) => key !== "dashboard" && screen.hidden !== true)
                         .map(([key]) => key as Workspace.ScreenKeys)
-                        .filter(key => key !== "dashboard")
                     const screen = service.layout.screen
                     const current = screen.getValue()
                     if (isNull(current) || !keys.includes(current)) {return}
@@ -176,8 +194,8 @@ export namespace StudioShortcutManager {
             gc.register(gs["workspace-prev-screen"].shortcut, () => {
                     if (!service.hasProfile) {return}
                     const keys: Array<Workspace.ScreenKeys> = Objects.entries(DefaultWorkspace)
+                        .filter(([key, screen]: [string, Workspace.Screen]) => key !== "dashboard" && screen.hidden !== true)
                         .map(([key]) => key as Workspace.ScreenKeys)
-                        .filter(key => key !== "dashboard")
                     const screen = service.layout.screen
                     const current = screen.getValue()
                     if (isNull(current) || !keys.includes(current)) {return}

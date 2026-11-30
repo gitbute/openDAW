@@ -1,5 +1,6 @@
 import css from "./DeviceDialog.sass?inline"
 import {
+    Bytes,
     Color,
     DefaultObservableValue,
     int,
@@ -14,12 +15,13 @@ import {
 import {createElement} from "@opendaw/lib-jsx"
 import {Events, Html} from "@opendaw/lib-dom"
 import {Colors, IconSymbol} from "@opendaw/studio-enums"
-import {ContextMenu, MenuItem, PresetEntry} from "@opendaw/studio-core"
+import {ContextMenu, MenuItem, PresetEntry, StudioPreferences} from "@opendaw/studio-core"
 import {Devices, NoteStreamReceiver} from "@opendaw/studio-adapters"
 import type {StudioService} from "@/service/StudioService"
 import {CommunityAPI} from "@/opendaw-api/CommunityAPI"
 import {Dialog} from "@/ui/components/Dialog"
 import {Checkbox} from "@/ui/components/Checkbox"
+import {NumberInput} from "@/ui/components/NumberInput"
 import {Icon} from "@/ui/components/Icon"
 import {Button} from "@/ui/components/Button"
 import {SearchInput} from "@/ui/components/SearchInput"
@@ -31,10 +33,10 @@ import {DeviceBundle, DeviceCatalog, DeviceEntry, DeviceEntryKind} from "@/ui/br
 import {TextTooltip} from "@/ui/surface/TextTooltip"
 import {DeviceAudition} from "@/ui/browse/DeviceAudition"
 import {DeviceSlot} from "@/ui/browse/DeviceSlot"
+import {DeviceTags} from "@/ui/browse/DeviceTags"
 import {PresetCategoryKey} from "@/ui/browse/PresetService"
 import {DevicePiano} from "@/ui/browse/DevicePiano"
 import {MidiAccessButton} from "@/ui/header/MidiAccessButton"
-import {AccessKey} from "@/opendaw-api/AccessKey"
 import {Runtime} from "@opendaw/lib-runtime"
 
 const className = Html.adoptStyleSheet(css, "DeviceDialog")
@@ -47,6 +49,13 @@ const ListPadding = 24
 const PickDelayMs = 250
 
 const searchOf: Record<PresetCategoryKey, DefaultObservableValue<string>> = {
+    "instrument": new DefaultObservableValue(""),
+    "audio-effect": new DefaultObservableValue(""),
+    "midi-effect": new DefaultObservableValue("")
+}
+
+// the name of the chosen tag, empty for All
+const tagOf: Record<PresetCategoryKey, DefaultObservableValue<string>> = {
     "instrument": new DefaultObservableValue(""),
     "audio-effect": new DefaultObservableValue(""),
     "midi-effect": new DefaultObservableValue("")
@@ -78,6 +87,8 @@ const headlineOf = (slot: DeviceSlot): string => {
         case "new-instrument":
         case "new-layer":
             return "Add Instrument"
+        case "new-pad":
+            return "Add Pad Instrument"
     }
 }
 
@@ -180,6 +191,7 @@ export namespace DeviceDialog {
         const category = DeviceSlot.categoryOf(slot)
         const color = colorOf[category]
         const searchText = searchOf[category]
+        const tagName = tagOf[category]
         const sources = new DefaultObservableValue<DeviceCatalog.Sources>({presets: [], scripts: [], wclaps: [], soundfonts: []})
         const selected = new MutableObservableOption<DeviceEntry>()
         const elements = new Map<string, HTMLElement>()
@@ -187,10 +199,38 @@ export namespace DeviceDialog {
         const approved = {value: false}
         const cancelledKeys = new Set<string>()
         const currentKey = DeviceSlot.currentDeviceKey(slot)
+        const autoLoadLimit = lifecycle.own(StudioPreferences.createMutableObservableValue("device-browser", "auto-load-limit"))
+        const storedKeys = new Set<string>()
+        const requestedKeys = new Set<string>()
+        const loadingKeys = new Set<string>()
+        const briefs = new Map<string, HTMLElement>()
         const rows: HTMLElement = <div className="rows"/>
         const list: HTMLElement = (
             <div className="list" onConnect={element => lifecycle.own(installScrollbars(element))}>{rows}</div>
         )
+        const tagList: HTMLElement = (
+            <div className="tag-list" onConnect={element => lifecycle.own(installScrollbars(element))}/>
+        )
+        const renderTags = (): void => {
+            const entries = DeviceCatalog.entriesFor(slot, sources.getValue())
+            const shown = entries.filter(isVisible)
+            const totalOf = (name: string): int => entries.filter(entry => DeviceTags.accepts(name, entry.tags)).length
+            const names = [
+                ...DeviceTags.List.filter(({name}) => DeviceTags.isListedIn(category, name))
+                    .map(({name}) => ({name, total: totalOf(name)}))
+                    .filter(({total}) => total > 0)
+                    .toSorted((left, right) => right.total - left.total)
+                    .map(({name}) => name),
+                ...(totalOf(DeviceTags.Untagged) > 0 ? [DeviceTags.Untagged] : [])
+            ]
+            const tags = names.map(name => ({name, count: shown.filter(entry => DeviceTags.accepts(name, entry.tags)).length}))
+            tagList.replaceChildren(...[{name: "", count: shown.length}, ...tags].map(({name, count}) => (
+                <button className={name === tagName.getValue() ? "selected" : ""} onclick={() => tagName.setValue(name)}>
+                    <span>{name.length > 0 ? name : "All"}</span>
+                    <span className="count">{count}</span>
+                </button>
+            )))
+        }
         const card: HTMLElement = (
             <div className="card" onConnect={element => lifecycle.own(installScrollbars(element))}/>
         )
@@ -233,9 +273,9 @@ export namespace DeviceDialog {
             return [
                 {label: "Edit…", run: () => presets.editPreset(preset)},
                 {label: "Duplicate", run: () => presets.duplicatePreset(preset)},
-                ...(AccessKey.get().nonEmpty() ? [{label: "Upload", run: () => presets.uploadPreset(preset)}] : []),
                 {label: "Delete", run: () => presets.deletePreset(preset)},
-                {label: "Save to Disk…", run: () => presets.savePresetToDisk(preset)}
+                {label: "Save to Disk…", run: () => presets.savePresetToDisk(preset)},
+                {label: "Save for Community…", run: () => presets.savePresetForCommunity(preset)}
             ]
         }
         const presetActions = (preset: PresetEntry): HTMLElement => {
@@ -257,16 +297,16 @@ export namespace DeviceDialog {
                 <span className="bundle">{entry.bundle.mapOr(bundle => <Icon symbol={bundleOf[bundle].icon}/>, null)}</span>
             )
             entry.bundle.ifSome(kind => lifecycle.own(TextTooltip.default(bundle, () => bundleOf[kind].text)))
+            const brief: HTMLElement = <span className="brief"/>
+            briefs.set(entry.key, brief)
             const element: HTMLElement = (
-                <div className="entry" onclick={() => pick(entry)} ondblclick={() => approve().catch(console.warn)}>
+                <div className="entry" onclick={() => choose(entry)} ondblclick={() => approve().catch(console.warn)}>
                     {entry.iconUrl.match({
                         none: () => <div className="icon"><Icon symbol={entry.icon}/></div>,
                         some: url => <div className="icon external"><img src={url} alt=""/></div>
                     })}
                     <span className="name">{entry.name}</span>
-                    {entry.brief.length > 0
-                        ? <span className="brief">{entry.brief}</span>
-                        : <span className="brief missing">No description</span>}
+                    {brief}
                     {bundle}
                     <span className="badge">{isDefined(badge) ? <Icon symbol={badge}/> : null}</span>
                 </div>
@@ -277,10 +317,31 @@ export namespace DeviceDialog {
                     .map(({label, run}) => MenuItem.default({label}).setTriggerProcedure(() => run().catch(console.warn))))))
             })
             elements.set(entry.key, element)
+            renderBrief(entry)
             return element
         }
-        const markSelection = (): void => elements.forEach((element, key) =>
-            element.classList.toggle("selected", selected.mapOr(entry => entry.key === key, false)))
+        const needsLoad = (entry: DeviceEntry): boolean =>
+            DeviceCatalog.exceedsLimit(entry, autoLoadLimit.getValue()) && !storedKeys.has(entry.key) && !requestedKeys.has(entry.key)
+        const isSelected = (entry: DeviceEntry): boolean => selected.mapOr(({key}) => key === entry.key, false)
+        const renderBrief = (entry: DeviceEntry): void => {
+            const brief = briefs.get(entry.key)
+            if (!isDefined(brief)) {return}
+            const loading = loadingKeys.has(entry.key)
+            const offersLoad = !loading && isSelected(entry) && needsLoad(entry)
+            brief.classList.toggle("missing", !loading && !offersLoad && entry.brief.length === 0)
+            brief.classList.toggle("offers-load", offersLoad)
+            brief.replaceChildren(loading ? "Loading..." : offersLoad
+                ? <button className="load" onclick={(event: MouseEvent) => {
+                    event.stopPropagation()
+                    pick(entry)
+                }}>{entry.download.mapOr(({size}) => size > 0 ? `Load ${Bytes.toString(size)}` : "Load", "Load")}</button>
+                : entry.brief.length > 0 ? entry.brief : "No description")
+        }
+        const markSelection = (): void => {
+            elements.forEach((element, key) =>
+                element.classList.toggle("selected", selected.mapOr(entry => entry.key === key, false)))
+            visible.forEach(renderBrief)
+        }
         const ready = {value: false}
         const render = (): void => {
             if (!ready.value) {
@@ -290,7 +351,7 @@ export namespace DeviceDialog {
             const query = searchText.getValue().trim()
             const entries = DeviceCatalog.entriesFor(slot, sources.getValue())
             visible.splice(0, visible.length, ...entries
-                .filter(entry => isVisible(entry) && matches(entry, query))
+                .filter(entry => isVisible(entry) && matches(entry, query) && DeviceTags.accepts(tagName.getValue(), entry.tags))
                 .toSorted(query.length > 0 ? byRelevance(query) : () => 0))
             count.textContent = `${visible.length} / ${entries.length}`
             rows.replaceChildren(...visible.map(elementOf))
@@ -299,7 +360,7 @@ export namespace DeviceDialog {
             if (!selected.mapOr(entry => visible.some(({key}) => key === entry.key), false)) {pendingPick.terminate()}
             if (query.length > 0 && visible.length === 1 && !cancelledKeys.has(visible[0].key)
                 && !selected.mapOr(entry => entry.key === visible[0].key, false)) {
-                pick(visible[0])
+                choose(visible[0])
             }
         }
         const select = (entry: DeviceEntry): void => {
@@ -310,11 +371,30 @@ export namespace DeviceDialog {
         const pick = (entry: DeviceEntry): void => {
             pendingPick.terminate()
             select(entry)
+            const large = DeviceCatalog.isLarge(entry)
+            if (large) {
+                requestedKeys.add(entry.key)
+                loadingKeys.add(entry.key)
+                renderBrief(entry)
+            }
             audition.pick(entry).then(cancelled => {
+                if (large) {
+                    loadingKeys.delete(entry.key)
+                    if (!audition.applied.mapOr(({key}) => key === entry.key, false)) {requestedKeys.delete(entry.key)}
+                    renderBrief(entry)
+                }
                 if (!cancelled) {return}
                 cancelledKeys.add(entry.key)
                 audition.applied.match({none: () => selected.clear(), some: select})
             })
+        }
+        const choose = (entry: DeviceEntry): void => {
+            if (needsLoad(entry)) {
+                pendingPick.terminate()
+                select(entry)
+            } else {
+                pick(entry)
+            }
         }
         const step = (delta: number): void => {
             if (visible.length === 0) {return}
@@ -324,10 +404,14 @@ export namespace DeviceDialog {
             const entry = visible[next]
             select(entry)
             pendingPick.terminate()
-            pendingPick.own(Runtime.scheduleTimeout(() => pick(entry), PickDelayMs))
+            pendingPick.own(Runtime.scheduleTimeout(() => choose(entry), PickDelayMs))
         }
         const approve = async (): Promise<void> => {
-            if (pendingPick.nonEmpty()) {selected.ifSome(pick)}
+            selected.ifSome(entry => {
+                if (pendingPick.nonEmpty() || (needsLoad(entry) && !audition.applied.mapOr(({key}) => key === entry.key, false))) {
+                    pick(entry)
+                }
+            })
             await audition.approve()
             approved.value = true
             dialog.close("approve")
@@ -350,7 +434,7 @@ export namespace DeviceDialog {
                 .ifSome(target => captureDevices.allCaptures().forEach(capture => capture.armed.setValue(capture === target)))
         })
         const piano: Nullable<SVGElement> = DeviceSlot.takesNotes(slot)
-            ? <DevicePiano lifecycle={lifecycle} notes={notes}/> : null
+            ? <DevicePiano lifecycle={lifecycle} notes={notes} playedKey={DeviceSlot.padKey(slot)}/> : null
         const onKeyDown = (event: KeyboardEvent): void => {
             const typing = Events.isTextInput(event.target) && searchText.getValue().length > 0
             if (event.code === "ArrowDown" || event.code === "ArrowUp") {
@@ -372,19 +456,31 @@ export namespace DeviceDialog {
         const content: HTMLElement = (
             <div className={className} style={{"--color": color.toString()}}>
                 <div className="filter-bar">
-                    {toggle(filter.showStock, "Show what comes from the openDAW cloud", IconSymbol.CloudFolder)}
-                    {toggle(filter.showUser, "Show what is stored on this device", IconSymbol.UserFolder)}
-                    <div className="separator"/>
-                    {toggle(filter.showPresets, "Show presets", IconSymbol.Folder)}
-                    {toggle(filter.showScripts, "Show community scripts", IconSymbol.Code)}
-                    {toggle(filter.showWclaps, "Show WebCLAP plugins", IconSymbol.WebClap)}
-                    {category === "instrument" && toggle(filter.showSoundfonts, "Show soundfonts", IconSymbol.SoundFont)}
-                    {search}
-                    {count}
+                    <div className="toggles">
+                        {toggle(filter.showStock, "Show what comes from the openDAW cloud", IconSymbol.CloudFolder)}
+                        {toggle(filter.showUser, "Show what is stored on this device", IconSymbol.UserFolder)}
+                        <div className="separator"/>
+                        {toggle(filter.showPresets, "Show presets", IconSymbol.Folder)}
+                        {toggle(filter.showScripts, "Show community scripts", IconSymbol.Code)}
+                        {toggle(filter.showWclaps, "Show WebCLAP plugins", IconSymbol.WebClap)}
+                        {category === "instrument" && toggle(filter.showSoundfonts, "Show soundfonts", IconSymbol.SoundFont)}
+                    </div>
+                    <div className="query">
+                        {search}
+                        {count}
+                    </div>
                 </div>
+                {tagList}
                 {list}
                 {card}
                 {piano}
+            </div>
+        )
+        const autoLoadField: HTMLElement = (
+            <div style={{display: "flex", alignItems: "center", columnGap: "0.5em", color: Colors.shadow.toString()}}>
+                <span>Auto load up to</span>
+                <NumberInput lifecycle={lifecycle} model={autoLoadLimit} maxChars={4} guard={{guard: value => Math.max(0, Math.round(value))}}/>
+                <span>MB</span>
             </div>
         )
         const dialog: HTMLDialogElement = (
@@ -392,8 +488,13 @@ export namespace DeviceDialog {
                     icon={IconSymbol.Add}
                     cancelable={true}
                     growWidth={true}
-                    leading={isDefined(piano) ? <MidiAccessButton lifecycle={lifecycle} style={{fontSize: "16px"}}/> : undefined}
-                    style={{width: "min(56em, 90vw)", height: "min(30em, 70vh)"}}
+                    leading={
+                        <div style={{display: "flex", alignItems: "center", columnGap: "1em"}}>
+                            {isDefined(piano) && <MidiAccessButton lifecycle={lifecycle} style={{fontSize: "16px"}}/>}
+                            {autoLoadField}
+                        </div>
+                    }
+                    style={{width: "min(78em, 90vw)", minWidth: "min-content", height: "min(30em, 70vh)"}}
                     buttons={[
                         {text: "Cancel", onClick: () => dialog.close()},
                         {text: "Ok", primary: true, onClick: () => {approve().catch(console.warn)}}
@@ -405,12 +506,16 @@ export namespace DeviceDialog {
         lifecycle.ownAll(
             Events.subscribe(dialog, "keydown", onKeyDown),
             searchText.subscribe(render),
+            tagName.subscribe(render),
+            tagName.subscribe(renderTags),
+            sources.subscribe(renderTags),
             filter.showStock.subscribe(render),
             filter.showUser.subscribe(render),
             filter.showPresets.subscribe(render),
             filter.showScripts.subscribe(render),
             filter.showWclaps.subscribe(render),
             filter.showSoundfonts.subscribe(render),
+            ...Object.values(filter).map(model => model.subscribe(renderTags)),
             sources.subscribe(render),
             service.presets.userIndex.subscribe(() => sources.setValue({...sources.getValue(), presets: service.presets.presets()})),
             service.presets.cloudIndex.subscribe(() => sources.setValue({...sources.getValue(), presets: service.presets.presets()})),
@@ -420,6 +525,13 @@ export namespace DeviceDialog {
             }),
             audition.applied.subscribe(() => {if (isDefined(piano)) {armEditing()}}),
             audition.loading.subscribe(renderCard),
+            autoLoadLimit.subscribe(() => {
+                selected.ifSome(entry => {
+                    if (DeviceCatalog.isLarge(entry) && !needsLoad(entry) && !storedKeys.has(entry.key)
+                        && !requestedKeys.has(entry.key)) {pick(entry)}
+                })
+                visible.forEach(renderBrief)
+            }),
             service.projectProfileService.subscribe(() => dialog.close()),
             audition.subscribeInvalidated(() => {
                 RuntimeNotifier.notify({message: "Another participant changed what you were previewing.", icon: "Info"})
@@ -427,6 +539,7 @@ export namespace DeviceDialog {
             })
         )
         render()
+        renderTags()
         renderCard()
         Promise.all([
             service.presets.cloudReady,
@@ -440,6 +553,11 @@ export namespace DeviceDialog {
             if (!dialog.open) {return}
             ready.value = true
             sources.setValue({presets: service.presets.presets(), scripts, wclaps, soundfonts})
+            Promise.all(DeviceCatalog.entriesFor(slot, sources.getValue())
+                .filter(DeviceCatalog.isLarge)
+                .map(entry => entry.download.unwrap().stored()
+                    .then(stored => {if (stored) {storedKeys.add(entry.key)}}, (reason: unknown) => console.warn(reason))))
+                .then(() => {if (dialog.open) {visible.forEach(renderBrief)}})
             currentKey.ifSome(key => Option.wrap(visible.find(entry => entry.kind === "device" && entry.deviceKey === key))
                 .ifSome(select))
         })

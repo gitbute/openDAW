@@ -10,7 +10,8 @@ vi.mock("../Workers", () => ({
                 if (deleted.failing.has(path)) {throw new DOMException("locked", "NoModificationAllowedError")}
                 if (!deleted.staying.has(path)) {deleted.paths.push(path)}
             },
-            exists: async (path: string) => deleted.staying.has(path)
+            exists: async (path: string) => deleted.staying.has(path),
+            read: async (path: string) => {throw new DOMException(`${path} not found`, "NotFoundError")}
         }
     }
 }))

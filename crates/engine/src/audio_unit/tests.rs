@@ -157,7 +157,7 @@ fn stub_device(kind: u32) -> DeviceReg {
         process_index: 0, state_size: 64, kind, init_index: 0, parameter_changed_index: 0,
         field_changed_index: 0, sample_changed_index: 0, soundfont_changed_index: 0, reset_index: 0, terminate_index: 0,
         midi_effects_field: 0, audio_effects_field: 0, param_collection_field: 0, sample_collection_field: 0, record_collection_field: 0, buffer_collection_field: 0, data_changed_index: 0,
-        sidechain_collection_field: 0, release_all_index: 0
+        sidechain_collection_field: 0, release_all_index: 0, table_changed_index: 0
     }
 }
 
@@ -664,7 +664,7 @@ fn a_parameter_write_in_the_same_transaction_as_an_enabled_toggle_reaches_the_de
             device_uuid: INSTR, reg, state_ptr: 0, sink: ParamNode::Audio(Rc::new(RefCell::new(StubSink))),
             paths: alloc::vec![alloc::vec![PATH]], handles, field_subs, collections,
             observe_subs: Vec::new(), pointer_field_subs: Vec::new(), sidechain_paths: Vec::new(), sample_subs: Vec::new(),
-            param_hub_sub: None, sample_hub_sub: None, records: None, broadcast_slots: Vec::new(), groove_slots: Vec::new()
+            param_hub_sub: None, sample_hub_sub: None, records: None, tables: None, broadcast_slots: Vec::new(), groove_slots: Vec::new()
         }),
         _ => panic!("expected a leaf chain")
     }
@@ -1326,7 +1326,7 @@ fn composite_engine() -> Engine {
     engine.composites = vec![CompositeSpec {
         box_type: "TestComposite".to_string(), children_field: CHILDREN_FIELD, index_key: 0, exclude_key: 0,
         cell_instrument_field: 0, cell_midi_field: 0, cell_audio_field: 0, // direct instruments, no choke
-        child_enabled_key: CHILD_ENABLED_KEY, child_mute_key: 0, child_solo_key: 0, child_volume_key: 0, child_pan_key: 0
+        child_enabled_key: CHILD_ENABLED_KEY, child_mute_key: 0, child_solo_key: 0, child_volume_key: 0, child_pan_key: 0, cell_key_key: 0
     }];
     engine
 }
@@ -1341,7 +1341,7 @@ fn a_cell_composite_builds_its_hosted_instrument_and_keeps_it_across_reconcile()
     engine.composites = vec![CompositeSpec {
         box_type: "TestComposite".to_string(), children_field: CHILDREN_FIELD, index_key: 0, exclude_key: 0,
         cell_instrument_field: CELL_INSTRUMENT_FIELD, cell_midi_field: 0, cell_audio_field: 0,
-        child_enabled_key: 0, child_mute_key: 0, child_solo_key: 0, child_volume_key: 0, child_pan_key: 0
+        child_enabled_key: 0, child_mute_key: 0, child_solo_key: 0, child_volume_key: 0, child_pan_key: 0, cell_key_key: 0
     }];
     engine.graph = BoxGraph::from_boxes(vec![
         graph_box(UNIT, "AudioUnitBox", &[
@@ -1380,7 +1380,7 @@ fn an_idle_composite_reconcile_does_not_enqueue_its_unit() {
     engine.composites = vec![CompositeSpec {
         box_type: "TestComposite".to_string(), children_field: CHILDREN_FIELD, index_key: 0, exclude_key: 0,
         cell_instrument_field: CELL_INSTRUMENT_FIELD, cell_midi_field: 0, cell_audio_field: 0,
-        child_enabled_key: 0, child_mute_key: 0, child_solo_key: 0, child_volume_key: CELL_VOLUME_KEY, child_pan_key: CELL_PAN_KEY
+        child_enabled_key: 0, child_mute_key: 0, child_solo_key: 0, child_volume_key: CELL_VOLUME_KEY, child_pan_key: CELL_PAN_KEY, cell_key_key: 0
     }];
     engine.graph = BoxGraph::from_boxes(vec![
         graph_box(UNIT, "AudioUnitBox", &[
@@ -1425,7 +1425,7 @@ fn cell_composite_layers_share_one_clip_advance() {
     engine.composites = vec![CompositeSpec {
         box_type: "TestComposite".to_string(), children_field: CHILDREN_FIELD, index_key: 0, exclude_key: 0,
         cell_instrument_field: CELL_INSTRUMENT_FIELD, cell_midi_field: 0, cell_audio_field: 0,
-        child_enabled_key: 0, child_mute_key: 0, child_solo_key: 0, child_volume_key: 0, child_pan_key: 0
+        child_enabled_key: 0, child_mute_key: 0, child_solo_key: 0, child_volume_key: 0, child_pan_key: 0, cell_key_key: 0
     }];
     engine.graph = BoxGraph::from_boxes(vec![
         graph_box(UNIT, "AudioUnitBox", &[
@@ -1526,7 +1526,7 @@ fn each_cell_gets_its_own_replica_of_a_unit_level_midi_effect() {
     engine.composites = vec![CompositeSpec {
         box_type: "TestComposite".to_string(), children_field: CHILDREN_FIELD, index_key: 0, exclude_key: 0,
         cell_instrument_field: CELL_INSTRUMENT_FIELD, cell_midi_field: 0, cell_audio_field: 0,
-        child_enabled_key: 0, child_mute_key: 0, child_solo_key: 0, child_volume_key: 0, child_pan_key: 0
+        child_enabled_key: 0, child_mute_key: 0, child_solo_key: 0, child_volume_key: 0, child_pan_key: 0, cell_key_key: 0
     }];
     engine.graph = BoxGraph::from_boxes(vec![
         graph_box(UNIT, "AudioUnitBox", &[
@@ -1579,7 +1579,7 @@ fn a_leaving_cell_releases_its_midi_replica() {
     engine.composites = vec![CompositeSpec {
         box_type: "TestComposite".to_string(), children_field: CHILDREN_FIELD, index_key: 0, exclude_key: 0,
         cell_instrument_field: CELL_INSTRUMENT_FIELD, cell_midi_field: 0, cell_audio_field: 0,
-        child_enabled_key: 0, child_mute_key: 0, child_solo_key: 0, child_volume_key: 0, child_pan_key: 0
+        child_enabled_key: 0, child_mute_key: 0, child_solo_key: 0, child_volume_key: 0, child_pan_key: 0, cell_key_key: 0
     }];
     engine.graph = BoxGraph::from_boxes(vec![
         graph_box(UNIT, "AudioUnitBox", &[
@@ -1639,7 +1639,7 @@ fn layer_engine() -> Engine {
     engine.composites = vec![CompositeSpec {
         box_type: "TestComposite".to_string(), children_field: CHILDREN_FIELD, index_key: 0, exclude_key: 0,
         cell_instrument_field: LAYER_INSTRUMENT_FIELD, cell_midi_field: 0, cell_audio_field: LAYER_AUDIO_FIELD,
-        child_enabled_key: 0, child_mute_key: 0, child_solo_key: 0, child_volume_key: 0, child_pan_key: 0
+        child_enabled_key: 0, child_mute_key: 0, child_solo_key: 0, child_volume_key: 0, child_pan_key: 0, cell_key_key: 0
     }];
     engine
 }
@@ -1837,7 +1837,7 @@ fn nested_layer_engine() -> Engine {
     engine.composites.push(CompositeSpec {
         box_type: "TestPads".to_string(), children_field: PADS_FIELD, index_key: 0, exclude_key: 0,
         cell_instrument_field: 0, cell_midi_field: 0, cell_audio_field: 0,
-        child_enabled_key: 0, child_mute_key: 0, child_solo_key: 0, child_volume_key: 0, child_pan_key: 0
+        child_enabled_key: 0, child_mute_key: 0, child_solo_key: 0, child_volume_key: 0, child_pan_key: 0, cell_key_key: 0
     });
     engine
 }
@@ -2012,7 +2012,7 @@ fn live_note_signal_reaches_a_cell_composites_sequencer() {
     engine.composites = vec![CompositeSpec {
         box_type: "TestComposite".to_string(), children_field: CHILDREN_FIELD, index_key: 0, exclude_key: 0,
         cell_instrument_field: CELL_INSTRUMENT_FIELD, cell_midi_field: 0, cell_audio_field: 0,
-        child_enabled_key: 0, child_mute_key: 0, child_solo_key: 0, child_volume_key: 0, child_pan_key: 0
+        child_enabled_key: 0, child_mute_key: 0, child_solo_key: 0, child_volume_key: 0, child_pan_key: 0, cell_key_key: 0
     }];
     engine.graph = BoxGraph::from_boxes(vec![
         graph_box(UNIT, "AudioUnitBox", &[
@@ -2142,7 +2142,7 @@ fn composite_engine_with_strip() -> Engine {
         box_type: "TestComposite".to_string(), children_field: CHILDREN_FIELD, index_key: 0, exclude_key: 0,
         cell_instrument_field: 0, cell_midi_field: 0, cell_audio_field: 0,
         child_enabled_key: CHILD_ENABLED_KEY, child_mute_key: 0, child_solo_key: 0,
-        child_volume_key: CHILD_VOLUME_KEY, child_pan_key: CHILD_PAN_KEY
+        child_volume_key: CHILD_VOLUME_KEY, child_pan_key: CHILD_PAN_KEY, cell_key_key: 0
     }];
     engine
 }
@@ -2625,7 +2625,7 @@ fn a_device_param_automation_rebind_keeps_its_ui_broadcast_alive() {
         sink: ParamNode::Audio(Rc::new(RefCell::new(StubSink))),
         paths: alloc::vec![alloc::vec![PATH]], handles, field_subs, collections,
         observe_subs: Vec::new(), pointer_field_subs: Vec::new(), sidechain_paths: Vec::new(),
-        param_hub_sub: None, sample_hub_sub: None, sample_subs: Vec::new(), records: None, broadcast_slots: Vec::new(), groove_slots: Vec::new()
+        param_hub_sub: None, sample_hub_sub: None, sample_subs: Vec::new(), records: None, tables: None, broadcast_slots: Vec::new(), groove_slots: Vec::new()
     };
     let entry_ptr = |engine: &Engine| (0..engine.broadcasts.len()).find_map(|index| {
         let entry = engine.broadcasts.entry(index).expect("entry");
@@ -2639,6 +2639,85 @@ fn a_device_param_automation_rebind_keeps_its_ui_broadcast_alive() {
     let live = entry_ptr(&engine).expect("the rebind leaves a LIVE broadcast at the param address");
     let handle_ptr = params.handles[0].broadcast.as_ref().expect("automated handle has a slot").borrow().as_ptr() as u32;
     assert_eq!(live, handle_ptr, "the live broadcast matches the current handle's slot, not a stale dead one");
+}
+
+// #567: recording automation grows its region on every frame. Each duration edit re-bound the whole unit (every
+// parameter of every device re-observed), with a large WebCLAP plugin about 4 ms per edit on the audio thread.
+// A region's timing or mute edit must update the curve in place and only push the values (the light signal).
+#[test]
+fn a_region_timing_or_mute_edit_updates_the_curve_without_a_rebind() {
+    const DEV: Uuid = [90u8; 16];
+    const TRACK: Uuid = [91u8; 16];
+    const REGION: Uuid = [92u8; 16];
+    const COL: Uuid = [93u8; 16];
+    const EVENT_A: Uuid = [94u8; 16];
+    const EVENT_B: Uuid = [95u8; 16];
+    const OTHER_COL: Uuid = [96u8; 16];
+    const PATH: u16 = 11;
+    let mut engine = engine_with_devices();
+    engine.graph = BoxGraph::from_boxes(vec![
+        graph_box(DEV, "TestEffect", &[(PATH, FieldValue::Float32(0.0))]),
+        graph_box(TRACK, "TrackBox", &[
+            (2, FieldValue::Pointer(Some(Address::of(DEV, vec![PATH])))),
+            (3, FieldValue::Hook)
+        ]),
+        graph_box(REGION, "ValueRegionBox", &[
+            (1, FieldValue::Pointer(Some(Address::of(TRACK, vec![3])))),
+            (2, FieldValue::Pointer(Some(Address::of(COL, vec![2])))),
+            (10, FieldValue::Int32(0)), (11, FieldValue::Int32(3840)),
+            (12, FieldValue::Int32(0)), (13, FieldValue::Int32(3840)),
+            (14, FieldValue::Boolean(false))
+        ]),
+        graph_box(COL, "ValueEventCollectionBox", &[(1, FieldValue::Hook), (2, FieldValue::Hook)]),
+        graph_box(EVENT_A, "ValueEventBox", &[
+            (1, FieldValue::Pointer(Some(Address::of(COL, vec![1])))),
+            (10, FieldValue::Int32(0)), (13, FieldValue::Float32(0.25))
+        ]),
+        graph_box(EVENT_B, "ValueEventBox", &[
+            (1, FieldValue::Pointer(Some(Address::of(COL, vec![1])))),
+            (10, FieldValue::Int32(1920)), (13, FieldValue::Float32(0.75))
+        ]),
+        graph_box(OTHER_COL, "ValueEventCollectionBox", &[(1, FieldValue::Hook), (2, FieldValue::Hook)])
+    ]);
+    let rebinds = Rc::new(Cell::new(0));
+    let pushes = Rc::new(Cell::new(0));
+    let rebind_count = rebinds.clone();
+    let push_count = pushes.clone();
+    let invalidate: Rc<dyn Fn()> = Rc::new(move || rebind_count.set(rebind_count.get() + 1));
+    super::params::set_params_signal(Some(Rc::new(move || push_count.set(push_count.get() + 1))));
+    let (handles, _subs, _collections, _armed) = engine.observe_params(DEV, &[alloc::vec![PATH]], &invalidate);
+    super::params::set_params_signal(None);
+    let curve = handles[0].track.clone().expect("the parameter is automated");
+    let edit = |engine: &mut Engine, key: u16, old: FieldValue, new: FieldValue| {
+        engine.graph.transaction(&[Update::Primitive {address: Address::of(REGION, vec![key]), old, new}], &engine.registry)
+            .expect("edit the region");
+    };
+    let matches_a_fresh_bind = |engine: &mut Engine, step: &str| {
+        let fresh = build_param_track(&mut engine.graph, DEV, &[PATH], &engine.clip_sequencer).0.expect("a fresh curve");
+        for position in [0.0, 500.0, 1200.0, 1600.0, 2500.0, 2900.0, 4000.0, 8000.0] {
+            assert_eq!(curve.value_at(position), fresh.value_at(position), "{step}: in place equals a fresh bind at {position}");
+        }
+    };
+    let (bound_rebinds, bound_pushes) = (rebinds.get(), pushes.get());
+    assert_eq!(curve.value_at(2500.0), Some(0.75), "inside the region, after the second event");
+    edit(&mut engine, 10, FieldValue::Int32(0), FieldValue::Int32(1000));
+    assert!(curve.value_at(2500.0).expect("inside the moved region") < 0.75, "the move reached the curve: local 1500");
+    matches_a_fresh_bind(&mut engine, "move");
+    edit(&mut engine, 11, FieldValue::Int32(3840), FieldValue::Int32(1500));
+    matches_a_fresh_bind(&mut engine, "duration");
+    edit(&mut engine, 12, FieldValue::Int32(0), FieldValue::Int32(480));
+    matches_a_fresh_bind(&mut engine, "loop offset");
+    edit(&mut engine, 13, FieldValue::Int32(3840), FieldValue::Int32(960));
+    matches_a_fresh_bind(&mut engine, "loop duration");
+    edit(&mut engine, 14, FieldValue::Boolean(false), FieldValue::Boolean(true));
+    matches_a_fresh_bind(&mut engine, "mute");
+    assert_eq!(rebinds.get(), bound_rebinds, "no timing or mute edit re-binds the unit");
+    assert_eq!(pushes.get(), bound_pushes + 5, "each edit pushes the values once");
+    engine.graph.transaction(&[Update::Pointer {
+        address: Address::of(REGION, vec![2]),
+        old: Some(Address::of(COL, vec![2])), new: Some(Address::of(OTHER_COL, vec![2]))
+    }], &engine.registry).expect("re-target the events");
+    assert_eq!(rebinds.get(), bound_rebinds + 1, "a structural edit (another event collection) still re-binds");
 }
 
 #[test]
@@ -3525,7 +3604,7 @@ fn engine_with_composite() -> Engine {
     let mut engine = engine_with_devices();
     engine.register_effect_composite("TestComposite".to_string(), DEVICE_KIND_AUDIO_EFFECT as u8,
         crate::Distributor::Broadcast, ENTRIES_FIELD, ENTRY_INDEX_KEY, ENTRY_CHAIN_FIELD, ENTRY_LABEL_KEY,
-        ENTRY_GAIN_KEY, ENTRY_PAN_KEY, ENTRY_MUTE_KEY, ENTRY_SOLO_KEY, DRY_KEY, WET_KEY, INPUT_TAP_FIELD,
+        ENTRY_GAIN_KEY, ENTRY_PAN_KEY, ENTRY_MUTE_KEY, ENTRY_SOLO_KEY, 0, DRY_KEY, WET_KEY, INPUT_TAP_FIELD,
         [0, 0, 0]);
     engine
 }
@@ -3732,7 +3811,11 @@ fn entry_box_gain(uuid: Uuid, index: i32, label: &str, gain_db: f32) -> GraphBox
 }
 
 fn fx_render_graph(gain_a_db: f32, gain_b_db: f32) -> BoxGraph {
-    BoxGraph::from_boxes(vec![
+    BoxGraph::from_boxes(fx_render_boxes(gain_a_db, gain_b_db))
+}
+
+fn fx_render_boxes(gain_a_db: f32, gain_b_db: f32) -> Vec<GraphBox> {
+    vec![
         graph_box(UNIT, "AudioUnitBox", &[
             (UNIT_TRACKS_KEY, FieldValue::Hook), (UNIT_MIDI_KEY, FieldValue::Hook),
             (UNIT_INPUT_KEY, FieldValue::Hook), (UNIT_AUDIO_KEY, FieldValue::Hook)
@@ -3751,7 +3834,7 @@ fn fx_render_graph(gain_a_db: f32, gain_b_db: f32) -> BoxGraph {
         ]),
         entry_box_gain(ENTRY_A, 0, "A", gain_a_db),
         entry_box_gain(ENTRY_B, 1, "B", gain_b_db)
-    ])
+    ]
 }
 
 // Feed a DC of 1.0 straight into the distributor (reconcile re-points it at the silent stub instrument, so
@@ -3824,6 +3907,146 @@ fn muting_an_entry_through_the_production_loop_removes_it_from_the_mix() {
     assert!((muted_left - 0.251).abs() < 0.02, "muting A leaves only B (got {muted_left})");
 }
 
+const ENTRY_SEND_KEY: u16 = 44;
+
+fn engine_with_send_composite() -> Engine {
+    let mut engine = engine_with_devices();
+    engine.register_effect_composite("TestComposite".to_string(), DEVICE_KIND_AUDIO_EFFECT as u8,
+        crate::Distributor::Broadcast, ENTRIES_FIELD, ENTRY_INDEX_KEY, ENTRY_CHAIN_FIELD, ENTRY_LABEL_KEY,
+        ENTRY_GAIN_KEY, ENTRY_PAN_KEY, ENTRY_MUTE_KEY, ENTRY_SOLO_KEY, ENTRY_SEND_KEY, DRY_KEY, WET_KEY,
+        INPUT_TAP_FIELD, [0, 0, 0]);
+    engine
+}
+
+// `fx_render_graph` with a `send` field on both entries.
+fn fx_send_boxes(send_a: bool, send_b: bool) -> Vec<GraphBox> {
+    let mut boxes = fx_render_boxes(0.0, -12.0);
+    for (uuid, send) in [(ENTRY_A, send_a), (ENTRY_B, send_b)] {
+        boxes.iter_mut().find(|graph_box| graph_box.uuid == uuid).expect("entry")
+            .fields.insert(ENTRY_SEND_KEY, FieldValue::Boolean(send));
+    }
+    boxes
+}
+
+fn fx_send_graph(send_a: bool, send_b: bool) -> BoxGraph {
+    BoxGraph::from_boxes(fx_send_boxes(send_a, send_b))
+}
+
+fn live_composite(engine: &Engine) -> &crate::effect_composite::EffectCompositeBinding {
+    composite_of(engine.audio_units.iter().find(|binding| binding.unit == UNIT).expect("unit"))
+}
+
+#[test]
+fn an_open_send_renders_bit_identical_to_a_composite_without_send() {
+    let mut plain = engine_with_composite();
+    plain.graph = fx_render_graph(0.0, -12.0);
+    plain.unit_changes.borrow_mut().added.push(UNIT);
+    plain.reconcile_units();
+    let mut gated = engine_with_send_composite();
+    gated.graph = fx_send_graph(true, true);
+    gated.unit_changes.borrow_mut().added.push(UNIT);
+    gated.reconcile_units();
+    assert_eq!(render_mix_live(&mut gated, UNIT), render_mix_live(&mut plain, UNIT));
+}
+
+#[test]
+fn closing_a_send_silences_that_entry_s_input_and_keeps_its_output_strip_open() {
+    let mut engine = engine_with_send_composite();
+    engine.graph = fx_send_graph(true, true);
+    engine.unit_changes.borrow_mut().added.push(UNIT);
+    engine.reconcile_units();
+    let (open_left, _) = render_mix_live(&mut engine, UNIT);
+    assert!((open_left - 1.251).abs() < 0.02, "both entries sum (got {open_left})");
+    set_bool(&mut engine, ENTRY_A, ENTRY_SEND_KEY, true, false);
+    engine.reconcile_units();
+    let (closed_left, _) = render_mix_live(&mut engine, UNIT);
+    assert!((closed_left - 0.251).abs() < 0.02, "A receives silence, only B remains (got {closed_left})");
+    let composite = live_composite(&engine);
+    assert_eq!(composite.entry_send_open_at(ENTRY_A, 0.0, true), Some(false));
+    assert_eq!(composite.entry_send_open_at(ENTRY_B, 0.0, true), Some(true), "the sibling stays open");
+    assert_eq!(composite.entry_silent(ENTRY_A), Some(false), "the send never touches the output strip");
+    set_bool(&mut engine, ENTRY_A, ENTRY_SEND_KEY, false, true);
+    engine.reconcile_units();
+    let (reopened_left, _) = render_mix_live(&mut engine, UNIT);
+    assert!((reopened_left - 1.251).abs() < 0.02, "reopening restores A (got {reopened_left})");
+}
+
+#[test]
+fn a_composite_without_send_key_builds_no_gate() {
+    let mut engine = engine_with_composite();
+    engine.graph = fx_send_graph(false, false);
+    engine.unit_changes.borrow_mut().added.push(UNIT);
+    engine.reconcile_units();
+    assert_eq!(live_composite(&engine).entry_send_open_at(ENTRY_A, 0.0, true), None);
+    let (left, _) = render_mix_live(&mut engine, UNIT);
+    assert!((left - 1.251).abs() < 0.02, "a send field is ignored when the spec declares none (got {left})");
+}
+
+#[test]
+fn an_automated_send_follows_its_curve_and_detaching_restores_the_field() {
+    const VALUE_TRACK: Uuid = [90u8; 16];
+    const VALUE_REGION: Uuid = [91u8; 16];
+    const VALUE_COLLECTION: Uuid = [92u8; 16];
+    const VALUE_EVENT: Uuid = [93u8; 16];
+    let mut engine = engine_with_send_composite();
+    let mut boxes = fx_send_boxes(true, true);
+    boxes.push(graph_box(VALUE_TRACK, "TrackBox", &[
+        (1, FieldValue::Pointer(Some(Address::of(UNIT, vec![UNIT_TRACKS_KEY])))),
+        (2, FieldValue::Pointer(None)),
+        (TRACK_TYPE_KEY, FieldValue::Int32(2)),
+        (TRACK_REGIONS_KEY, FieldValue::Hook),
+        (super::TRACK_CLIPS_KEY, FieldValue::Hook),
+        (TRACK_ENABLED_KEY, FieldValue::Boolean(true))
+    ]));
+    boxes.push(graph_box(VALUE_REGION, "ValueRegionBox", &[
+        (1, FieldValue::Pointer(Some(Address::of(VALUE_TRACK, vec![TRACK_REGIONS_KEY])))),
+        (2, FieldValue::Pointer(Some(Address::of(VALUE_COLLECTION, vec![2])))),
+        (10, FieldValue::Int32(0)), (11, FieldValue::Int32(3840)),
+        (12, FieldValue::Int32(0)), (13, FieldValue::Int32(3840))
+    ]));
+    boxes.push(graph_box(VALUE_COLLECTION, "ValueEventCollectionBox", &[(1, FieldValue::Hook), (2, FieldValue::Hook)]));
+    boxes.push(graph_box(VALUE_EVENT, "ValueEventBox", &[
+        (1, FieldValue::Pointer(Some(Address::of(VALUE_COLLECTION, vec![1])))),
+        (10, FieldValue::Int32(0)), (13, FieldValue::Float32(0.0))
+    ]));
+    engine.graph = BoxGraph::from_boxes(boxes);
+    let mut unit = engine.build_unit(UNIT);
+    engine.reconcile_one(&mut unit);
+    assert_eq!(composite_of(&unit).entry_send_open_at(ENTRY_A, 0.0, true), Some(true), "static field: open");
+    let baseline = engine.graph.subscription_count();
+    for _cycle in 0..2 {
+        engine.graph.transaction(&[Update::Pointer {
+            address: Address::of(VALUE_TRACK, vec![2]), old: None, new: Some(Address::of(ENTRY_A, vec![ENTRY_SEND_KEY]))
+        }], &engine.registry).expect("aim the track at the send field");
+        engine.reconcile_one(&mut unit);
+        assert_eq!(composite_of(&unit).entry_send_open_at(ENTRY_A, 0.0, true), Some(false),
+            "a curve at 0 closes the send");
+        assert_eq!(composite_of(&unit).entry_send_open_at(ENTRY_B, 0.0, true), Some(true), "the sibling stays static");
+        engine.graph.transaction(&[Update::Pointer {
+            address: Address::of(VALUE_TRACK, vec![2]), old: Some(Address::of(ENTRY_A, vec![ENTRY_SEND_KEY])), new: None
+        }], &engine.registry).expect("detach the track");
+        engine.reconcile_one(&mut unit);
+        assert_eq!(composite_of(&unit).entry_send_open_at(ENTRY_A, 0.0, true), Some(true), "detaching reopens");
+    }
+    assert_eq!(engine.graph.subscription_count(), baseline, "attach / detach cycles leave no observers behind");
+}
+
+#[test]
+fn removing_a_composite_with_send_gates_leaks_nothing() {
+    let residue = |mut engine: Engine, graph: BoxGraph| {
+        engine.graph = graph;
+        let mut unit = engine.build_unit(UNIT);
+        engine.reconcile_one(&mut unit);
+        engine.graph.transaction(&[Update::Pointer {
+            address: Address::of(COMP, vec![HOST_KEY]), old: Some(Address::of(UNIT, vec![UNIT_AUDIO_KEY])), new: None
+        }], &engine.registry).expect("detach the composite");
+        engine.reconcile_one(&mut unit);
+        (engine.graph.subscription_count(), engine.context.debug_counts()[0])
+    };
+    assert_eq!(residue(engine_with_send_composite(), fx_send_graph(true, false)),
+        residue(engine_with_composite(), fx_send_graph(true, false)));
+}
+
 #[test]
 fn soloing_an_entry_through_the_production_loop_keeps_only_that_entry() {
     let mut engine = engine_with_composite();
@@ -3855,7 +4078,7 @@ fn engine_with_frequency_composite() -> Engine {
     let mut engine = engine_with_devices();
     engine.register_effect_composite("TestComposite".to_string(), DEVICE_KIND_AUDIO_EFFECT as u8,
         crate::Distributor::Frequency, ENTRIES_FIELD, ENTRY_INDEX_KEY, ENTRY_CHAIN_FIELD, ENTRY_LABEL_KEY,
-        ENTRY_GAIN_KEY, ENTRY_PAN_KEY, ENTRY_MUTE_KEY, ENTRY_SOLO_KEY, DRY_KEY, WET_KEY, INPUT_TAP_FIELD,
+        ENTRY_GAIN_KEY, ENTRY_PAN_KEY, ENTRY_MUTE_KEY, ENTRY_SOLO_KEY, 0, DRY_KEY, WET_KEY, INPUT_TAP_FIELD,
         [CROSSOVER1_KEY, 0, 0]);
     engine
 }
@@ -3888,7 +4111,7 @@ fn engine_with_frequency_composite_bands() -> Engine {
     let mut engine = engine_with_devices();
     engine.register_effect_composite("TestComposite".to_string(), DEVICE_KIND_AUDIO_EFFECT as u8,
         crate::Distributor::Frequency, ENTRIES_FIELD, ENTRY_INDEX_KEY, ENTRY_CHAIN_FIELD, ENTRY_LABEL_KEY,
-        ENTRY_GAIN_KEY, ENTRY_PAN_KEY, ENTRY_MUTE_KEY, ENTRY_SOLO_KEY, DRY_KEY, WET_KEY, INPUT_TAP_FIELD,
+        ENTRY_GAIN_KEY, ENTRY_PAN_KEY, ENTRY_MUTE_KEY, ENTRY_SOLO_KEY, 0, DRY_KEY, WET_KEY, INPUT_TAP_FIELD,
         [CROSSOVER1_KEY, CROSSOVER2_KEY, CROSSOVER3_KEY]);
     engine
 }
@@ -4021,6 +4244,94 @@ fn a_frequency_composite_routes_dc_to_the_low_band_only() {
     // Linkwitz-Riley split, and it proves the Frequency distributor is wired end to end.
     assert!((left - 1.0).abs() < 0.02, "DC reaches only the low band, summing to 1.0 (got {left})");
     assert!((right - 1.0).abs() < 0.02, "and the same on the right (got {right})");
+}
+
+fn engine_with_mid_side_composite() -> Engine {
+    let mut engine = engine_with_devices();
+    engine.register_effect_composite("TestComposite".to_string(), DEVICE_KIND_AUDIO_EFFECT as u8,
+        crate::Distributor::MidSide, ENTRIES_FIELD, ENTRY_INDEX_KEY, ENTRY_CHAIN_FIELD, ENTRY_LABEL_KEY,
+        ENTRY_GAIN_KEY, ENTRY_PAN_KEY, ENTRY_MUTE_KEY, ENTRY_SOLO_KEY, 0, DRY_KEY, WET_KEY, INPUT_TAP_FIELD,
+        [0, 0, 0]);
+    engine
+}
+
+fn mid_side_render_graph() -> BoxGraph {
+    BoxGraph::from_boxes(vec![
+        graph_box(UNIT, "AudioUnitBox", &[
+            (UNIT_TRACKS_KEY, FieldValue::Hook), (UNIT_MIDI_KEY, FieldValue::Hook),
+            (UNIT_INPUT_KEY, FieldValue::Hook), (UNIT_AUDIO_KEY, FieldValue::Hook)
+        ]),
+        graph_box(INSTR, "TestInstrument", &[
+            (HOST_KEY, FieldValue::Pointer(Some(Address::of(UNIT, vec![UNIT_INPUT_KEY]))))
+        ]),
+        graph_box(COMP, "TestComposite", &[
+            (HOST_KEY, FieldValue::Pointer(Some(Address::of(UNIT, vec![UNIT_AUDIO_KEY])))),
+            (EFFECT_INDEX_KEY, FieldValue::Int32(0)),
+            (DEVICE_ENABLED_KEY, FieldValue::Boolean(true)),
+            (ENTRIES_FIELD, FieldValue::Hook),
+            (INPUT_TAP_FIELD, FieldValue::Hook),
+            (DRY_KEY, FieldValue::Float32(f32::NEG_INFINITY)),
+            (WET_KEY, FieldValue::Float32(0.0))
+        ]),
+        entry_box_gain(ENTRY_A, 0, "Mid", 0.0),
+        entry_box_gain(ENTRY_B, 1, "Side", 0.0)
+    ])
+}
+
+fn render_mix_stereo(engine: &mut Engine, unit: &AudioUnitBinding, left: f32, right: f32) -> (f32, f32) {
+    let source = shared_audio_buffer();
+    {
+        let mut buffer = source.borrow_mut();
+        for index in 0..engine_env::RENDER_QUANTUM {
+            buffer.left[index] = left;
+            buffer.right[index] = right;
+        }
+    }
+    composite_of(unit).set_audio_source(source);
+    let block = abi::Block {index: 0, flags: abi::BlockFlags::create(true, false, false, false),
+        p0: 0.0, p1: 1.0, anchor: 0.0, anchor_frame: 0, s0: 0, s1: engine_env::RENDER_QUANTUM as u32, bpm: 120.0};
+    for _ in 0..16 {
+        engine.context.process(&engine_env::process_info::ProcessInfo {blocks: &[block]});
+    }
+    let out = composite_of(unit).mix_output.borrow();
+    (out.left[0], out.right[0])
+}
+
+#[test]
+fn an_untouched_mid_side_composite_passes_the_input() {
+    let mut engine = engine_with_mid_side_composite();
+    engine.graph = mid_side_render_graph();
+    let mut unit = engine.build_unit(UNIT);
+    engine.reconcile_one(&mut unit);
+    let (left, right) = render_mix_stereo(&mut engine, &unit, 0.8, -0.3);
+    assert!((left - 0.8).abs() < 1e-6, "mid + side give back the left channel (got {left})");
+    assert!((right + 0.3).abs() < 1e-6, "mid - side give back the right channel (got {right})");
+}
+
+#[test]
+fn muting_the_side_entry_leaves_the_mid_on_both_channels() {
+    let mut engine = engine_with_mid_side_composite();
+    engine.graph = mid_side_render_graph();
+    let mut unit = engine.build_unit(UNIT);
+    engine.reconcile_one(&mut unit);
+    set_bool(&mut engine, ENTRY_B, ENTRY_MUTE_KEY, false, true);
+    engine.reconcile_one(&mut unit);
+    let (left, right) = render_mix_stereo(&mut engine, &unit, 0.8, -0.3);
+    assert!((left - 0.25).abs() < 1e-6, "only the mid (0.25) remains on the left (got {left})");
+    assert!((right - 0.25).abs() < 1e-6, "and on the right (got {right})");
+}
+
+#[test]
+fn soloing_the_side_entry_plays_the_side_in_anti_phase() {
+    let mut engine = engine_with_mid_side_composite();
+    engine.graph = mid_side_render_graph();
+    let mut unit = engine.build_unit(UNIT);
+    engine.reconcile_one(&mut unit);
+    set_bool(&mut engine, ENTRY_B, ENTRY_SOLO_KEY, false, true);
+    engine.reconcile_one(&mut unit);
+    let (left, right) = render_mix_stereo(&mut engine, &unit, 0.8, -0.3);
+    assert!((left - 0.55).abs() < 1e-6, "only the side (0.55) remains on the left (got {left})");
+    assert!((right + 0.55).abs() < 1e-6, "and inverted on the right (got {right})");
 }
 
 #[test]
@@ -5792,4 +6103,145 @@ fn a_bytes_field_is_delivered_as_bytes_with_its_length() {
     let delivered = deliveries();
     assert_eq!(delivered.len(), 1);
     assert_eq!((delivered[0].0, delivered[0].1, delivered[0].3), (4, abi::FIELD_KIND_BYTES, 0), "an empty field is an empty slice");
+}
+
+// ---- Playfield pads: cells with a note route (pad key = cell index, played as the cell key) ----
+const PAD_INSTRUMENT_FIELD: u16 = 2;
+const PAD_INDEX_KEY: u16 = 5;
+const PAD_MUTE_KEY: u16 = 41;
+const PAD_SOLO_KEY: u16 = 42;
+const PAD_EXCLUDE_KEY: u16 = 44;
+const PAD_KEY_KEY: u16 = 45;
+const PAD_A: Uuid = [70u8; 16];
+const PAD_B: Uuid = [71u8; 16];
+const PAD_MIDI_A: Uuid = [72u8; 16];
+const PAD_MIDI_B: Uuid = [73u8; 16];
+
+fn pad_engine(pads: &[(Uuid, Uuid, i32, i32, i32, bool)]) -> (Engine, AudioUnitBinding) {
+    let mut engine = engine_with_devices();
+    engine.composites = vec![CompositeSpec {
+        box_type: "TestPlayfield".to_string(), children_field: CHILDREN_FIELD, index_key: PAD_INDEX_KEY, exclude_key: PAD_EXCLUDE_KEY,
+        cell_instrument_field: PAD_INSTRUMENT_FIELD, cell_midi_field: 0, cell_audio_field: 0,
+        child_enabled_key: 0, child_mute_key: PAD_MUTE_KEY, child_solo_key: PAD_SOLO_KEY, child_volume_key: 0, child_pan_key: 0,
+        cell_key_key: PAD_KEY_KEY
+    }];
+    let mut boxes = vec![
+        graph_box(MIDI_ROOT, "RootBox", &[(35, FieldValue::Hook)]),
+        graph_box(MIDI_TARGET, "MIDIOutputBox", &[
+            (1, FieldValue::Pointer(Some(Address::of(MIDI_ROOT, vec![35])))), (2, FieldValue::Hook),
+            (3, FieldValue::String("pads".to_string())), (5, FieldValue::Int32(0)), (6, FieldValue::Boolean(true))
+        ]),
+        graph_box(UNIT, "AudioUnitBox", &[
+            (UNIT_TRACKS_KEY, FieldValue::Hook), (UNIT_MIDI_KEY, FieldValue::Hook),
+            (UNIT_INPUT_KEY, FieldValue::Hook), (UNIT_AUDIO_KEY, FieldValue::Hook)
+        ]),
+        graph_box(COMPOSITE, "TestPlayfield", &[
+            (HOST_KEY, FieldValue::Pointer(Some(Address::of(UNIT, vec![UNIT_INPUT_KEY])))), (CHILDREN_FIELD, FieldValue::Hook)
+        ])
+    ];
+    for &(cell, device, channel, index, key, exclude) in pads {
+        boxes.push(graph_box(cell, "InstrumentCompositeCellBox", &[
+            (HOST_KEY, FieldValue::Pointer(Some(Address::of(COMPOSITE, vec![CHILDREN_FIELD])))), (PAD_INSTRUMENT_FIELD, FieldValue::Hook),
+            (PAD_INDEX_KEY, FieldValue::Int32(index)), (PAD_KEY_KEY, FieldValue::Int32(key)),
+            (PAD_EXCLUDE_KEY, FieldValue::Boolean(exclude)), (PAD_MUTE_KEY, FieldValue::Boolean(false)), (PAD_SOLO_KEY, FieldValue::Boolean(false))
+        ]));
+        boxes.push(graph_box(device, "MIDIOutputDeviceBox", &[
+            (HOST_KEY, FieldValue::Pointer(Some(Address::of(cell, vec![PAD_INSTRUMENT_FIELD])))),
+            (super::MIDI_OUT_CHANNEL_KEY, FieldValue::Int32(channel)), (super::MIDI_OUT_PARAMETERS_KEY, FieldValue::Hook),
+            (super::MIDI_OUT_DEVICE_KEY, FieldValue::Pointer(Some(Address::of(MIDI_TARGET, vec![2]))))
+        ]));
+    }
+    engine.graph = BoxGraph::from_boxes(boxes);
+    engine.observe_midi_outputs();
+    let mut unit = engine.build_unit(UNIT);
+    engine.reconcile_one(&mut unit);
+    engine.midi_out.borrow_mut().drain_queue(|_| {});
+    (engine, unit)
+}
+
+fn pad_block(engine: &mut Engine, from: f64) -> Vec<(u8, u8)> {
+    let stopped = abi::BlockFlags::create(false, false, false, false);
+    let blocks = [abi::Block {index: 0, flags: stopped, p0: from, p1: from + 5.0, anchor: from, anchor_frame: 0, s0: 0, s1: 128, bpm: 120.0}];
+    engine.context.process(&engine_env::process_info::ProcessInfo {blocks: &blocks});
+    let mut messages: Vec<(u8, u8)> = Vec::new();
+    engine.midi_out.borrow_mut().drain_queue(|message| messages.push((message.status, message.data1)));
+    messages.sort();
+    messages
+}
+
+fn set_pad_field(engine: &mut Engine, cell: Uuid, key: u16, old: FieldValue, new: FieldValue) {
+    engine.graph.transaction(&[Update::Primitive {address: Address::of(cell, vec![key]), old, new}], &engine.registry).expect("edit pad field");
+}
+
+#[test]
+fn a_pad_receives_only_its_key_and_plays_it_as_the_pad_key() {
+    let (mut engine, unit) = pad_engine(&[(PAD_A, PAD_MIDI_A, 0, 36, 60, false), (PAD_B, PAD_MIDI_B, 1, 38, 62, false)]);
+    super::note_signal_to_unit(&unit, super::NoteSignal::On {pitch: 36, velocity: 1.0});
+    assert_eq!(pad_block(&mut engine, 0.0), [(0x90, 60)], "pad A plays its key, pad B stays silent");
+    assert!(note_bit(&unit, 36) && !note_bit(&unit, 60), "the unit shows the played key, not the pad key");
+    super::note_signal_to_unit(&unit, super::NoteSignal::Off {pitch: 36});
+    assert_eq!(pad_block(&mut engine, 5.0), [(0x80, 60)]);
+    assert!(!note_bit(&unit, 36));
+    super::note_signal_to_unit(&unit, super::NoteSignal::On {pitch: 40, velocity: 1.0});
+    assert!(pad_block(&mut engine, 10.0).is_empty(), "a key without a pad plays nothing");
+    assert!(note_bit(&unit, 40), "one pad marks every note the unit receives");
+    super::note_signal_to_unit(&unit, super::NoteSignal::On {pitch: 38, velocity: 1.0});
+    assert_eq!(pad_block(&mut engine, 15.0), [(0x91, 62)]);
+    assert!(note_bit(&unit, 38));
+}
+
+#[test]
+fn a_pad_key_edit_during_a_sounding_note_releases_the_played_pitch() {
+    let (mut engine, mut unit) = pad_engine(&[(PAD_A, PAD_MIDI_A, 0, 36, 60, false)]);
+    super::note_signal_to_unit(&unit, super::NoteSignal::On {pitch: 36, velocity: 1.0});
+    assert_eq!(pad_block(&mut engine, 0.0), [(0x90, 60)]);
+    set_pad_field(&mut engine, PAD_A, PAD_KEY_KEY, FieldValue::Int32(60), FieldValue::Int32(67));
+    set_pad_field(&mut engine, PAD_A, PAD_INDEX_KEY, FieldValue::Int32(36), FieldValue::Int32(37));
+    engine.reconcile_one(&mut unit);
+    super::note_signal_to_unit(&unit, super::NoteSignal::Off {pitch: 36});
+    assert_eq!(pad_block(&mut engine, 5.0), [(0x80, 60)], "the note-off follows its note-on");
+    super::note_signal_to_unit(&unit, super::NoteSignal::On {pitch: 37, velocity: 1.0});
+    assert_eq!(pad_block(&mut engine, 10.0), [(0x90, 67)], "the moved pad plays its new key");
+}
+
+#[test]
+fn exclude_pads_choke_each_other_by_their_pad_keys() {
+    let (mut engine, mut unit) = pad_engine(&[(PAD_A, PAD_MIDI_A, 0, 36, 60, true), (PAD_B, PAD_MIDI_B, 1, 38, 60, true)]);
+    super::note_signal_to_unit(&unit, super::NoteSignal::On {pitch: 36, velocity: 1.0});
+    assert_eq!(pad_block(&mut engine, 0.0), [(0x90, 60)]);
+    super::note_signal_to_unit(&unit, super::NoteSignal::On {pitch: 38, velocity: 1.0});
+    // A MIDI Output ignores a choke; the router still turned pad A's copy of the 38 into one (not a note).
+    assert_eq!(pad_block(&mut engine, 5.0), [(0x91, 60)], "only pad B plays the 38");
+    engine.dirty_units.borrow_mut().clear();
+    set_pad_field(&mut engine, PAD_B, PAD_EXCLUDE_KEY, FieldValue::Boolean(true), FieldValue::Boolean(false));
+    assert!(!engine.dirty_units.borrow().is_empty(), "an exclude toggle re-chokes the siblings");
+    engine.reconcile_one(&mut unit);
+    super::note_signal_to_unit(&unit, super::NoteSignal::On {pitch: 36, velocity: 1.0});
+    assert_eq!(pad_block(&mut engine, 10.0), [(0x90, 60)]);
+}
+
+#[test]
+fn a_muted_pad_drops_note_starts_but_releases_its_sounding_note() {
+    let (mut engine, mut unit) = pad_engine(&[(PAD_A, PAD_MIDI_A, 0, 36, 60, false), (PAD_B, PAD_MIDI_B, 1, 38, 62, false)]);
+    super::note_signal_to_unit(&unit, super::NoteSignal::On {pitch: 36, velocity: 1.0});
+    assert_eq!(pad_block(&mut engine, 0.0), [(0x90, 60)]);
+    set_pad_field(&mut engine, PAD_A, PAD_MUTE_KEY, FieldValue::Boolean(false), FieldValue::Boolean(true));
+    engine.reconcile_one(&mut unit);
+    super::note_signal_to_unit(&unit, super::NoteSignal::Off {pitch: 36});
+    assert_eq!(pad_block(&mut engine, 5.0), [(0x80, 60)], "the sounding note still ends");
+    super::note_signal_to_unit(&unit, super::NoteSignal::On {pitch: 36, velocity: 1.0});
+    assert!(pad_block(&mut engine, 10.0).is_empty(), "a muted pad starts nothing");
+    set_pad_field(&mut engine, PAD_A, PAD_MUTE_KEY, FieldValue::Boolean(true), FieldValue::Boolean(false));
+    set_pad_field(&mut engine, PAD_B, PAD_SOLO_KEY, FieldValue::Boolean(false), FieldValue::Boolean(true));
+    engine.reconcile_one(&mut unit);
+    super::note_signal_to_unit(&unit, super::NoteSignal::On {pitch: 36, velocity: 1.0});
+    super::note_signal_to_unit(&unit, super::NoteSignal::On {pitch: 38, velocity: 1.0});
+    assert_eq!(pad_block(&mut engine, 15.0), [(0x91, 62)], "a soloed sibling silences the other pads");
+}
+
+#[test]
+fn two_pads_on_one_key_let_the_first_one_play() {
+    let (mut engine, unit) = pad_engine(&[(PAD_A, PAD_MIDI_A, 0, 36, 60, false), (PAD_B, PAD_MIDI_B, 1, 36, 62, false)]);
+    super::note_signal_to_unit(&unit, super::NoteSignal::On {pitch: 36, velocity: 1.0});
+    assert_eq!(pad_block(&mut engine, 0.0), [(0x90, 60)], "one pad per key, as the slots");
 }

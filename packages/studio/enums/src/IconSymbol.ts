@@ -200,7 +200,18 @@ export enum IconSymbol {
     CallPhone,
     CallHangup,
     Broadcast,
+    Surgeon,
+    RecordStudio,
     PencilStep,
+    TimeSelection,
+    Server,
+    Click,
+    DoubleClick,
+    Drag,
+    MidSideSplit,
+    CompositeOverview,
+    CompositeOverviewClose,
+    OpenDrum,
 }
 
 export namespace IconSymbol {

@@ -34,6 +34,12 @@ vi.mock("./SampleStorage", () => ({
                 storage.saved++
                 await storage.gate
                 if (isDefined(storage.saveError)) {throw storage.saveError}
+            },
+            store: async ({audio}: { audio: AudioData }) => {
+                storage.saved++
+                await storage.gate
+                if (isDefined(storage.saveError)) {throw storage.saveError}
+                return {format: "float32", ...audio}
             }
         })
     }

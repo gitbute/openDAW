@@ -48,6 +48,7 @@ import {ModulatorImpls} from "./Modulators"
 import {Regions} from "./timeline/Regions"
 import {MixdownRange, ScriptHostProtocol} from "../ScriptHostProtocol"
 import {ParameterInfoImpl} from "./ParameterMappings"
+import {Facades} from "./Facades"
 
 const AudioUnitKinds: ReadonlyArray<AudioUnitKind> = ["instrument", "auxiliary", "group", "output"]
 
@@ -131,6 +132,7 @@ export class ProjectImpl implements Project {
 
     declare bpm: number
     declare baseFrequency: float
+    declare seed: int
     declare duration: ppqn
     declare readonly loop: LoopArea
 
@@ -148,6 +150,7 @@ export class ProjectImpl implements Project {
         Fields.bind(this.#context, this, {
             bpm: timelineBox.bpm,
             baseFrequency: rootBox.baseFrequency,
+            seed: timelineBox.seed,
             duration: timelineBox.durationInPulses,
             loop: {enabled: timelineBox.loopArea.enabled, from: timelineBox.loopArea.from, to: timelineBox.loopArea.to}
         })
@@ -213,7 +216,7 @@ export class ProjectImpl implements Project {
     findInstrumentUnit<K extends keyof Instruments = keyof Instruments>(label: string, key?: K): Nullable<InstrumentAudioUnit<K>> {
         const unit = this.findAudioUnit(label, "instrument")
         if (isNull(unit)) {return null}
-        if (!isDefined(key)) {return unit as InstrumentAudioUnit<K>}
+        if (!isDefined(key)) {return unit as unknown as InstrumentAudioUnit<K>}
         return unit.hasInstrument(key) ? unit : null
     }
 
@@ -224,6 +227,13 @@ export class ProjectImpl implements Project {
     parameter<T extends Automatable>(target: T, parameter: ParameterPath<T>): ParameterInfo {
         const path = Guard.string(parameter, "parameter")
         return new ParameterInfoImpl(this.#context, target, path, AudioUnitImpls.automationField(target, path))
+    }
+
+    findByUuid(uuid: string): Nullable<object> {
+        const parsed = tryCatch(() => UUID.parse(Guard.string(uuid, "uuid")))
+        if (parsed.status === "failure") {return null}
+        return this.#context.boxGraph.findBox(parsed.value).mapOr(box => Regions.isBox(box)
+            ? Regions.wrap(this.#context, box) : Facades.forBox(this.#context, box), null)
     }
 
     addInstrumentUnit<K extends keyof Instruments>(key: K, props?: AudioUnitProps, instrument?: DeepPartial<Instruments[K]>): InstrumentAudioUnit<K> {

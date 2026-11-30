@@ -5,6 +5,7 @@ import {
     WclapSaveCause, WclapStatus
 } from "@opendaw/studio-adapters"
 import {decodeUtf8, encodeUtf8} from "../utf8"
+import {resolveFloats, SAMPLE_REF_BYTES} from "../engine-exports"
 import {ClapAbi} from "./clap-abi"
 import {trampoline, TrampolineFn} from "./trampoline"
 import {createWasiImports, readMemoryImportLimits} from "./wasi-shim"
@@ -133,6 +134,7 @@ type SampleSlot = { handle: number, present: boolean, delivered: Nullable<Loaded
 // the engine's resolution of a sample handle (Route F), attached once the engine exists
 export type WclapSampleResolver = {
     host_resolve_sample(handle: number, outPtr: number): number
+    host_resolve_sample_floats?(handle: number, outPtr: number): number
     input_reserve(length: number): number
 }
 type NoteOut = { offset: number, on: boolean, key: number, velocity: number }
@@ -279,6 +281,8 @@ export class WclapBridges {
     }
 
     #hasPanel(loaded: Loaded): boolean {return loaded.panel !== 0 && loaded.webview !== 0}
+    // a plugin with a device panel but no clap.gui is its panel alone, it has no window to open
+    #hasWindow(loaded: Loaded): boolean {return loaded.webview !== 0 && (loaded.gui !== 0 || !this.#hasPanel(loaded))}
 
     // clap.gui create, get_size, set_parent, show on the first session, the size of the created gui after
     #showGui(loaded: Loaded): Omit<WclapGuiInfo, "uri"> {
@@ -433,7 +437,7 @@ export class WclapBridges {
                 plugin.loading = false
                 this.#publishParams(plugin, loaded)
                 this.#host.sendStatus(plugin.uuid,
-                    {state: "ready", message: "", inputs: loaded.inputPortInfos, editor: loaded.webview !== 0, panel: this.#hasPanel(loaded)})
+                    {state: "ready", message: "", inputs: loaded.inputPortInfos, editor: this.#hasWindow(loaded), panel: this.#hasPanel(loaded)})
             }, error => {
                 if (plugin.generation !== generation) {return}
                 plugin.loading = false
@@ -1194,9 +1198,9 @@ export class WclapBridges {
                 continue
             }
             if (isNull(resolver)) {continue}
-            const scratch = resolver.input_reserve(16)
-            if (resolver.host_resolve_sample(slot.handle, scratch) === 0) {continue} // not resident yet
-            const info = new DataView(this.#memory.buffer, scratch, 16)
+            const scratch = resolver.input_reserve(SAMPLE_REF_BYTES)
+            if (resolveFloats(resolver, slot.handle, scratch) === 0) {continue} // not resident yet
+            const info = new DataView(this.#memory.buffer, scratch, SAMPLE_REF_BYTES)
             const framesPtr = info.getUint32(0, true)
             const frameCount = info.getUint32(4, true)
             const channelCount = info.getUint32(8, true)

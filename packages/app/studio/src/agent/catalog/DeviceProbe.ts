@@ -79,6 +79,7 @@ class DetachedHost implements ScriptHostProtocol {
     hasProject(): Promise<boolean> {return Promise.resolve(false)}
     fetchProject(): Promise<{ buffer: ArrayBuffer, name: string }> {return this.#reject()}
     showInfo(): Promise<void> {return this.#reject()}
+    showDialog(): Promise<never> {return Promise.reject(new Error("agent scripts cannot show dialogs, pass values directly"))}
     addSample(): Promise<Sample> {return this.#reject()}
     listSamples(): Promise<ReadonlyArray<Sample>> {return this.#reject()}
     renderMixdown(): Promise<AudioData> {return this.#reject()}

@@ -59,6 +59,10 @@ export const GlobalShortcutsFactory = ShortcutValidator.validate({
         shortcut: Shortcut.of(Key.KeyK, {ctrl}),
         description: "Show or hide software keyboard"
     },
+    "toggle-studio-recording": {
+        shortcut: Shortcut.of(Key.KeyE, {ctrl, shift}),
+        description: "Start or stop the studio recording"
+    },
     "toggle-device-panel": {
         shortcut: Shortcut.of(Key.KeyD, {shift}),
         description: "Show or hide device panel"
@@ -94,6 +98,14 @@ export const GlobalShortcutsFactory = ShortcutValidator.validate({
     "toggle-clips": {
         shortcut: Shortcut.of(Key.KeyG, {shift}),
         description: "Show or hide clips"
+    },
+    "tool-pointer": {
+        shortcut: Shortcut.of(Key.KeyV),
+        description: "Timeline pointer tool"
+    },
+    "tool-time-selection": {
+        shortcut: Shortcut.of(Key.KeyT),
+        description: "Timeline time selection tool"
     },
     "toggle-follow-cursor": {
         shortcut: Shortcut.of(Key.KeyF, {shift}),

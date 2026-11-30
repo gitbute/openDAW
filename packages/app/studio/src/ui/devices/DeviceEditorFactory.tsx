@@ -8,9 +8,11 @@ import {
     AutotuneDeviceBox,
     FrequencySplitBox,
     StereoCompositeBox,
+    MidSideCompositeBox,
     BoxVisitor,
     CompressorDeviceBox,
     CrusherDeviceBox,
+    CorrodeDeviceBox,
     ConvolverDeviceBox,
     DattorroReverbDeviceBox,
     DelayDeviceBox,
@@ -20,12 +22,15 @@ import {
     MIDIOutputDeviceBox,
     ModularDeviceBox,
     NanoDeviceBox,
+    SamplerDeviceBox,
     NeuralAmpDeviceBox,
     WclapDeviceBox,
     WclapInstrumentBox,
     WclapMidiEffectBox,
     NoteFilterDeviceBox,
     ScaleMatrixDeviceBox,
+    ChordKeysDeviceBox,
+    EuclidDeviceBox,
     PitchDeviceBox,
     InstrumentCompositeBox,
     PlayfieldDeviceBox,
@@ -37,12 +42,25 @@ import {
     StereoToolDeviceBox,
     TapeDeviceBox,
     TidalDeviceBox,
+    TunerDeviceBox,
     UnknownAudioEffectDeviceBox,
     UnknownMidiEffectDeviceBox,
     NeonDeviceBox,
+    OpenDrumKickDeviceBox,
+    OpenDrumPercDeviceBox,
+    OpenDrumBellDeviceBox,
+    OpenDrumCymbalDeviceBox,
+    OpenDrumShakerDeviceBox,
+    OpenDrumHatDeviceBox,
+    OpenDrumRimDeviceBox,
+    OpenDrumTomDeviceBox,
+    OpenDrumClapDeviceBox,
+    OpenDrumSnareDeviceBox,
     TubularDeviceBox,
+    SurgeonDeviceBox,
     CubedDeviceBox,
     KorpusDeviceBox,
+    GuitarDeviceBox,
     VaporisateurDeviceBox,
     VelocityDeviceBox,
     VocoderDeviceBox,
@@ -63,8 +81,10 @@ import {
     AutotuneDeviceBoxAdapter,
     FrequencySplitBoxAdapter,
     StereoCompositeBoxAdapter,
+    MidSideCompositeBoxAdapter,
     CompressorDeviceBoxAdapter,
     CrusherDeviceBoxAdapter,
+    CorrodeDeviceBoxAdapter,
     ConvolverDeviceBoxAdapter,
     DattorroReverbDeviceBoxAdapter,
     DelayDeviceBoxAdapter,
@@ -75,12 +95,15 @@ import {
     MIDIOutputDeviceBoxAdapter,
     ModularDeviceBoxAdapter,
     NanoDeviceBoxAdapter,
+    SamplerDeviceBoxAdapter,
     NeuralAmpDeviceBoxAdapter,
     WclapDeviceBoxAdapter,
     WclapInstrumentBoxAdapter,
     WclapMidiEffectBoxAdapter,
     NoteFilterDeviceBoxAdapter,
     ScaleMatrixDeviceBoxAdapter,
+    ChordKeysDeviceBoxAdapter,
+    EuclidDeviceBoxAdapter,
     PitchDeviceBoxAdapter,
     InstrumentCompositeBoxAdapter,
     PlayfieldDeviceBoxAdapter,
@@ -92,12 +115,25 @@ import {
     StereoToolDeviceBoxAdapter,
     TapeDeviceBoxAdapter,
     TidalDeviceBoxAdapter,
+    TunerDeviceBoxAdapter,
     UnknownAudioEffectDeviceBoxAdapter,
     UnknownMidiEffectDeviceBoxAdapter,
     NeonDeviceBoxAdapter,
+    OpenDrumKickDeviceBoxAdapter,
+    OpenDrumPercDeviceBoxAdapter,
+    OpenDrumBellDeviceBoxAdapter,
+    OpenDrumCymbalDeviceBoxAdapter,
+    OpenDrumShakerDeviceBoxAdapter,
+    OpenDrumHatDeviceBoxAdapter,
+    OpenDrumRimDeviceBoxAdapter,
+    OpenDrumTomDeviceBoxAdapter,
+    OpenDrumClapDeviceBoxAdapter,
+    OpenDrumSnareDeviceBoxAdapter,
     TubularDeviceBoxAdapter,
+    SurgeonDeviceBoxAdapter,
     CubedDeviceBoxAdapter,
     KorpusDeviceBoxAdapter,
+    GuitarDeviceBoxAdapter,
     VaporisateurDeviceBoxAdapter,
     VelocityDeviceBoxAdapter,
     VocoderDeviceBoxAdapter,
@@ -114,15 +150,30 @@ import {Box} from "@opendaw/lib-box"
 import {PitchDeviceEditor} from "./midi-effects/PitchDeviceEditor"
 import {NoteFilterDeviceEditor} from "./midi-effects/NoteFilterDeviceEditor"
 import {ScaleMatrixDeviceEditor} from "./midi-effects/ScaleMatrixDeviceEditor"
+import {ChordKeysDeviceEditor} from "./midi-effects/ChordKeysDeviceEditor"
+import {EuclidDeviceEditor} from "./midi-effects/EuclidDeviceEditor"
 import {TapeDeviceEditor} from "@/ui/devices/instruments/TapeDeviceEditor.tsx"
 import {VaporisateurDeviceEditor} from "@/ui/devices/instruments/VaporisateurDeviceEditor.tsx"
 import {CubedDeviceEditor} from "@/ui/devices/instruments/CubedDeviceEditor.tsx"
 import {KorpusDeviceEditor} from "@/ui/devices/instruments/KorpusDeviceEditor.tsx"
+import {GuitarDeviceEditor} from "@/ui/devices/instruments/GuitarDeviceEditor.tsx"
 import {NeonDeviceEditor} from "@/ui/devices/instruments/NeonDeviceEditor.tsx"
+import {OpenDrumKickDeviceEditor} from "@/ui/devices/instruments/OpenDrumKickDeviceEditor"
+import {OpenDrumPercDeviceEditor} from "@/ui/devices/instruments/OpenDrumPercDeviceEditor"
+import {OpenDrumBellDeviceEditor} from "@/ui/devices/instruments/OpenDrumBellDeviceEditor"
+import {OpenDrumCymbalDeviceEditor} from "@/ui/devices/instruments/OpenDrumCymbalDeviceEditor"
+import {OpenDrumShakerDeviceEditor} from "@/ui/devices/instruments/OpenDrumShakerDeviceEditor"
+import {OpenDrumHatDeviceEditor} from "@/ui/devices/instruments/OpenDrumHatDeviceEditor"
+import {OpenDrumRimDeviceEditor} from "@/ui/devices/instruments/OpenDrumRimDeviceEditor"
+import {OpenDrumTomDeviceEditor} from "@/ui/devices/instruments/OpenDrumTomDeviceEditor"
+import {OpenDrumClapDeviceEditor} from "@/ui/devices/instruments/OpenDrumClapDeviceEditor"
+import {OpenDrumSnareDeviceEditor} from "@/ui/devices/instruments/OpenDrumSnareDeviceEditor"
 import {TubularDeviceEditor} from "@/ui/devices/instruments/TubularDeviceEditor.tsx"
+import {SurgeonDeviceEditor} from "@/ui/devices/instruments/SurgeonDeviceEditor.tsx"
 import {AudioBusEditor} from "@/ui/devices/AudioBusEditor.tsx"
 import {ApparatDeviceEditor} from "./instruments/ApparatDeviceEditor"
 import {NanoDeviceEditor} from "./instruments/NanoDeviceEditor"
+import {SamplerDeviceEditor} from "./instruments/SamplerDeviceEditor"
 import {PlayfieldDeviceEditor} from "./instruments/PlayfieldDeviceEditor"
 import {InstrumentCompositeDeviceEditor} from "./instruments/InstrumentCompositeDeviceEditor"
 import {StereoToolDeviceEditor} from "./audio-effects/StereoToolDeviceEditor"
@@ -137,10 +188,12 @@ import {CompressorDeviceEditor} from "@/ui/devices/audio-effects/CompressorDevic
 import {GateDeviceEditor} from "@/ui/devices/audio-effects/GateDeviceEditor"
 import {AutotuneDeviceEditor} from "@/ui/devices/audio-effects/AutotuneDeviceEditor"
 import {CrusherDeviceEditor} from "@/ui/devices/audio-effects/CrusherDeviceEditor"
+import {CorrodeDeviceEditor} from "@/ui/devices/audio-effects/CorrodeDeviceEditor"
 import {FoldDeviceEditor} from "@/ui/devices/audio-effects/FoldDeviceEditor"
 import {MIDIOutputDeviceEditor} from "@/ui/devices/instruments/MIDIOutputDeviceEditor"
 import {VelocityDeviceEditor} from "@/ui/devices/midi-effects/VelocityDeviceEditor"
 import {TidalDeviceEditor} from "@/ui/devices/audio-effects/TidalDeviceEditor"
+import {TunerDeviceEditor} from "@/ui/devices/audio-effects/TunerDeviceEditor"
 import {ConvolverDeviceEditor} from "@/ui/devices/audio-effects/ConvolverDeviceEditor"
 import {DattorroReverbDeviceEditor} from "@/ui/devices/audio-effects/DattorroReverbDeviceEditor"
 import {NeuralAmpDeviceEditor} from "@/ui/devices/audio-effects/NeuralAmpDeviceEditor"
@@ -183,6 +236,18 @@ export namespace DeviceEditorFactory {
                                          service={service}
                                          adapter={service.project.boxAdapters.adapterFor(box, ScaleMatrixDeviceBoxAdapter)}
                                          deviceHost={deviceHost}/>
+            ),
+            visitChordKeysDeviceBox: (box: ChordKeysDeviceBox) => (
+                <ChordKeysDeviceEditor lifecycle={lifecycle}
+                                       service={service}
+                                       adapter={service.project.boxAdapters.adapterFor(box, ChordKeysDeviceBoxAdapter)}
+                                       deviceHost={deviceHost}/>
+            ),
+            visitEuclidDeviceBox: (box: EuclidDeviceBox) => (
+                <EuclidDeviceEditor lifecycle={lifecycle}
+                                    service={service}
+                                    adapter={service.project.boxAdapters.adapterFor(box, EuclidDeviceBoxAdapter)}
+                                    deviceHost={deviceHost}/>
             ),
             visitVelocityDeviceBox: (box: VelocityDeviceBox) => (
                 <VelocityDeviceEditor lifecycle={lifecycle}
@@ -239,6 +304,12 @@ export namespace DeviceEditorFactory {
                                     adapter={service.project.boxAdapters.adapterFor(box, KorpusDeviceBoxAdapter)}
                                     deviceHost={deviceHost}/>
             ),
+            visitGuitarDeviceBox: (box: GuitarDeviceBox): JsxValue => (
+                <GuitarDeviceEditor lifecycle={lifecycle}
+                                    service={service}
+                                    adapter={service.project.boxAdapters.adapterFor(box, GuitarDeviceBoxAdapter)}
+                                    deviceHost={deviceHost}/>
+            ),
             visitVaporisateurDeviceBox: (box: VaporisateurDeviceBox): JsxValue => (
                 <VaporisateurDeviceEditor lifecycle={lifecycle}
                                           service={service}
@@ -250,6 +321,66 @@ export namespace DeviceEditorFactory {
                                      service={service}
                                      adapter={service.project.boxAdapters.adapterFor(box, NeonDeviceBoxAdapter)}
                                      deviceHost={deviceHost}/>
+            ),
+            visitOpenDrumKickDeviceBox: (box: OpenDrumKickDeviceBox): JsxValue => (
+                <OpenDrumKickDeviceEditor lifecycle={lifecycle}
+                                          service={service}
+                                          adapter={service.project.boxAdapters.adapterFor(box, OpenDrumKickDeviceBoxAdapter)}
+                                          deviceHost={deviceHost}/>
+            ),
+            visitOpenDrumPercDeviceBox: (box: OpenDrumPercDeviceBox): JsxValue => (
+                <OpenDrumPercDeviceEditor lifecycle={lifecycle}
+                                          service={service}
+                                          adapter={service.project.boxAdapters.adapterFor(box, OpenDrumPercDeviceBoxAdapter)}
+                                          deviceHost={deviceHost}/>
+            ),
+            visitOpenDrumBellDeviceBox: (box: OpenDrumBellDeviceBox): JsxValue => (
+                <OpenDrumBellDeviceEditor lifecycle={lifecycle}
+                                          service={service}
+                                          adapter={service.project.boxAdapters.adapterFor(box, OpenDrumBellDeviceBoxAdapter)}
+                                          deviceHost={deviceHost}/>
+            ),
+            visitOpenDrumCymbalDeviceBox: (box: OpenDrumCymbalDeviceBox): JsxValue => (
+                <OpenDrumCymbalDeviceEditor lifecycle={lifecycle}
+                                            service={service}
+                                            adapter={service.project.boxAdapters.adapterFor(box, OpenDrumCymbalDeviceBoxAdapter)}
+                                            deviceHost={deviceHost}/>
+            ),
+            visitOpenDrumShakerDeviceBox: (box: OpenDrumShakerDeviceBox): JsxValue => (
+                <OpenDrumShakerDeviceEditor lifecycle={lifecycle}
+                                            service={service}
+                                            adapter={service.project.boxAdapters.adapterFor(box, OpenDrumShakerDeviceBoxAdapter)}
+                                            deviceHost={deviceHost}/>
+            ),
+            visitOpenDrumHatDeviceBox: (box: OpenDrumHatDeviceBox): JsxValue => (
+                <OpenDrumHatDeviceEditor lifecycle={lifecycle}
+                                         service={service}
+                                         adapter={service.project.boxAdapters.adapterFor(box, OpenDrumHatDeviceBoxAdapter)}
+                                         deviceHost={deviceHost}/>
+            ),
+            visitOpenDrumRimDeviceBox: (box: OpenDrumRimDeviceBox): JsxValue => (
+                <OpenDrumRimDeviceEditor lifecycle={lifecycle}
+                                         service={service}
+                                         adapter={service.project.boxAdapters.adapterFor(box, OpenDrumRimDeviceBoxAdapter)}
+                                         deviceHost={deviceHost}/>
+            ),
+            visitOpenDrumTomDeviceBox: (box: OpenDrumTomDeviceBox): JsxValue => (
+                <OpenDrumTomDeviceEditor lifecycle={lifecycle}
+                                         service={service}
+                                         adapter={service.project.boxAdapters.adapterFor(box, OpenDrumTomDeviceBoxAdapter)}
+                                         deviceHost={deviceHost}/>
+            ),
+            visitOpenDrumClapDeviceBox: (box: OpenDrumClapDeviceBox): JsxValue => (
+                <OpenDrumClapDeviceEditor lifecycle={lifecycle}
+                                          service={service}
+                                          adapter={service.project.boxAdapters.adapterFor(box, OpenDrumClapDeviceBoxAdapter)}
+                                          deviceHost={deviceHost}/>
+            ),
+            visitOpenDrumSnareDeviceBox: (box: OpenDrumSnareDeviceBox): JsxValue => (
+                <OpenDrumSnareDeviceEditor lifecycle={lifecycle}
+                                           service={service}
+                                           adapter={service.project.boxAdapters.adapterFor(box, OpenDrumSnareDeviceBoxAdapter)}
+                                           deviceHost={deviceHost}/>
             ),
             visitWclapInstrumentBox: (box: WclapInstrumentBox): JsxValue => (
                 <WclapDeviceEditor lifecycle={lifecycle}
@@ -263,6 +394,12 @@ export namespace DeviceEditorFactory {
                                      adapter={service.project.boxAdapters.adapterFor(box, TubularDeviceBoxAdapter)}
                                      deviceHost={deviceHost}/>
             ),
+            visitSurgeonDeviceBox: (box: SurgeonDeviceBox): JsxValue => (
+                <SurgeonDeviceEditor lifecycle={lifecycle}
+                                     service={service}
+                                     adapter={service.project.boxAdapters.adapterFor(box, SurgeonDeviceBoxAdapter)}
+                                     deviceHost={deviceHost}/>
+            ),
             visitMIDIOutputDeviceBox: (box: MIDIOutputDeviceBox): JsxValue => (
                 <MIDIOutputDeviceEditor lifecycle={lifecycle}
                                         service={service}
@@ -274,6 +411,12 @@ export namespace DeviceEditorFactory {
                                        service={service}
                                        adapter={service.project.boxAdapters.adapterFor(box, SoundfontDeviceBoxAdapter)}
                                        deviceHost={deviceHost}/>
+            ),
+            visitSamplerDeviceBox: (box: SamplerDeviceBox): JsxValue => (
+                <SamplerDeviceEditor lifecycle={lifecycle}
+                                     service={service}
+                                     adapter={service.project.boxAdapters.adapterFor(box, SamplerDeviceBoxAdapter)}
+                                     deviceHost={deviceHost}/>
             ),
             visitNanoDeviceBox: (box: NanoDeviceBox): JsxValue => (
                 <NanoDeviceEditor lifecycle={lifecycle}
@@ -331,6 +474,14 @@ export namespace DeviceEditorFactory {
                                                   deviceHost={deviceHost}
                                                   icon={CoreEffectFactories.AudioNamed.StereoComposite.defaultIcon}/>
             ),
+            visitMidSideCompositeBox: (box: MidSideCompositeBox) => (
+                <AudioEffectCompositeDeviceEditor lifecycle={lifecycle}
+                                                  service={service}
+                                                  adapter={service.project.boxAdapters
+                                                      .adapterFor(box, MidSideCompositeBoxAdapter)}
+                                                  deviceHost={deviceHost}
+                                                  icon={CoreEffectFactories.AudioNamed.MidSideComposite.defaultIcon}/>
+            ),
             visitFrequencySplitBox: (box: FrequencySplitBox) => (
                 <FrequencySplitDeviceEditor lifecycle={lifecycle}
                                             service={service}
@@ -380,6 +531,11 @@ export namespace DeviceEditorFactory {
                                    adapter={service.project.boxAdapters.adapterFor(box, TidalDeviceBoxAdapter)}
                                    deviceHost={deviceHost}/>
             ),
+            visitTunerDeviceBox: (box: TunerDeviceBox) => (
+                <TunerDeviceEditor lifecycle={lifecycle} service={service}
+                                   adapter={service.project.boxAdapters.adapterFor(box, TunerDeviceBoxAdapter)}
+                                   deviceHost={deviceHost}/>
+            ),
             visitAutotuneDeviceBox: (box: AutotuneDeviceBox) => (
                 <AutotuneDeviceEditor lifecycle={lifecycle}
                                       service={service}
@@ -390,6 +546,12 @@ export namespace DeviceEditorFactory {
                 <CrusherDeviceEditor lifecycle={lifecycle}
                                      service={service}
                                      adapter={service.project.boxAdapters.adapterFor(box, CrusherDeviceBoxAdapter)}
+                                     deviceHost={deviceHost}/>
+            ),
+            visitCorrodeDeviceBox: (box: CorrodeDeviceBox) => (
+                <CorrodeDeviceEditor lifecycle={lifecycle}
+                                     service={service}
+                                     adapter={service.project.boxAdapters.adapterFor(box, CorrodeDeviceBoxAdapter)}
                                      deviceHost={deviceHost}/>
             ),
             visitFoldDeviceBox: (box: FoldDeviceBox) => (

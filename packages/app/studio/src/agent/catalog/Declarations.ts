@@ -1,4 +1,4 @@
-import {isDefined, Option} from "@opendaw/lib-std"
+import {isDefined, isNull, Option} from "@opendaw/lib-std"
 
 export type DeclarationKind = "interface" | "type" | "enum" | "const" | "namespace" | "class" | "function"
 
@@ -223,12 +223,17 @@ export class DeclarationIndex {
         return this.find(name).mapOr(declaration => {
             if (declaration.kind !== "type") {return []}
             const body = stripComments(declaration.text).replace(/^[^=]*=/, "").replace(/;\s*$/, "").trim()
-            const indexed = /^(\w+)\[keyof\s+(\w+)]$/.exec(body)
-            if (isDefined(indexed) && indexed[1] === indexed[2]) {
-                return this.membersOf(indexed[1]).map(member => withoutGenerics(member.type).trim())
-            }
-            const alternatives = withoutGenerics(body).split("|").map(part => part.trim()).filter(part => part.length > 0)
-            return alternatives.length > 1 && alternatives.every(part => /^\w+$/.test(part)) ? alternatives : []
+            const parts = withoutGenerics(body).split("|").map(part => part.trim()).filter(part => part.length > 0)
+            const alternatives = parts.map(part => {
+                const indexed = /^(\w+)\[keyof\s+(\w+)]$/.exec(part)
+                if (isDefined(indexed) && indexed[1] === indexed[2]) {
+                    return this.membersOf(indexed[1]).map(member => withoutGenerics(member.type).trim())
+                }
+                return /^\w+$/.test(part) ? [part] : null
+            })
+            if (alternatives.some(isNull)) {return []}
+            const names = alternatives.flatMap(names => names ?? [])
+            return names.length > 1 || parts.some(part => part.includes("[")) ? names : []
         }, [])
     }
 

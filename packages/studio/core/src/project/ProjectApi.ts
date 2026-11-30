@@ -36,6 +36,7 @@ import {
     NoteEventBox,
     NoteEventCollectionBox,
     NoteRegionBox,
+    PlayfieldDeviceBox,
     TrackBox,
     ValueClipBox,
     ValueEventBox,
@@ -45,6 +46,8 @@ import {
 import {
     AnyRegionBox,
     AnyRegionBoxAdapter,
+    CellInstrument,
+    PlayfieldPads,
     AudioClipBoxAdapter,
     AudioRegionBoxAdapter,
     AudioUnitBoxAdapter,
@@ -65,6 +68,7 @@ import {
     InterpolationFieldAdapter,
     NoteEventBoxAdapter,
     NoteEventCollectionBoxAdapter,
+    NoteEventFeatures,
     PresetDecoder,
     ProjectQueries,
     RegionAdapters,
@@ -82,6 +86,7 @@ import {AudioContentFactory} from "./audio"
 import {NoteMidiExport} from "./NoteMidiExport"
 import {AudioWavExport} from "./AudioWavExport"
 import {AudioUnitAsLayer} from "./AudioUnitAsLayer"
+import {PlayfieldPadToUnit} from "./PlayfieldPadToUnit"
 import {BoxGraphCopy} from "../BoxGraphCopy"
 import {DevicesClipboard} from "../ui/clipboard/types/DevicesClipboardHandler"
 
@@ -293,7 +298,6 @@ export class ProjectApi {
             return Attempts.err(`${factory.defaultName} cannot be used as a layer`)
         }
         const {boxGraph} = this.#project
-        const {create, defaultIcon, defaultName} = factory
         const layers = IndexedBox.collectIndexedBoxes(composite.cells)
         const index = clamp(atIndex, 0, layers.length)
         layers.slice(index).forEach((box, offset) => box.index.setValue(index + offset + 1))
@@ -301,16 +305,36 @@ export class ProjectApi {
             box.composite.refer(composite.cells)
             box.index.setValue(index)
         })
-        return Attempts.ok({cellBox, instrumentBox: create(boxGraph, cellBox.instrument, defaultName, defaultIcon, attachment)})
+        return Attempts.ok({cellBox, instrumentBox: this.#createInCell(cellBox, factory, attachment)})
+    }
+
+    #createInCell<A, INST extends InstrumentBox>(cellBox: InstrumentCompositeCellBox, factory: InstrumentFactory<A, INST>,
+                                                 attachment?: A): INST {
+        return CellInstrument.create(this.#project.boxGraph, cellBox, factory, undefined, attachment).result()
+    }
+
+    createPlayfieldPad<A, INST extends InstrumentBox>(playfield: PlayfieldDeviceBox, key: int,
+                                                     factory: InstrumentFactory<A, INST>,
+                                                     attachment?: A): Attempt<CompositeLayerProduct<INST>, string> {
+        if (!InstrumentFactories.isPadInstrument(factory)) {
+            return Attempts.err(`${factory.defaultName} cannot be used as a pad`)
+        }
+        if (!Number.isInteger(key) || key < 0 || key > 127) {return Attempts.err(`${key} is no MIDI key`)}
+        if (PlayfieldPads.padAt(playfield, key).nonEmpty()) {
+            return Attempts.err(`Key ${key} already holds a pad`)
+        }
+        const cellBox = PlayfieldPads.createCell(this.#project.boxGraph, playfield, key)
+        return Attempts.ok({cellBox, instrumentBox: this.#createInCell(cellBox, factory, attachment)})
+    }
+
+    // the pad's instrument, chains, mix, automation and notes on a new unit next to the Playfield
+    movePadToUnit(cellBox: InstrumentCompositeCellBox,
+                  insertion: Option<AudioUnitInsertion> = Option.None): Attempt<AudioUnitBox, string> {
+        return PlayfieldPadToUnit.extract(this.#project, cellBox, insertion)
     }
 
     setLayerInstrument<A>(cellBox: InstrumentCompositeCellBox, factory: InstrumentFactory<A>, attachment?: A): Attempt<InstrumentBox, string> {
-        if (!InstrumentFactories.isLayerInstrument(factory)) {
-            return Attempts.err(`${factory.defaultName} cannot be used as a layer`)
-        }
-        cellBox.instrument.pointerHub.incoming().forEach(pointer => pointer.box.delete())
-        const {create, defaultIcon, defaultName}: InstrumentFactory = factory
-        return Attempts.ok(create(this.#project.boxGraph, cellBox.instrument, defaultName, defaultIcon, attachment))
+        return CellInstrument.replace(this.#project.boxGraph, cellBox, factory, undefined, attachment)
     }
 
     moveCompositeLayer(composite: InstrumentCompositeBox, fromIndex: int, toIndex: int): void {
@@ -368,30 +392,49 @@ export class ProjectApi {
         return AudioUnitAsLayer.paste(this.#project, composite, data, notes)
     }
 
+    pasteAudioUnitAsPad(playfield: PlayfieldDeviceBox, key: int,
+                        data: ArrayBufferLike): Attempt<CompositeLayerProduct<InstrumentBox>, string> {
+        return AudioUnitAsLayer.pasteAsPad(this.#project, playfield, key, data)
+    }
+
     // automation lanes are not copied
     duplicateCompositeLayer(cellBox: InstrumentCompositeCellBox): InstrumentCompositeCellBox {
-        const {boxGraph} = this.#project
         const composite = asInstanceOf(cellBox.composite.targetVertex.unwrap("composite.target").box, InstrumentCompositeBox)
-        const dependencies = TransferUtils.deviceDependencies(cellBox, box => box === composite)
-        const uuidMap = TransferUtils.mapUuids([cellBox, ...dependencies])
         const insertIndex = cellBox.index.getValue() + 1
         IndexedBox.collectIndexedBoxes(composite.cells)
             .filter(box => box.index.getValue() >= insertIndex)
             .forEach(box => box.index.setValue(box.index.getValue() + 1))
+        const copy = this.#cloneCell(cellBox)
+        copy.index.setValue(insertIndex)
+        return copy
+    }
+
+    // a copy of a Playfield pad (its instrument and chains) on another key, automation lanes are not copied
+    copyPlayfieldPad(cellBox: InstrumentCompositeCellBox, key: int): InstrumentCompositeCellBox {
+        const copy = this.#cloneCell(cellBox)
+        copy.index.setValue(key)
+        return copy
+    }
+
+    #cloneCell(cellBox: InstrumentCompositeCellBox): InstrumentCompositeCellBox {
+        const {boxGraph} = this.#project
+        const composite = cellBox.composite.targetVertex.unwrap("composite.target").box
+        const dependencies = TransferUtils.deviceDependencies(cellBox, box => box === composite)
+        const uuidMap = TransferUtils.mapUuids([cellBox, ...dependencies])
         PointerField.decodeWith({
             map: (_pointer: PointerField, address: Option<Address>): Option<Address> =>
                 address.map(addr => uuidMap.opt(addr.uuid).mapOr(({target}) => addr.moveTo(target), addr))
         }, () => TransferUtils.cloneBoxes([cellBox, ...dependencies]
             .filter(source => !TransferUtils.keepsIdentity(source)), uuidMap, boxGraph))
-        const copy = asInstanceOf(boxGraph.findBox(uuidMap.get(cellBox.address.uuid, "cell copy").target)
+        return asInstanceOf(boxGraph.findBox(uuidMap.get(cellBox.address.uuid, "cell copy").target)
             .unwrap("cell copy"), InstrumentCompositeCellBox)
-        copy.index.setValue(insertIndex)
-        return copy
     }
 
     deleteCompositeLayer(cellBox: InstrumentCompositeCellBox): void {
-        const composite = asInstanceOf(cellBox.composite.targetVertex.unwrap("composite.target").box, InstrumentCompositeBox)
-        const survivors = IndexedBox.collectIndexedBoxes(composite.cells).filter(box => box !== cellBox)
+        const composite = cellBox.composite.targetVertex.unwrap("composite.target").box
+        const survivors = isInstanceOf(composite, InstrumentCompositeBox)
+            ? IndexedBox.collectIndexedBoxes(composite.cells).filter(box => box !== cellBox)
+            : Arrays.empty<IndexedBox>()
         cellBox.delete()
         survivors.forEach((box, index) => box.index.setValue(index))
     }
@@ -732,17 +775,18 @@ export class ProjectApi {
 
     createNoteEvent({owner, position, duration, velocity, pitch, chance, cent}: NoteEventParams): NoteEventBox {
         const {boxGraph} = this.#project
-        return NoteEventBox.create(boxGraph, UUID.generate(), box => {
+        const note = NoteEventBox.create(boxGraph, UUID.generate(), box => {
             box.position.setValue(position)
             box.duration.setValue(duration)
             box.velocity.setValue(velocity ?? 1.0)
             box.pitch.setValue(pitch)
-            box.chance.setValue(chance ?? 100.0)
             box.cent.setValue(cent ?? 0.0)
             box.events.refer(owner.events.targetVertex
                 .unwrap("Owner has no event-collection").box
                 .asBox(NoteEventCollectionBox).events)
         })
+        if (isDefined(chance) && chance !== 100) {NoteEventFeatures.writeChance(note, chance)}
+        return note
     }
 
     deleteAudioUnit(audioUnitBox: AudioUnitBox): void {
@@ -769,7 +813,8 @@ export class ProjectApi {
         const blockEnd = notes.reduce((max, {position, duration}) => Math.max(max, position + duration), -Infinity)
         const shift = blockEnd - blockStart
         if (shift <= 0) {return []}
-        return notes.map(adapter => adapter.copyTo({position: adapter.position + shift}))
+        const groups = NoteEventFeatures.createGroupMapping()
+        return notes.map(adapter => adapter.copyTo({position: adapter.position + shift, groups}))
     }
 
     #createTrack({field, target, trackType, insertIndex}: {

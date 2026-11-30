@@ -1,5 +1,6 @@
 use super::*;
-use super::tracks::{TRACK_TARGET_KEY, TRACK_REGIONS_KEY, TRACK_CLIPS_KEY, TRACK_ENABLED_KEY, track_enabled, value_regions_of_track, value_clips_of_track};
+use super::tracks::{TRACK_TARGET_KEY, TRACK_REGIONS_KEY, TRACK_CLIPS_KEY, TRACK_ENABLED_KEY, track_enabled, value_regions_of_track, value_clips_of_track,
+    VALUE_REGION_POSITION_KEY, VALUE_REGION_DURATION_KEY, VALUE_REGION_LOOP_OFFSET_KEY, VALUE_REGION_LOOP_DURATION_KEY, VALUE_REGION_MUTE_KEY};
 
 // The LIGHT per-unit signal a plain FIELD edit raises while `reconcile_one` runs (set around the unit's
 // work, the `CURRENT_DEVICE_UUID` pattern): a knob drag then only marks `params_dirty` (one value push at
@@ -42,6 +43,7 @@ pub(crate) fn bind_paths(reg: DeviceReg, state_ptr: u32, sample_rate: f32) -> Ve
     unsafe { SAMPLE_OBS.get() }.clear();
     unsafe { SOUNDFONT_OBS.get() }.clear();
     unsafe { FIELD_OBS.get() }.clear();
+    unsafe { TABLE_OBS.get() }.clear();
     unsafe { SIDECHAIN_BIND.get() }.clear();
     unsafe { GROOVE_BINDS.get() }.clear();
     call_device_init(reg.init_index, state_ptr, sample_rate);
@@ -192,6 +194,7 @@ pub(crate) fn build_param_track(graph: &mut BoxGraph, device_uuid: Uuid, path: &
     for spec in value_regions_of_track(graph, track_uuid) {
         let collection = ValueCollection::observe(graph, spec.collection);
         regions.add(ValueBoundRegion {
+            region: spec.region,
             position: spec.position, duration: spec.duration,
             loop_offset: spec.loop_offset, loop_duration: spec.loop_duration,
             mute: spec.mute,
@@ -212,6 +215,20 @@ pub(crate) fn build_param_track(graph: &mut BoxGraph, device_uuid: Uuid, path: &
         rebind_uuids.push(spec.clip);
     }
     (Some(ParamCurve::new(track_uuid, regions, clips, clip_sequencer.clone())), Some(track_uuid), collections, rebind_uuids)
+}
+
+/// A bound region's timing or mute edit applied to the curve in place, so it does not re-bind the whole unit (#567)
+fn edit_bound_region(curve: &ParamCurve, region: Uuid, update: &Update) -> bool {
+    let Update::Primitive {address, new, ..} = update else {return false};
+    if address.uuid != region || address.field_keys.len() != 1 {return false}
+    match (address.field_keys[0], new) {
+        (VALUE_REGION_POSITION_KEY, FieldValue::Int32(pulses)) => curve.edit_region(region, |bound| bound.position = *pulses as f64),
+        (VALUE_REGION_DURATION_KEY, FieldValue::Int32(pulses)) => curve.edit_region(region, |bound| bound.duration = *pulses as f64),
+        (VALUE_REGION_LOOP_OFFSET_KEY, FieldValue::Int32(pulses)) => curve.edit_region(region, |bound| bound.loop_offset = *pulses as f64),
+        (VALUE_REGION_LOOP_DURATION_KEY, FieldValue::Int32(pulses)) => curve.edit_region(region, |bound| bound.loop_duration = *pulses as f64),
+        (VALUE_REGION_MUTE_KEY, FieldValue::Boolean(mute)) => curve.edit_region(region, |bound| bound.mute = *mute),
+        _ => false
+    }
 }
 
 /// A LIVE note signal the studio injects (TS `NoteSignal`): the on-screen keys / pads / MIDI input.
@@ -357,6 +374,7 @@ impl Engine {
         let sample_paths = core::mem::take(unsafe { SAMPLE_OBS.get() }); // recorded by host_observe_sample during init
         let soundfont_paths = core::mem::take(unsafe { SOUNDFONT_OBS.get() }); // recorded by host_observe_soundfont during init
         let field_paths = core::mem::take(unsafe { FIELD_OBS.get() }); // recorded by host_observe_field during init
+        let table_obs = core::mem::take(unsafe { TABLE_OBS.get() }); // recorded by host_observe_table during init
         let sidechain_paths = core::mem::take(unsafe { SIDECHAIN_BIND.get() }); // recorded by host_bind_sidechain during init
         // The device's LIVE-DATA broadcast binds (`host_bind_broadcast` during init): create each slot, register
         // it at the device address + declared path (TS `broadcaster.broadcastFloats(adapter.address.append(...))`),
@@ -364,7 +382,6 @@ impl Engine {
         let broadcast_binds = core::mem::take(unsafe { BROADCAST_BINDS.get() });
         let mut broadcast_slots: Vec<(u32, engine_env::telemetry::BroadcastSlot)> = Vec::with_capacity(broadcast_binds.len());
         for (id, path, len, package_type) in broadcast_binds {
-            let slot = engine_env::telemetry::broadcast_slot(len as usize);
             // Honor the type the device DECLARED (via `bind_broadcast` / `bind_broadcast_float` /
             // `bind_broadcast_ints`), not a length heuristic: a one-element FLOAT_ARRAY (the Maximizer's
             // reduction, read with `subscribeFloats`) must NOT collapse to a scalar FLOAT.
@@ -374,10 +391,15 @@ impl Engine {
                 crate::broadcast::PACKAGE_FLOAT => crate::broadcast::PACKAGE_FLOAT,
                 _ => crate::broadcast::PACKAGE_FLOAT_ARRAY
             };
+            // a Playfield pad's replica of a unit-level midi effect writes into the slot the editor reads
+            let shared = self.broadcasts.live_entry(device_uuid, &path, package_type)
+                .and_then(|entry| entry.owner().map(|slot| (slot, entry.active)))
+                .filter(|(slot, _)| slot.borrow().len() == len as usize);
+            let (slot, active) = shared.unwrap_or_else(|| (engine_env::telemetry::broadcast_slot(len as usize), false));
             self.broadcasts.register(device_uuid, &path, package_type, &slot);
             let ptr = slot.borrow().as_ptr() as u32;
             if let Some(entry) = unsafe { DEVICE_BROADCASTS.get() }.get_mut(id as usize) {
-                *entry = (ptr, false);
+                *entry = (ptr, active);
             }
             broadcast_slots.push((id, slot));
         }
@@ -430,8 +452,14 @@ impl Engine {
         } else {
             None
         };
+        let tables = if table_obs.is_empty() {
+            None
+        } else {
+            let signal = current_params_signal().unwrap_or_else(|| invalidate.clone());
+            Some(self.bind_tables(device_uuid, reg, state_ptr, table_obs, signal))
+        };
         sink.set_params(handles.clone(), armed);
-        DeviceParams {device_uuid, reg, state_ptr, sink, paths, handles, field_subs, collections, observe_subs, pointer_field_subs, sidechain_paths, param_hub_sub, sample_hub_sub, sample_subs, records, broadcast_slots, groove_slots}
+        DeviceParams {device_uuid, reg, state_ptr, sink, paths, handles, field_subs, collections, observe_subs, pointer_field_subs, sidechain_paths, param_hub_sub, sample_hub_sub, sample_subs, records, tables, broadcast_slots, groove_slots}
     }
 
     /// Wire each field a device asked to observe. A PLAIN observation (`observe_field`, `target_key == 0`):
@@ -630,10 +658,19 @@ impl Engine {
                 Box::new(move |_graph, _update| enabled_invalidate())));
             // A bound region's / clip's own field edit — a move, a duration change, a MUTE toggle — re-binds
             // the snapshot (the event CURVES stay live via ValueCollection).
+            let edit_signal = current_params_signal().unwrap_or_else(|| invalidate.clone());
             for rebind_uuid in rebind_uuids {
                 let rebind_invalidate = invalidate.clone();
+                let edited_signal = edit_signal.clone();
+                let curve = track.clone();
                 subs.push(self.graph.subscribe_vertex(Propagation::Parent, Address::box_of(rebind_uuid),
-                    Box::new(move |_graph, _update| rebind_invalidate())));
+                    Box::new(move |_graph, update| {
+                        if curve.as_ref().is_some_and(|curve| edit_bound_region(curve, rebind_uuid, update)) {
+                            edited_signal();
+                        } else {
+                            rebind_invalidate();
+                        }
+                    })));
             }
         }
         collections.append(&mut track_collections);
@@ -769,6 +806,9 @@ impl Engine {
             }
             if let Some(records) = params.records {
                 self.teardown_script_records(records);
+            }
+            if let Some(tables) = params.tables {
+                self.teardown_tables(tables);
             }
             for collection in params.collections {
                 collection.terminate(&mut self.graph);

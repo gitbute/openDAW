@@ -9,11 +9,13 @@ import {
     AutotuneDeviceBox,
     CompressorDeviceBox,
     ConvolverDeviceBox,
+    CorrodeDeviceBox,
     CrusherDeviceBox,
     DattorroReverbDeviceBox,
     DelayDeviceBox,
     FoldDeviceBox,
     FrequencySplitBox,
+    MidSideCompositeBox,
     GateDeviceBox,
     MaximizerDeviceBox,
     NeuralAmpDeviceBox,
@@ -21,6 +23,8 @@ import {
     PitchDeviceBox,
     RevampDeviceBox,
     ScaleMatrixDeviceBox,
+    ChordKeysDeviceBox,
+    EuclidDeviceBox,
     ReverbDeviceBox,
     SpielwerkDeviceBox,
     StereoCompositeBox,
@@ -39,32 +43,40 @@ import {InstrumentFactories} from "@opendaw/studio-adapters"
 import {AudioEffects, Instruments, MIDIEffects} from "../../Api"
 
 export type MIDIEffectBox =
-    | ArpeggioDeviceBox | PitchDeviceBox | NoteFilterDeviceBox | ScaleMatrixDeviceBox | VelocityDeviceBox | ZeitgeistDeviceBox
+    | ArpeggioDeviceBox | PitchDeviceBox | NoteFilterDeviceBox | ScaleMatrixDeviceBox | ChordKeysDeviceBox | EuclidDeviceBox | VelocityDeviceBox | ZeitgeistDeviceBox
     | SpielwerkDeviceBox | WclapMidiEffectBox
 
 export type AudioEffectBox =
-    | AutotuneDeviceBox | CompressorDeviceBox | ConvolverDeviceBox | CrusherDeviceBox | DattorroReverbDeviceBox
+    | AutotuneDeviceBox | CompressorDeviceBox | ConvolverDeviceBox | CorrodeDeviceBox | CrusherDeviceBox | DattorroReverbDeviceBox
     | DelayDeviceBox | FoldDeviceBox | GateDeviceBox | MaximizerDeviceBox | NeuralAmpDeviceBox | RevampDeviceBox
     | ReverbDeviceBox | StereoToolDeviceBox | TidalDeviceBox | VocoderDeviceBox | WaveshaperDeviceBox
-    | WerkstattDeviceBox | AudioEffectCompositeBox | StereoCompositeBox | FrequencySplitBox | AudioSinkDeviceBox
+    | WerkstattDeviceBox | AudioEffectCompositeBox | StereoCompositeBox | MidSideCompositeBox | FrequencySplitBox | AudioSinkDeviceBox
     | WclapDeviceBox
 
 export namespace DeviceBoxes {
     const STEREO_ENTRY_COUNT = 2
+    const MID_SIDE_ENTRY_COUNT = 2
     const FREQUENCY_SPLIT_ENTRY_COUNT = 4
 
     export const MIDIEffectLabels: Record<keyof MIDIEffects, string> = {
-        Arpeggio: "Arpeggio", Pitch: "Pitch", NoteFilter: "Note Filter", ScaleMatrix: "Scale Matrix", Velocity: "Velocity",
+        Arpeggio: "Arpeggio",
+        Pitch: "Pitch",
+        NoteFilter: "Filter",
+        ScaleMatrix: "Scale Matrix",
+        ChordKeys: "Chord Keys",
+        Euclid: "Euclid",
+        Velocity: "Velocity",
         Zeitgeist: "Zeitgeist",
         Spielwerk: "Spielwerk", WclapMidi: "WebCLAP"
     }
 
     export const AudioEffectLabels: Record<keyof AudioEffects, string> = {
-        Autotune: "Autotune", Compressor: "Compressor", Convolver: "Convolver", Crusher: "Crusher",
+        Autotune: "Autotune", Compressor: "Compressor", Convolver: "Convolver", Corrode: "Corrode", Crusher: "Crusher",
         DattorroReverb: "Dattorro Reverb", Delay: "Delay", Fold: "Fold", Gate: "Gate", Maximizer: "Maximizer",
         NeuralAmp: "Tone3000", Revamp: "Revamp", Reverb: "Reverb", StereoTool: "Stereo Tool", Tidal: "Tidal",
         Vocoder: "Vocoder", Waveshaper: "Waveshaper", Werkstatt: "Werkstatt", Composite: "FX Composite",
-        StereoSplit: "Stereo Split", FrequencySplit: "Frequency Split", Sink: "Sink", Wclap: "WebCLAP"
+        StereoSplit: "Stereo Split", MidSideSplit: "Mid/Side Split", FrequencySplit: "Frequency Split", Sink: "Sink",
+        Wclap: "WebCLAP"
     }
 
     export const midiEffectKeyOf = (boxName: string): keyof MIDIEffects => {
@@ -73,6 +85,8 @@ export namespace DeviceBoxes {
             case "PitchDeviceBox": return "Pitch"
             case "NoteFilterDeviceBox": return "NoteFilter"
             case "ScaleMatrixDeviceBox": return "ScaleMatrix"
+            case "ChordKeysDeviceBox": return "ChordKeys"
+            case "EuclidDeviceBox": return "Euclid"
             case "VelocityDeviceBox": return "Velocity"
             case "ZeitgeistDeviceBox": return "Zeitgeist"
             case "SpielwerkDeviceBox": return "Spielwerk"
@@ -86,6 +100,7 @@ export namespace DeviceBoxes {
             case "AutotuneDeviceBox": return "Autotune"
             case "CompressorDeviceBox": return "Compressor"
             case "ConvolverDeviceBox": return "Convolver"
+            case "CorrodeDeviceBox": return "Corrode"
             case "CrusherDeviceBox": return "Crusher"
             case "DattorroReverbDeviceBox": return "DattorroReverb"
             case "DelayDeviceBox": return "Delay"
@@ -102,6 +117,7 @@ export namespace DeviceBoxes {
             case "WerkstattDeviceBox": return "Werkstatt"
             case "AudioEffectCompositeBox": return "Composite"
             case "StereoCompositeBox": return "StereoSplit"
+            case "MidSideCompositeBox": return "MidSideSplit"
             case "FrequencySplitBox": return "FrequencySplit"
             case "AudioSinkDeviceBox": return "Sink"
             case "WclapDeviceBox": return "Wclap"
@@ -114,12 +130,25 @@ export namespace DeviceBoxes {
             case "VaporisateurDeviceBox": return "Vaporisateur"
             case "PlayfieldDeviceBox": return "Playfield"
             case "NanoDeviceBox": return "Nano"
+            case "SamplerDeviceBox": return "Sampler"
             case "SoundfontDeviceBox": return "Soundfont"
             case "MIDIOutputDeviceBox": return "MIDIOutput"
             case "TapeDeviceBox": return "Tape"
             case "NeonDeviceBox": return "Neon"
             case "TubularDeviceBox": return "Tubular"
+            case "SurgeonDeviceBox": return "Surgeon"
+            case "OpenDrumKickDeviceBox": return "OpenDrumKick"
+            case "OpenDrumSnareDeviceBox": return "OpenDrumSnare"
+            case "OpenDrumClapDeviceBox": return "OpenDrumClap"
+            case "OpenDrumTomDeviceBox": return "OpenDrumTom"
+            case "OpenDrumRimDeviceBox": return "OpenDrumRim"
+            case "OpenDrumHatDeviceBox": return "OpenDrumHat"
+            case "OpenDrumShakerDeviceBox": return "OpenDrumShaker"
+            case "OpenDrumCymbalDeviceBox": return "OpenDrumCymbal"
+            case "OpenDrumBellDeviceBox": return "OpenDrumBell"
+            case "OpenDrumPercDeviceBox": return "OpenDrumPerc"
             case "CubedDeviceBox": return "Cubed"
+            case "GuitarDeviceBox": return "Guitar"
             case "ApparatDeviceBox": return "Apparat"
             case "InstrumentCompositeBox": return "InstrumentComposite"
             case "KorpusDeviceBox": return "Korpus"
@@ -129,20 +158,24 @@ export namespace DeviceBoxes {
     }
 
     export const isMIDIEffectBox = (boxName: string): boolean =>
-        ["ArpeggioDeviceBox", "PitchDeviceBox", "NoteFilterDeviceBox", "ScaleMatrixDeviceBox", "VelocityDeviceBox", "ZeitgeistDeviceBox",
+        ["ArpeggioDeviceBox", "PitchDeviceBox", "NoteFilterDeviceBox", "ScaleMatrixDeviceBox", "ChordKeysDeviceBox", "EuclidDeviceBox", "VelocityDeviceBox", "ZeitgeistDeviceBox",
             "SpielwerkDeviceBox", "WclapMidiEffectBox"]
             .includes(boxName)
 
     export const isAudioEffectBox = (boxName: string): boolean =>
-        ["AutotuneDeviceBox", "CompressorDeviceBox", "ConvolverDeviceBox", "CrusherDeviceBox",
+        ["AutotuneDeviceBox", "CompressorDeviceBox", "ConvolverDeviceBox", "CorrodeDeviceBox", "CrusherDeviceBox",
             "DattorroReverbDeviceBox", "DelayDeviceBox", "FoldDeviceBox", "GateDeviceBox", "MaximizerDeviceBox",
             "NeuralAmpDeviceBox", "RevampDeviceBox", "ReverbDeviceBox", "StereoToolDeviceBox", "TidalDeviceBox",
             "VocoderDeviceBox", "WaveshaperDeviceBox", "WerkstattDeviceBox", "AudioEffectCompositeBox",
-            "StereoCompositeBox", "FrequencySplitBox", "AudioSinkDeviceBox", "WclapDeviceBox"].includes(boxName)
+            "StereoCompositeBox", "MidSideCompositeBox", "FrequencySplitBox", "AudioSinkDeviceBox",
+            "WclapDeviceBox"].includes(boxName)
 
     export const isInstrumentBox = (boxName: string): boolean =>
-        ["VaporisateurDeviceBox", "PlayfieldDeviceBox", "NanoDeviceBox", "SoundfontDeviceBox",
-            "MIDIOutputDeviceBox", "TapeDeviceBox", "NeonDeviceBox", "TubularDeviceBox", "CubedDeviceBox", "ApparatDeviceBox",
+        ["VaporisateurDeviceBox", "PlayfieldDeviceBox", "NanoDeviceBox", "SamplerDeviceBox", "SoundfontDeviceBox",
+            "MIDIOutputDeviceBox", "TapeDeviceBox", "NeonDeviceBox", "TubularDeviceBox", "SurgeonDeviceBox", "CubedDeviceBox", "GuitarDeviceBox", "ApparatDeviceBox",
+            "OpenDrumKickDeviceBox", "OpenDrumSnareDeviceBox", "OpenDrumClapDeviceBox", "OpenDrumTomDeviceBox",
+            "OpenDrumRimDeviceBox", "OpenDrumHatDeviceBox", "OpenDrumShakerDeviceBox", "OpenDrumCymbalDeviceBox",
+            "OpenDrumBellDeviceBox", "OpenDrumPercDeviceBox",
             "InstrumentCompositeBox", "KorpusDeviceBox", "WclapInstrumentBox"]
             .includes(boxName)
 
@@ -189,6 +222,19 @@ export namespace DeviceBoxes {
                     box.label.setValue(label)
                     box.index.setValue(index)
                     box.host.refer(host)
+                })
+            case "ChordKeys":
+                return ChordKeysDeviceBox.create(boxGraph, UUID.generate(), box => {
+                    box.label.setValue(label)
+                    box.index.setValue(index)
+                    box.host.refer(host)
+                })
+            case "Euclid":
+                return EuclidDeviceBox.create(boxGraph, UUID.generate(), box => {
+                    box.label.setValue(label)
+                    box.index.setValue(index)
+                    box.host.refer(host)
+                    box.seed.setValue(Math.floor(Math.random() * 0x7FFF0000))
                 })
             case "Velocity":
                 return VelocityDeviceBox.create(boxGraph, UUID.generate(), box => {
@@ -238,6 +284,12 @@ export namespace DeviceBoxes {
                 })
             case "Convolver":
                 return ConvolverDeviceBox.create(boxGraph, UUID.generate(), box => {
+                    box.label.setValue(label)
+                    box.index.setValue(index)
+                    box.host.refer(host)
+                })
+            case "Corrode":
+                return CorrodeDeviceBox.create(boxGraph, UUID.generate(), box => {
                     box.label.setValue(label)
                     box.index.setValue(index)
                     box.host.refer(host)
@@ -368,6 +420,15 @@ export namespace DeviceBoxes {
                     box.host.refer(host)
                 })
                 Arrays.create(entryIndex => createCompositeEntry(boxGraph, composite.entries, entryIndex), STEREO_ENTRY_COUNT)
+                return composite
+            }
+            case "MidSideSplit": {
+                const composite = MidSideCompositeBox.create(boxGraph, UUID.generate(), box => {
+                    box.label.setValue(label)
+                    box.index.setValue(index)
+                    box.host.refer(host)
+                })
+                Arrays.create(entryIndex => createCompositeEntry(boxGraph, composite.entries, entryIndex), MID_SIDE_ENTRY_COUNT)
                 return composite
             }
             case "FrequencySplit": {

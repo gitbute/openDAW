@@ -66,14 +66,19 @@ export namespace PreferencesPageLabels {
             label: "Editing",
             fields: {
                 "overlapping-regions-behaviour": "Overlapping regions behaviour",
-                "show-clipboard-menu": "Show clipboard menu (Cut, Copy, Paste)",
-                "new-instrument-note-region": "Create and edit a note region for a new instrument"
+                "show-clipboard-menu": "Show clipboard menu (Cut, Copy, Paste)"
             }
         },
         "webclap": {
             label: "WebCLAP",
             fields: {
                 "default-zoom": "Default plugin window zoom"
+            }
+        },
+        "device-browser": {
+            label: "Device Browser",
+            fields: {
+                "auto-load-limit": "Auto load up to (MB, 0 loads everything)"
             }
         },
         "debug": {

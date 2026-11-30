@@ -24,14 +24,19 @@ const picRustflags = [
 ].join(" ")
 const deviceToolchain = process.env.DEVICE_TOOLCHAIN ?? "nightly"
 const deviceCrates = [
-    "device-korpus", "device-cubed", "device-autotune", "device-revamp", "device-pitch", "device-note-filter",
-    "device-scale-matrix", "device-arpeggio", "device-zeitgeist", "device-tidal", "device-vaporisateur",
-    "device-neon", "device-tubular", "device-nano", "device-delay", "device-playfield-sample", "device-gate",
-    "device-werkstatt", "device-apparat", "device-spielwerk", "device-waveshaper", "device-crusher", "device-fold",
-    "device-stereo-tool", "device-velocity", "device-maximizer", "device-compressor", "device-reverb",
-    "device-dattorro-reverb", "device-convolver", "device-soundfont", "device-vocoder", "device-neural-amp",
-    "device-wclap", "device-wclap-instrument", "device-wclap-midi",
+    "device-tuner", "device-korpus", "device-guitar", "device-cubed", "device-autotune", "device-revamp",
+    "device-pitch", "device-note-filter", "device-scale-matrix", "device-chord-keys", "device-euclid",
+    "device-arpeggio", "device-zeitgeist", "device-tidal", "device-vaporisateur", "device-neon", "device-tubular",
+    "device-surgeon", "device-opendrum-kick", "device-opendrum-perc", "device-opendrum-bell",
+    "device-opendrum-cymbal", "device-opendrum-shaker", "device-opendrum-hat", "device-opendrum-rim",
+    "device-opendrum-tom", "device-opendrum-clap", "device-opendrum-snare", "device-nano", "device-sampler",
+    "device-delay", "device-playfield-sample", "device-gate", "device-werkstatt", "device-apparat",
+    "device-spielwerk", "device-waveshaper", "device-crusher", "device-corrode", "device-fold", "device-stereo-tool",
+    "device-velocity", "device-maximizer", "device-compressor", "device-reverb", "device-dattorro-reverb",
+    "device-convolver", "device-soundfont", "device-vocoder", "device-neural-amp", "device-wclap",
+    "device-wclap-instrument", "device-wclap-midi",
 ]
+const standaloneModules = ["stretch_wasm", "opendrum_wasm"]
 const wasmOptFeatures = [
     "--enable-bulk-memory", "--enable-mutable-globals", "--enable-simd", "--enable-sign-ext",
     "--enable-nontrapping-float-to-int", "--enable-multivalue", "--enable-reference-types",
@@ -55,6 +60,7 @@ const main = () => {
         "-C", "link-arg=--import-memory", "-C", "link-arg=--import-table", ...sharedLinkArgs, "-C", "strip=debuginfo"],
         {RUSTFLAGS: simd})
     run("cargo", ["build", "-p", "stretch-wasm", "--release", "--target", target], {RUSTFLAGS: simd})
+    run("cargo", ["build", "-p", "opendrum-wasm", "--release", "--target", target], {RUSTFLAGS: simd})
 
     for (const crate of deviceCrates) {
         run("cargo", [
@@ -62,7 +68,7 @@ const main = () => {
         ], {RUSTFLAGS: picRustflags})
     }
 
-    const modules = ["engine", "stretch_wasm", ...deviceCrates.map(crate => crate.replaceAll("-", "_"))]
+    const modules = ["engine", ...standaloneModules, ...deviceCrates.map(crate => crate.replaceAll("-", "_"))]
     if (wasmOptAvailable()) {
         for (const module of modules) {
             const input = path.join(output, `${module}.wasm`)
@@ -86,9 +92,10 @@ const main = () => {
     const destination = path.join(root, "packages", "studio", "core-wasm", "dist", "wasm")
     const plugins = path.join(destination, "plugins")
     mkdirSync(plugins, {recursive: true})
-    copyFileSync(path.join(output, "engine.wasm"), path.join(destination, "engine.wasm"))
-    copyFileSync(path.join(output, "stretch_wasm.wasm"), path.join(destination, "stretch_wasm.wasm"))
-    for (const module of modules.slice(2)) {
+    for (const module of ["engine", ...standaloneModules]) {
+        copyFileSync(path.join(output, `${module}.wasm`), path.join(destination, `${module}.wasm`))
+    }
+    for (const module of modules.slice(1 + standaloneModules.length)) {
         copyFileSync(path.join(output, `${module}.wasm`), path.join(plugins, `${module}.wasm`))
     }
     console.log("built: engine.wasm + stretch_wasm.wasm + stock devices + werkstatt/apparat/spielwerk")

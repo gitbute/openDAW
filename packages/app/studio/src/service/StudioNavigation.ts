@@ -6,9 +6,10 @@ import {ProjectProfileService} from "@/service/ProjectProfileService"
 
 // Deep links that open a project are consumed: the back button must not land on them again and re-open it.
 // Every other page (script editor, graph, ...) stays reachable with the back button.
-const ConsumedRoutes: ReadonlyArray<string> = ["/open-bundle", "/open-project", "/join"]
+const ConsumedRoutes: ReadonlyArray<string> = ["/open-bundle", "/open-stage", "/open-project", "/join"]
 
 export const DevicePreviewRoute = "/device-preview"
+export const DemoModeRoute = "/demo-mode"
 
 // The project profile is the single source of truth: project open ⇔ "/create" + a studio screen,
 // no project ⇔ "/" + dashboard. Other routes are plain pages and leave everything untouched.
@@ -66,7 +67,7 @@ export class StudioNavigation {
     onProjectOpened(): void {
         this.#screen.setValue("default")
         const route = RouteLocation.get()
-        if (route.path === DevicePreviewRoute) {return}
+        if (route.path === DevicePreviewRoute || route.path === DemoModeRoute) {return}
         if (ConsumedRoutes.some(prefix => route.path.startsWith(prefix))) {
             route.replaceWith("/create")
         } else {

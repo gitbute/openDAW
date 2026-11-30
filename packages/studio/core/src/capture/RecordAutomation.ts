@@ -1,6 +1,6 @@
-import {int, Option, quantizeCeil, quantizeFloor, SortedSet, Terminable, unitValue, UUID} from "@opendaw/lib-std"
+import {Class, int, isInstanceOf, Option, quantizeCeil, quantizeFloor, SortedSet, Terminable, unitValue, UUID} from "@opendaw/lib-std"
 import {Interpolation, ppqn, PPQN} from "@opendaw/lib-dsp"
-import {Address} from "@opendaw/lib-box"
+import {Address, Box, BoxGraph} from "@opendaw/lib-box"
 import {TrackBox, ValueEventBox, ValueEventCollectionBox, ValueRegionBox} from "@opendaw/studio-boxes"
 import {
     AutomatableParameterFieldAdapter,
@@ -51,6 +51,32 @@ export namespace RecordAutomation {
         // The new lane only joins its collection on commit, so take the adapter straight from the box.
         return Option.wrap(project.boxAdapters
             .adapterFor(tracks.create(TrackType.Value, adapter.field), TrackBoxAdapter))
+    }
+
+    const findCurrent = <B extends Box>(boxGraph: BoxGraph, box: Box, clazz: Class<B>): Option<B> =>
+        boxGraph.findBox(box.address.uuid).flatMap(found => isInstanceOf(found, clazz) ? Option.wrap(found) : Option.None)
+
+    // Undo restores a deleted take as new instances under the same uuids (1174), a take gone for good ends its recording.
+    const resolve = (
+        {boxGraph, boxAdapters}: Project,
+        activeRecordings: SortedSet<Address, RecordingState>,
+        state: RecordingState
+    ): Option<RecordingState> => {
+        if (state.regionBox.isAttached()) {return Option.wrap(state)}
+        const regionBox = findCurrent(boxGraph, state.regionBox, ValueRegionBox)
+        const collectionBox = findCurrent(boxGraph, state.collectionBox, ValueEventCollectionBox)
+        const lastEventBox = findCurrent(boxGraph, state.lastEventBox, ValueEventBox)
+        const trackBox = regionBox.flatMap(box => box.regions.targetVertex)
+            .flatMap(vertex => isInstanceOf(vertex.box, TrackBox) ? Option.wrap(vertex.box) : Option.None)
+        if (regionBox.isEmpty() || collectionBox.isEmpty() || lastEventBox.isEmpty() || trackBox.isEmpty()) {
+            activeRecordings.removeByKey(state.adapter.address)
+            return Option.None
+        }
+        state.regionBox = regionBox.unwrap()
+        state.collectionBox = collectionBox.unwrap()
+        state.lastEventBox = lastEventBox.unwrap()
+        state.trackBoxAdapter = boxAdapters.adapterFor(trackBox.unwrap(), TrackBoxAdapter)
+        return Option.wrap(state)
     }
 
     const createRegion = (
@@ -216,17 +242,16 @@ export namespace RecordAutomation {
         loopTo: ppqn
     ): void => {
         const editing = project.recordingSession.editing
+        const durationOf = (state: RecordingState): ppqn => Math.max(PPQN.SemiQuaver,
+            quantizeCeil(Math.min(loopEnabled ? loopTo - state.startPosition : Infinity,
+                currentPosition - state.startPosition), PPQN.SemiQuaver))
+        const changed = activeRecordings.values().filter(state =>
+            state.regionBox.isAttached() && durationOf(state) !== state.regionBox.duration.getValue())
+        if (changed.length === 0) {return}
         editing.modify(() => {
-            for (const state of activeRecordings.values()) {
-                if (!state.regionBox.isAttached()) {continue}
+            for (const state of changed) {
                 const oldDuration = state.regionBox.duration.getValue()
-                const maxDuration = loopEnabled
-                    ? loopTo - state.startPosition
-                    : Infinity
-                const newDuration = Math.max(PPQN.SemiQuaver,
-                    quantizeCeil(
-                        Math.min(maxDuration, currentPosition - state.startPosition),
-                        PPQN.SemiQuaver))
+                const newDuration = durationOf(state)
                 if (newDuration > oldDuration) {
                     RegionClipResolver.fromRange(
                         state.trackBoxAdapter,
@@ -289,30 +314,39 @@ export namespace RecordAutomation {
         const activeRecordings: SortedSet<Address, RecordingState> =
             Address.newSet<RecordingState>(state => state.adapter.address)
         let lastPosition: ppqn = engine.position.getValue()
+        // a write that takes effect later opens its take at the bar it was made in, or where the last region ends
+        const deferredStart = (track: TrackBoxAdapter, position: ppqn): ppqn => track.regions.collection.asArray()
+            .reduce((start, region) => region.complete <= position ? Math.max(start, region.complete) : start,
+                project.timelineBoxAdapter.signatureTrack.floorToBar(position))
         // Latch: any write while recording opens the take, and only the transport (or a loop wrap) ever closes
         // it. The producer stays out of it, so a knob, a MIDI controller and a checkbox all record alike.
-        const handleWrite = ({adapter, previousUnitValue}: ParameterWriteEvent): void => {
+        const handleWrite = ({adapter, previousUnitValue, position: writtenAt}: ParameterWriteEvent): void => {
             if (!engine.isRecording.getValue()) {return}
             const position = engine.position.getValue()
+            const at = Math.max(position, writtenAt.unwrapOrElse(position))
             const value = adapter.getUnitValue()
             const existingState = activeRecordings.opt(adapter.address)
+                .flatMap(state => resolve(project, activeRecordings, state))
             if (existingState.isEmpty()) {
                 editing.modify(() => {
                     const trackOpt = findOrCreateTrack(ctx, adapter)
                     if (trackOpt.isEmpty()) {return}
-                    const startPos = quantizeFloor(position, PPQN.SemiQuaver)
+                    const deferred = at > position
+                    const startPos = deferred ? deferredStart(trackOpt.unwrap(), position) : quantizeFloor(position, PPQN.SemiQuaver)
                     const floating = adapter.valueMapping.floating()
-                    const state = createRegion(
-                        ctx, trackOpt.unwrap(), adapter, startPos, previousUnitValue, value, floating)
+                    const state = createRegion(ctx, trackOpt.unwrap(), adapter, startPos, previousUnitValue,
+                        deferred ? previousUnitValue : value, floating)
+                    if (deferred) {handleWriteUpdate(project, state, at, value)}
                     activeRecordings.add(state)
                 })
             } else {
-                editing.modify(() => handleWriteUpdate(project, existingState.unwrap(), position, value), false)
+                editing.modify(() => handleWriteUpdate(project, existingState.unwrap(), at, value), false)
             }
         }
         const handlePosition = (): void => {
             if (!engine.isRecording.getValue()) {return}
             if (activeRecordings.size() === 0) {return}
+            for (const state of [...activeRecordings.values()]) {resolve(project, activeRecordings, state)}
             const currentPosition = engine.position.getValue()
             const loopEnabled = timelineBox.loopArea.enabled.getValue()
             const loopFrom = timelineBox.loopArea.from.getValue()
@@ -327,8 +361,9 @@ export namespace RecordAutomation {
             if (activeRecordings.size() === 0) {return}
             const finalPosition = engine.position.getValue()
             editing.modify(() => {
-                for (const state of activeRecordings.values()) {
-                    finalizeState(project, state, finalPosition)
+                for (const state of [...activeRecordings.values()]) {
+                    resolve(project, activeRecordings, state)
+                        .ifSome(current => finalizeState(project, current, finalPosition))
                 }
             })
         }

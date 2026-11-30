@@ -20,6 +20,8 @@ import {
     AudioTrack,
     NoteEvent,
     NoteEventProps,
+    NoteGroup,
+    NoteGroupMode,
     NoteRegion,
     NoteRegionProps,
     NoteTrack,
@@ -82,6 +84,7 @@ export class NoteRegionImpl extends RegionFacade<NoteRegionBox> implements NoteR
     get events(): ReadonlyArray<NoteEvent> {return this.noteEvents.list()}
     addEvent(props?: NoteEventProps): NoteEvent {return this.noteEvents.add(props)}
     addEvents(events: ReadonlyArray<NoteEventProps>): ReadonlyArray<NoteEvent> {return this.noteEvents.addAll(events)}
+    groupEvents(events: ReadonlyArray<NoteEvent>, mode?: NoteGroupMode): NoteGroup {return this.noteEvents.group(events, mode)}
     clearEvents(): void {this.noteEvents.clear()}
 }
 
@@ -135,6 +138,9 @@ export class AudioRegionImpl extends RegionFacade<AudioRegionBox> implements Aud
 export type AnyRegionImpl = NoteRegionImpl | AudioRegionImpl | ValueRegionImpl
 
 export namespace Regions {
+    export const isBox = (box: Box): boolean =>
+        box instanceof NoteRegionBox || box instanceof AudioRegionBox || box instanceof ValueRegionBox
+
     export const wrap = (context: Context, box: Box): AnyRegionImpl => {
         if (box instanceof NoteRegionBox) {return NoteRegionImpl.wrap(context, box)}
         if (box instanceof AudioRegionBox) {return AudioRegionImpl.wrap(context, box)}

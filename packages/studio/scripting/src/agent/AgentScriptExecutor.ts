@@ -4,11 +4,14 @@ import {AudioData} from "@opendaw/lib-dsp"
 import {UpdateTask} from "@opendaw/lib-box"
 import {BoxIO} from "@opendaw/studio-boxes"
 import {
-    AnyAudioEffect, AnyAudioUnit, AnyDevice, AnyInstrument, AnyMIDIEffect, Api, Apparat, AudioEffectHost, AudioEffects, Instruments, MIDIEffects, Project, Sample, Soundfont,
-    SpielwerkEffect, StockAudioEffectKey, StockInstrumentKey, StockMIDIEffectKey, Tubular, WclapEffect, WclapInstrument,
-    WclapMIDIEffect, WerkstattEffect
+    AnyAudioEffect, AnyAudioUnit, AnyDevice, AnyInstrument, AnyMIDIEffect, Api, Apparat, AudioEffectHost, AudioEffects,
+    DialogField, DialogSpec, DialogValues, Instruments, MIDIEffects, Project, Sample, Soundfont, SpielwerkEffect,
+    StockAudioEffectKey, StockInstrumentKey, StockMIDIEffectKey, Tubular, WclapEffect, WclapInstrument, WclapMIDIEffect,
+    WerkstattEffect
 } from "../Api"
-import {MixdownRequest, ScriptAddition, ScriptHostProtocol, ScriptPreset, ScriptWclapAnswer, ScriptWclapQuery} from "../ScriptHostProtocol"
+import {
+    DialogValue, MixdownRequest, ScriptAddition, ScriptHostProtocol, ScriptPreset, ScriptWclapAnswer, ScriptWclapQuery
+} from "../ScriptHostProtocol"
 import {ScriptExecutionContext} from "../ScriptExecutionProtocol"
 import {ScriptRunner} from "../ScriptRunner"
 import {ApiImpl} from "../impl/ApiImpl"
@@ -42,6 +45,9 @@ class AgentScriptSession implements ScriptHostProtocol {
     hasProject(): Promise<boolean> {return this.#remote.hasProject()}
     fetchProject(): Promise<{ buffer: ArrayBuffer, name: string }> {return this.#remote.fetchProject()}
     async showInfo(headline: string, message: string): Promise<void> {this.#logs.push(`[showInfo] ${headline}: ${message}`)}
+    showDialog(): Promise<Nullable<ReadonlyArray<DialogValue>>> {
+        return Promise.reject(new Error("agent scripts cannot show dialogs, pass values directly"))
+    }
     addSample(data: AudioData, name: string, bpm?: number): Promise<Sample> {return this.#remote.addSample(data, name, bpm)}
     listSamples(): Promise<ReadonlyArray<Sample>> {return this.#remote.listSamples()}
     renderMixdown(buffer: ArrayBufferLike, request: MixdownRequest): Promise<AudioData> {
@@ -116,6 +122,9 @@ class AgentApi implements Api {
         return this.#project
     }
     showInfo(headline: string, message: string): Promise<void> {return this.#api.showInfo(headline, message)}
+    showDialog<const F extends Record<string, DialogField>>(dialog: DialogSpec<F>): Promise<Nullable<DialogValues<F>>> {
+        return this.#api.showDialog(dialog)
+    }
     addSample(data: AudioData, name: string, bpm?: number): Promise<Sample> {return this.#api.addSample(data, name, bpm)}
     listSamples(): Promise<ReadonlyArray<Sample>> {return this.#api.listSamples()}
     saveFile(data: ArrayBuffer | ArrayBufferView, fileName: string, mimeType?: string): Promise<void> {

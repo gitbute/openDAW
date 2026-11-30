@@ -82,7 +82,8 @@ struct DeviceReg {
     // the hub of `ScriptBufferBox` children (`@buffer` data), delivered through the same `data_changed`; 0 = none
     buffer_collection_field: u16,
     data_changed_index: u32,
-    release_all_index: u32 // slot of a MIDI effect's `release_all` export; 0 if none
+    release_all_index: u32, // slot of a MIDI effect's `release_all` export; 0 if none
+    table_changed_index: u32 // slot of the device's `table_changed` export (observed tables); 0 if none
 }
 
 /// A registered COMPOSITE box type (e.g. Playfield): a device box that hosts a CHILD COLLECTION of its own
@@ -126,7 +127,14 @@ pub(crate) struct CompositeSpec {
     // strip runs a `ChannelStripProcessor` between the child's output and the sum. Playfield's slot keys
     // are 50 / 51.
     pub(crate) child_volume_key: u16,
-    pub(crate) child_pan_key: u16
+    pub(crate) child_pan_key: u16,
+    pub(crate) cell_key_key: u16 // a cell's `key` (0 = no pad routing, see `pad_route`)
+}
+
+impl CompositeSpec {
+    pub(crate) fn routes_pads(&self) -> bool {
+        self.cell_key_key != 0
+    }
 }
 
 /// How an effect composite hands its INPUT to its entries. `Broadcast` gives every entry the same signal (the
@@ -137,7 +145,8 @@ pub(crate) struct CompositeSpec {
 pub(crate) enum Distributor {
     Broadcast = 0,
     Stereo = 1,
-    Frequency = 2
+    Frequency = 2,
+    MidSide = 3
 }
 
 impl Distributor {
@@ -145,6 +154,7 @@ impl Distributor {
         match value {
             1 => Self::Stereo,
             2 => Self::Frequency,
+            3 => Self::MidSide,
             _ => Self::Broadcast
         }
     }
@@ -171,6 +181,7 @@ pub(crate) struct EffectCompositeSpec {
     pub(crate) pan_key: u16,                 // the entry's pan (bipolar); 0 = none (its strip stays centred)
     pub(crate) mute_key: u16,                // the entry's mute (automatable; an entry has no `enabled`)
     pub(crate) solo_key: u16,                // the entry's solo (resolved across siblings, like the mixer's)
+    pub(crate) send_key: u16,                // the entry's send: gates the entry's INPUT; 0 = none (always open)
     pub(crate) dry_key: u16,                 // the composite's dry gain (dB); 0 for a midi composite
     pub(crate) wet_key: u16,                 // the composite's wet gain (dB); 0 for a midi composite
     pub(crate) input_tap_field: u16,         // the vertex a nested sidechain taps for the composite's INPUT; 0 = none
@@ -292,6 +303,50 @@ pub(crate) fn call_device_data_changed(data_changed_index: u32, state_ptr: u32, 
     native_data_changed::record(data_changed_index, state_ptr, collection, values, records, fields);
     #[cfg(not(test))]
     let _ = (data_changed_index, state_ptr, collection, values, records, fields);
+}
+
+// Call a device's `table_changed(state_ptr, id, ptr, rows, columns)` export with the snapshot of an observed
+// table (`words` row-major, `rows * columns` long). Called only off-render (the unit reconcile).
+#[cfg(target_family = "wasm")]
+#[inline]
+pub(crate) fn call_device_table_changed(table_changed_index: u32, state_ptr: u32, id: u32, words: &[u32], rows: u32, columns: u32) {
+    if table_changed_index == 0 {
+        return;
+    }
+    let table_changed: extern "C" fn(u32, u32, u32, u32, u32) = unsafe { core::mem::transmute(table_changed_index as usize) };
+    table_changed(state_ptr, id, words.as_ptr() as u32, rows, columns);
+}
+#[cfg(not(target_family = "wasm"))]
+pub(crate) fn call_device_table_changed(table_changed_index: u32, state_ptr: u32, id: u32, words: &[u32], rows: u32, columns: u32) {
+    #[cfg(test)]
+    native_table_changed::record(table_changed_index, state_ptr, id, words, rows, columns);
+    #[cfg(not(test))]
+    let _ = (table_changed_index, state_ptr, id, words, rows, columns);
+}
+
+// Native TEST SEAM: what `call_device_table_changed` delivered.
+#[cfg(all(test, not(target_family = "wasm")))]
+pub(crate) mod native_table_changed {
+    use alloc::vec::Vec;
+    #[derive(Clone, Debug, PartialEq)]
+    pub(crate) struct Delivery {
+        pub(crate) state_ptr: u32,
+        pub(crate) id: u32,
+        pub(crate) rows: u32,
+        pub(crate) columns: u32,
+        pub(crate) words: Vec<u32>,
+        pub(crate) ptr: usize
+    }
+    std::thread_local! {
+        static DELIVERIES: core::cell::RefCell<Vec<Delivery>> = const { core::cell::RefCell::new(Vec::new()) };
+    }
+    pub(crate) fn record(_index: u32, state_ptr: u32, id: u32, words: &[u32], rows: u32, columns: u32) {
+        let delivery = Delivery {state_ptr, id, rows, columns, words: words.to_vec(), ptr: words.as_ptr() as usize};
+        DELIVERIES.with(|deliveries| deliveries.borrow_mut().push(delivery));
+    }
+    pub(crate) fn take() -> Vec<Delivery> {
+        DELIVERIES.with(|deliveries| core::mem::take(&mut *deliveries.borrow_mut()))
+    }
 }
 
 // Native TEST SEAM: what `call_device_data_changed` delivered.
@@ -420,8 +475,10 @@ pub(crate) mod broadcast;
 mod time_stretch;
 mod tempo_map;
 mod script_device;
+mod table;
 use audio_unit::{AudioUnitBinding, Members};
 mod composite;
+mod pad_route;
 mod effect_composite;
 
 mod param_automation;
@@ -746,6 +803,12 @@ shared_static! {
     static FIELD_OBS: Vec<FieldObs> = Vec::new();
 }
 
+// The table-observe recorder the `host_observe_table` export appends to. After `init` the engine watches each
+// hub and delivers its rows through the device's `table_changed` export. Its own cell (NOT `ENGINE`), as above.
+shared_static! {
+    static TABLE_OBS: Vec<table::TableObs> = Vec::new();
+}
+
 // The sidechain-bind recorder the `host_bind_sidechain` export appends to: each audio effect's sidechain
 // pointer FIELD-KEY path (e.g. the Gate's `side-chain` at `[30]`), in declaration order. After `init` the
 // engine resolves each to a source's output and feeds it in as an input PORT (id 2, 3, ...). Its own cell (NOT
@@ -834,7 +897,8 @@ enum PullLink {
     // `gate` is the child's SILENT flag (mute / not-soloed, TS `SampleProcessor.handleEvent`): while set, the
     // child's note STARTS are dropped (releases + chokes still pass, so held voices stop like TS).
     SlotRoute { upstream: SharedNoteEventSource, choke: Rc<[i32]>, gate: Rc<Cell<bool>> },
-    MidiFx { effect: Rc<PluginMidiEffect>, upstream: Rc<PullLink> }
+    MidiFx { effect: Rc<PluginMidiEffect>, upstream: Rc<PullLink> },
+    PadRoute { route: Rc<pad_route::PadRouter>, upstream: Rc<PullLink> }
 }
 
 impl PullLink {
@@ -847,6 +911,8 @@ impl PullLink {
                 Rc::ptr_eq(a, b) && a_choke[..] == b_choke[..] && Rc::ptr_eq(a_gate, b_gate),
             (PullLink::MidiFx {effect: a, upstream: a_upstream}, PullLink::MidiFx {effect: b, upstream: b_upstream}) =>
                 Rc::ptr_eq(a, b) && a_upstream.same(b_upstream),
+            (PullLink::PadRoute {route: a, upstream: a_upstream}, PullLink::PadRoute {route: b, upstream: b_upstream}) =>
+                Rc::ptr_eq(a, b) && a_upstream.same(b_upstream),
             _ => false
         }
     }
@@ -854,15 +920,25 @@ impl PullLink {
     fn holds(&self, effect: &Rc<PluginMidiEffect>) -> bool {
         match self {
             PullLink::MidiFx {effect: own, upstream} => Rc::ptr_eq(own, effect) || upstream.holds(effect),
+            PullLink::PadRoute {upstream, ..} => upstream.holds(effect),
             _ => false
         }
     }
 
     /// Every effect of this chain missing from `next` ends the notes it started, into `out`.
     pub(crate) fn release_leavers(&self, next: &PullLink, out: &mut Vec<EventRecord>) {
-        if let PullLink::MidiFx {effect, upstream} = self {
-            if !next.holds(effect) {effect.release_all(out)}
-            upstream.release_leavers(next, out);
+        match self {
+            PullLink::MidiFx {effect, upstream} => {
+                if !next.holds(effect) {effect.release_all(out)}
+                upstream.release_leavers(next, out);
+            }
+            PullLink::PadRoute {route, upstream} => {
+                let mut released: Vec<EventRecord> = Vec::new();
+                upstream.release_leavers(next, &mut released);
+                let count = route.route(&mut released);
+                out.extend_from_slice(&released[..count]);
+            }
+            _ => {}
         }
     }
 }
@@ -964,6 +1040,20 @@ pub(crate) fn pull_events_into(from: f64, to: f64, flags: u32, out: &mut [EventR
     let count = match link {
         Some(PullLink::Source(ref source)) => pull_from_source(source, from, to, flags, out),
         Some(PullLink::SlotRoute {ref upstream, ref choke, ref gate}) => pull_from_slot_route(upstream, choke, gate, from, to, flags, out),
+        Some(PullLink::PadRoute {route, upstream}) => {
+            {
+                let pull = unsafe { PULL.get() };
+                pull.current = Some((*upstream).clone());
+                pull.note_bits = None;
+            }
+            let count = pull_events_into(from, to, flags, out, out_ptr) as usize;
+            {
+                let pull = unsafe { PULL.get() };
+                pull.current = Some(PullLink::PadRoute {route: route.clone(), upstream});
+                pull.note_bits = consumer_bits.clone();
+            }
+            route.route(&mut out[..count]) as u32
+        }
         Some(PullLink::MidiFx {effect, upstream}) => {
             // Descend into the fx: swap in ITS params + clock-armed state + the upstream link, so the fx's own
             // `host_update_parameters` / `next_update_position` see the fx's automation and its upstream pull
@@ -1159,6 +1249,22 @@ pub extern "C" fn host_observe_field(path_ptr: u32, path_len: u32) -> u32 {
     obs.len() as u32 - 1
 }
 
+/// Host import a device calls from its `init` to observe the child boxes under one of its hubs as a table
+/// (`abi::observe_table`). Only RECORDS the hub path and the columns (into `TABLE_OBS`) and returns the id.
+/// Touches no `&mut Engine`, so it is safe from `init`.
+#[no_mangle]
+pub extern "C" fn host_observe_table(path_ptr: u32, path_len: u32, columns_ptr: u32, columns_len: u32) -> u32 {
+    let path = unsafe { core::slice::from_raw_parts(path_ptr as *const u16, path_len as usize) };
+    let columns = unsafe { core::slice::from_raw_parts(columns_ptr as *const abi::TableColumn, columns_len as usize) };
+    record_table_obs(path, columns)
+}
+
+fn record_table_obs(path: &[u16], columns: &[abi::TableColumn]) -> u32 {
+    let obs = unsafe { TABLE_OBS.get() };
+    obs.push(table::TableObs {path: path.to_vec(), columns: columns.to_vec()});
+    obs.len() as u32 - 1
+}
+
 /// Host import a device calls from its `init` to observe a POINTER field by its field-key PATH, tracking the
 /// TARGET box's STRING field `field_key`: on catch-up and every set / repoint / clear the engine resolves the
 /// target and delivers its string through `field_changed` (`FIELD_KIND_STRING`, empty = unbound). Shares the
@@ -1329,6 +1435,22 @@ pub extern "C" fn host_set_latency(frames: u32) {
 pub extern "C" fn host_update_parameters(position: f64, out_ptr: u32, max: u32) -> u32 {
     let out = unsafe { core::slice::from_raw_parts_mut(out_ptr as *mut ParamChange, max as usize) };
     update_parameters(position, out)
+}
+
+/// Host import a generating device calls for an automated parameter at a straight grid `position` the update
+/// clock has not reached: writes one `ParamChange` (the modulation as last handed out) and returns 1, or
+/// returns 0 when only the clock can resolve it (not automated, paused, lagged, under manual control, a clip).
+/// Pure, the diff state of `host_update_parameters` stays untouched.
+#[no_mangle]
+pub extern "C" fn host_parameter_at(id: u32, position: f64, out_ptr: u32) -> u32 {
+    let pull = unsafe { PULL.get() };
+    if !quantum_transporting() || pull.automation_lag > 0 {
+        return 0;
+    }
+    let Some(param) = pull.params.iter().find(|param| param.id == id) else { return 0 };
+    let Some((value, kind)) = param.automation_at(position) else { return 0 };
+    unsafe { *(out_ptr as usize as *mut ParamChange) = ParamChange {id, kind, value, modulation: param.last_modulation.get()}; }
+    1
 }
 
 fn update_parameters(position: f64, out: &mut [ParamChange]) -> u32 {
@@ -1607,6 +1729,8 @@ struct Engine {
     // The `playback.truncateNotesAtRegionEnd` preference (TS reads it live per block), shared with
     // every note sequencer via `bind_truncate_preference`.
     pub(crate) truncate_pref: Rc<Cell<bool>>,
+    // `TimelineBox.seed`, shared with every note sequencer via `bind_seed` (the chance decisions).
+    pub(crate) note_seed: Rc<Cell<u32>>,
     // Armed by a unit's SOLO field edit (and by any reconcile that changed routing): the next
     // reconcile pass re-resolves solo into per-strip forced_silent flags (TS Mixer.updateSolo).
     solo_dirty: Rc<Cell<bool>>,
@@ -1701,6 +1825,7 @@ impl Engine {
             clip_sequencer: Rc::new(RefCell::new(engine_env::clip_sequencer::ClipSequencer::new())),
             clip_read: engine_env::note_sequencer::ClipRead::Advance,
             truncate_pref: Rc::new(Cell::new(false)),
+            note_seed: Rc::new(Cell::new(0)),
             solo_dirty: Rc::new(Cell::new(false)),
             unit_changes: Rc::new(RefCell::new(Members::default())),
             dirty_units: Rc::new(RefCell::new(Vec::new())),
@@ -1745,13 +1870,19 @@ impl Engine {
         self.devices.push(DeviceReg {process_index, state_size, kind, init_index, parameter_changed_index, field_changed_index, sample_changed_index, soundfont_changed_index, reset_index, terminate_index,
             midi_effects_field: midi_effects_field as u16, audio_effects_field: audio_effects_field as u16,
             param_collection_field: param_collection_field as u16, sample_collection_field: sample_collection_field as u16,
-            sidechain_collection_field: 0, record_collection_field: 0, buffer_collection_field: 0, data_changed_index: 0, release_all_index: 0});
+            sidechain_collection_field: 0, record_collection_field: 0, buffer_collection_field: 0, data_changed_index: 0, release_all_index: 0, table_changed_index: 0});
         id
     }
 
     fn set_device_release_all(&mut self, device_id: u32, release_all_index: u32) {
         if let Some(reg) = self.devices.get_mut(device_id as usize) {
             reg.release_all_index = release_all_index;
+        }
+    }
+
+    fn set_device_table_changed(&mut self, device_id: u32, table_changed_index: u32) {
+        if let Some(reg) = self.devices.get_mut(device_id as usize) {
+            reg.table_changed_index = table_changed_index;
         }
     }
 
@@ -1789,10 +1920,10 @@ impl Engine {
     #[allow(clippy::too_many_arguments)] // one positional field key per composite facet, matching the loader
     fn register_composite(&mut self, box_type: String, children_field: u16, index_key: u16, exclude_key: u16,
                           cell_instrument_field: u16, cell_midi_field: u16, cell_audio_field: u16, child_enabled_key: u16,
-                          child_mute_key: u16, child_solo_key: u16, child_volume_key: u16, child_pan_key: u16) {
+                          child_mute_key: u16, child_solo_key: u16, child_volume_key: u16, child_pan_key: u16, cell_key_key: u16) {
         self.composites.push(CompositeSpec {box_type, children_field, index_key, exclude_key,
             cell_instrument_field, cell_midi_field, cell_audio_field, child_enabled_key, child_mute_key, child_solo_key,
-            child_volume_key, child_pan_key});
+            child_volume_key, child_pan_key, cell_key_key});
     }
 
     /// The composite spec for a box TYPE, if it is a registered composite host (else `None`, a leaf device).
@@ -1806,10 +1937,10 @@ impl Engine {
     #[allow(clippy::too_many_arguments)] // one positional field key per facet, matching the loader
     fn register_effect_composite(&mut self, box_type: String, kind: u8, distributor: Distributor, entries_field: u16,
                                  index_key: u16, chain_field: u16, label_key: u16, gain_key: u16, pan_key: u16,
-                                 mute_key: u16, solo_key: u16, dry_key: u16, wet_key: u16, input_tap_field: u16,
-                                 crossover_keys: [u16; 3]) {
+                                 mute_key: u16, solo_key: u16, send_key: u16, dry_key: u16, wet_key: u16,
+                                 input_tap_field: u16, crossover_keys: [u16; 3]) {
         self.effect_composites.push(EffectCompositeSpec {box_type, kind, distributor, entries_field, index_key,
-            chain_field, label_key, gain_key, pan_key, mute_key, solo_key, dry_key, wet_key, input_tap_field,
+            chain_field, label_key, gain_key, pan_key, mute_key, solo_key, send_key, dry_key, wet_key, input_tap_field,
             crossover_keys});
     }
 
@@ -2381,6 +2512,13 @@ impl Engine {
                 bpm.bpm.set(value)
             }
         });
+        // WASM CONTRACT: TimelineBox.seed = field key 32 (Int32, default 0), the seed of the chance decisions.
+        let seed = self.note_seed.clone();
+        self.graph.catchup_and_subscribe(Address::of(uuid, vec![32]), move |value| {
+            if let Some(value) = value.as_int32() {
+                seed.set(value as u32)
+            }
+        });
         // tempo automation on/off: TimelineBox.tempoTrack (22).enabled (20).
         let tempo_enabled = self.controls.clone();
         self.graph.catchup_and_subscribe(Address::of(uuid, vec![22, 20]), move |value| {
@@ -2500,7 +2638,7 @@ impl Engine {
     /// LfoModulatorBox: shape 10, rateSync 11, rateAbsolute 12, phase 13, exponent 15. StepsModulatorBox:
     /// count 10, rateSync 11, rateAbsolute 12, phase 13, smooth 15, direction 16, steps 20 (array of 64).
     /// MacroModulatorBox: value 10. RandomModulatorBox: loop 10, rateSync 11, rateAbsolute 12, phase 13,
-    /// smooth 15, seed 16, levels 17.
+    /// smooth 15, seed 16, levels 17, bias 18, focus 19.
     fn advance_modulation(&mut self) {
         let free_running = self.transport.free_running();
         let playing = self.transport.is_playing();
@@ -2634,7 +2772,11 @@ impl Engine {
                 (13, unipolar,
                     |state, value| if let ModulatorKind::Random(random) = &state.kind {random.phase.set(value)}),
                 (15, unipolar,
-                    |state, value| if let ModulatorKind::Random(random) = &state.kind {random.smooth.set(value)})
+                    |state, value| if let ModulatorKind::Random(random) = &state.kind {random.smooth.set(value)}),
+                (18, bipolar,
+                    |state, value| if let ModulatorKind::Random(random) = &state.kind {random.bias.set(value)}),
+                (19, unipolar,
+                    |state, value| if let ModulatorKind::Random(random) = &state.kind {random.focus.set(value)})
             ],
             _ => alloc::vec![
                 (10u16, Integer(LinearInteger {min: 0, max: 4}),
@@ -3162,6 +3304,7 @@ pub extern "C" fn init(sample_rate: f32) {
 #[no_mangle]
 pub extern "C" fn render() {
     unsafe {
+        SAMPLES.get().convert_floats();
         if let Some(engine) = ENGINE.get().as_mut() {
             engine.render(OUTPUT.get(), ANALYSIS.get(), ENGINE_STATE.get());
             engine.copy_monitor_outputs();
@@ -3777,6 +3920,16 @@ pub extern "C" fn device_set_record_collection(device_id: u32, record_field: u32
     }
 }
 
+/// Set the function-table slot of a registered device's `table_changed` export. Call after `device_register`, before `bind`.
+#[no_mangle]
+pub extern "C" fn device_set_table_changed(device_id: u32, table_changed_index: u32) {
+    unsafe {
+        if let Some(engine) = ENGINE.get().as_mut() {
+            engine.set_device_table_changed(device_id, table_changed_index);
+        }
+    }
+}
+
 /// Set the table slot of a registered MIDI effect's `release_all` export. Call after `device_register`, before `bind`.
 #[no_mangle]
 pub extern "C" fn device_set_release_all(device_id: u32, release_all_index: u32) {
@@ -3806,7 +3959,7 @@ pub extern "C" fn device_set_sidechain_collection_field(device_id: u32, field: u
 #[allow(clippy::too_many_arguments)]
 pub extern "C" fn composite_register(name_len: usize, children_field: u32, index_key: u32, exclude_key: u32,
                                      cell_instrument_field: u32, cell_midi_field: u32, cell_audio_field: u32, child_enabled_key: u32,
-                                     child_mute_key: u32, child_solo_key: u32, child_volume_key: u32, child_pan_key: u32) {
+                                     child_mute_key: u32, child_solo_key: u32, child_volume_key: u32, child_pan_key: u32, cell_key_key: u32) {
     unsafe {
         let engine = match ENGINE.get().as_mut() {
             Some(engine) => engine,
@@ -3816,7 +3969,7 @@ pub extern "C" fn composite_register(name_len: usize, children_field: u32, index
         if let Ok(name) = core::str::from_utf8(bytes) {
             engine.register_composite(String::from(name), children_field as u16, index_key as u16, exclude_key as u16,
                 cell_instrument_field as u16, cell_midi_field as u16, cell_audio_field as u16, child_enabled_key as u16,
-                child_mute_key as u16, child_solo_key as u16, child_volume_key as u16, child_pan_key as u16);
+                child_mute_key as u16, child_solo_key as u16, child_volume_key as u16, child_pan_key as u16, cell_key_key as u16);
         }
     }
 }
@@ -3828,8 +3981,8 @@ pub extern "C" fn composite_register(name_len: usize, children_field: u32, index
 #[allow(clippy::too_many_arguments)]
 pub extern "C" fn effect_composite_register(name_len: usize, kind: u32, distributor: u32, entries_field: u32,
                                             index_key: u32, chain_field: u32, label_key: u32, gain_key: u32,
-                                            pan_key: u32, mute_key: u32, solo_key: u32, dry_key: u32, wet_key: u32,
-                                            input_tap_field: u32, crossover1_key: u32, crossover2_key: u32,
+                                            pan_key: u32, mute_key: u32, solo_key: u32, send_key: u32, dry_key: u32,
+                                            wet_key: u32, input_tap_field: u32, crossover1_key: u32, crossover2_key: u32,
                                             crossover3_key: u32) {
     unsafe {
         let engine = match ENGINE.get().as_mut() {
@@ -3840,7 +3993,7 @@ pub extern "C" fn effect_composite_register(name_len: usize, kind: u32, distribu
         if let Ok(name) = core::str::from_utf8(bytes) {
             engine.register_effect_composite(String::from(name), kind as u8, Distributor::from_u32(distributor),
                 entries_field as u16, index_key as u16, chain_field as u16, label_key as u16, gain_key as u16,
-                pan_key as u16, mute_key as u16, solo_key as u16, dry_key as u16, wet_key as u16,
+                pan_key as u16, mute_key as u16, solo_key as u16, send_key as u16, dry_key as u16, wet_key as u16,
                 input_tap_field as u16,
                 [crossover1_key as u16, crossover2_key as u16, crossover3_key as u16]);
         }
@@ -3866,6 +4019,24 @@ pub extern "C" fn host_resolve_sample(handle: u32, out_ptr: u32) -> u32 {
         }
         None => 0
     }
+}
+
+/// As `host_resolve_sample` with f32 frames, 0 until the float copy of a 16 bit sample is complete.
+#[no_mangle]
+pub extern "C" fn host_resolve_sample_floats(handle: u32, out_ptr: u32) -> u32 {
+    match unsafe { SAMPLES.get() }.resolve_floats(handle) {
+        Some(sample_ref) => {
+            unsafe { *(out_ptr as *mut abi::SampleRef) = sample_ref; }
+            1
+        }
+        None => 0
+    }
+}
+
+/// How many values of 16 bit samples become floats per render block, `u32::MAX` for all at once (offline).
+#[no_mangle]
+pub extern "C" fn set_sample_float_budget(values: u32) {
+    unsafe { SAMPLES.get() }.set_float_budget(if values == u32::MAX {usize::MAX} else {values as usize});
 }
 
 /// Pop the next sample awaiting a load (the engine queued it on seeing an `AudioFileBox`): write its 16-byte
@@ -3894,6 +4065,12 @@ pub extern "C" fn sample_allocate(handle: u32, byte_len: u32) -> u32 {
 #[no_mangle]
 pub extern "C" fn sample_set_ready(handle: u32, frame_count: u32, channel_count: u32, sample_rate: f32) {
     unsafe { SAMPLES.get() }.set_ready(handle, frame_count, channel_count, sample_rate);
+}
+
+/// As `sample_set_ready`, for planes the loader wrote as 16 bit PCM (2 bytes per frame and channel).
+#[no_mangle]
+pub extern "C" fn sample_set_ready_i16(handle: u32, frame_count: u32, channel_count: u32, sample_rate: f32) {
+    unsafe { SAMPLES.get() }.set_ready_as(handle, frame_count, channel_count, sample_rate, abi::SAMPLE_FORMAT_I16);
 }
 
 /// Resolve a soundfont handle for a device DURING render: write a `SoundfontRef` (ptr + len) to `out_ptr` and

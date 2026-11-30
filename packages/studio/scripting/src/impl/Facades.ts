@@ -12,7 +12,7 @@ import {
     MIDIOutputParameterBox,
     ModulationBox,
     NoteEventBox,
-    PlayfieldSampleBox,
+    NoteEventGroupBox,
     RandomModulatorBox,
     StepsModulatorBox,
     TrackBox,
@@ -36,7 +36,7 @@ import {GrooveImpls} from "./Grooves"
 import {ModulationImpl, ModulatorImpls} from "./Modulators"
 import {TrackImpls} from "./timeline/Tracks"
 import {MarkerImpl} from "./timeline/Markers"
-import {NoteEventImpl, ValueEventImpl} from "./timeline/Events"
+import {NoteEventImpl, NoteGroupImpl, ValueEventImpl} from "./timeline/Events"
 
 export namespace Facades {
     const pointerNamed = (box: Box, name: string): Optional<PointerField> =>
@@ -67,11 +67,12 @@ export namespace Facades {
     export const forBox = (context: Context, box: Box): Nullable<object> => {
         if (box instanceof AudioUnitBox) {return AudioUnitImpls.wrap(context, box)}
         if (box instanceof AudioBusBox) {return AudioUnitImpls.wrap(context, audioUnitBoxOf(box))}
-        if (InstrumentImpls.isBox(box)) {return InstrumentImpls.wrap(context, box)}
-        if (MIDIEffectImpls.isBox(box)) {return MIDIEffectImpls.wrap(context, box)}
-        if (AudioEffectImpls.isBox(box)) {return AudioEffectImpls.wrap(context, box)}
-        if (box instanceof PlayfieldSampleBox) {return PlayfieldSlotImpl.wrap(context, box)}
-        if (box instanceof InstrumentCompositeCellBox) {return InstrumentCompositeLayerImpl.wrap(context, box)}
+        if (InstrumentImpls.isBox(box) || InstrumentImpls.isUnsupportedBox(box)) {return InstrumentImpls.wrap(context, box)}
+        if (MIDIEffectImpls.isBox(box) || MIDIEffectImpls.isUnsupportedBox(box)) {return MIDIEffectImpls.wrap(context, box)}
+        if (AudioEffectImpls.isBox(box) || AudioEffectImpls.isUnsupportedBox(box)) {return AudioEffectImpls.wrap(context, box)}
+        if (box instanceof InstrumentCompositeCellBox) {
+            return PlayfieldSlotImpl.isSlot(box) ? PlayfieldSlotImpl.wrap(context, box) : InstrumentCompositeLayerImpl.wrap(context, box)
+        }
         if (box instanceof AudioEffectCompositeCellBox) {return AudioEffectCompositeEntryImpl.wrap(context, box)}
         if (box instanceof AuxSendBox) {return SendImpl.wrap(context, box)}
         if (box instanceof WerkstattParameterBox) {return ScriptParameterImpl.wrap(context, box)}
@@ -87,6 +88,7 @@ export namespace Facades {
         if (box instanceof TrackBox) {return TrackImpls.wrap(context, box)}
         if (box instanceof MarkerBox) {return MarkerImpl.wrap(context, box)}
         if (box instanceof NoteEventBox) {return NoteEventImpl.wrap(context, box)}
+        if (box instanceof NoteEventGroupBox) {return NoteGroupImpl.wrap(context, box)}
         if (box instanceof ValueEventBox) {return ValueEventImpl.wrap(context, box)}
         return null
     }

@@ -22,7 +22,7 @@
     "smoke": "vite-node scripts/smoke.ts"
   },
   "dependencies": {
-    "@opendaw/lib-std": "^0.0.89"
+    "@opendaw/lib-std": "^0.0.90"
   },
   "devDependencies": {
     "@opendaw/eslint-config": "^0.0.28",

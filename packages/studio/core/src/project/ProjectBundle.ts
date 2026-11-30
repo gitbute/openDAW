@@ -1,4 +1,4 @@
-import {asDefined, Exec, isDefined, Option, panic, Progress, RuntimeNotifier, UUID} from "@opendaw/lib-std"
+import {asDefined, Exec, isAbsent, isDefined, Option, panic, Progress, RuntimeNotifier, UUID} from "@opendaw/lib-std"
 import {AudioFileBox, SoundfontFileBox} from "@opendaw/studio-boxes"
 import {SampleLoader, SoundfontLoader} from "@opendaw/studio-adapters"
 import {Promises} from "@opendaw/lib-runtime"
@@ -37,11 +37,13 @@ export namespace ProjectBundle {
         const soundfontFileBoxes = project.boxGraph.boxes().filter(box => box instanceof SoundfontFileBox)
         const wclaps = asDefined(zip.folder(WclapStorage.Folder), "Could not create folder wclap")
         // locally imported WebCLAP bundles (`opfs:` urls) travel with the project, public urls are re-fetched
-        const wclapIds = Array.from(new Set(project.boxGraph.boxes()
+        const localWclapBoxes = project.boxGraph.boxes()
             .filter(WclapBoxes.is)
-            .map(box => box.url.getValue())
-            .filter(WclapStorage.isLocal)
-            .map(WclapStorage.idOf)))
+            .filter(box => WclapStorage.isLocal(box.url.getValue()))
+        const wclapIds = Array.from(new Set(localWclapBoxes.map(box => WclapStorage.idOf(box.url.getValue()))))
+        const wclapPlugins = (id: string) => Array.from(new Map(localWclapBoxes
+            .filter(box => WclapStorage.idOf(box.url.getValue()) === id)
+            .map(box => [box.clapId.getValue(), {clapId: box.clapId.getValue(), name: box.label.getValue()}])).values())
         const missingWclaps: Array<string> = []
         const blob = await Promise.all([
             ...wclapIds.map(async id => {
@@ -52,6 +54,8 @@ export namespace ProjectBundle {
                 }
                 const folder = asDefined(wclaps.folder(id), "Could not create folder for wclap bundle")
                 folder.file(WclapStorage.FileName, archive.value, {binary: true})
+                // names for readers of the bundle (the community lists them), openDAW itself ignores the file
+                folder.file(WclapStorage.MetaFileName, JSON.stringify({plugins: wclapPlugins(id)}))
             }),
             ...audioFileBoxes
                 .map(async ({address: {uuid}}, index) => {
@@ -86,7 +90,8 @@ export namespace ProjectBundle {
 
     export const decode = async (env: ProjectEnv,
                                  arrayBuffer: ArrayBuffer,
-                                 openProfileUUID?: UUID.Bytes): Promise<ProjectProfile> => {
+                                 openProfileUUID?: UUID.Bytes,
+                                 remixOf?: string): Promise<ProjectProfile> => {
         const {status, value: JSZip, error} = await ExternalLib.JSZip()
         if (status === "rejected") {
             console.warn(error)
@@ -99,27 +104,28 @@ export namespace ProjectBundle {
         }
         const bundleUUID = UUID.validateBytes(await asDefined(zip.file("uuid")).async("uint8array"))
         console.debug(UUID.toString(bundleUUID), openProfileUUID ? UUID.toString(openProfileUUID) : "none")
-        if (isDefined(openProfileUUID) && UUID.equals(openProfileUUID, bundleUUID)) {
+        if (isAbsent(remixOf) && isDefined(openProfileUUID) && UUID.equals(openProfileUUID, bundleUUID)) {
             return panic("Project is already open")
         }
         console.debug("loading samples...")
         const promises: Array<Promise<void>> = []
+        const writeMissing = (root: string, path: string, file: JSZip.JSZipObject): Promise<void> =>
+            Workers.Opfs.exists(`${root}/${path}`).then(async present => {
+                if (present) {return}
+                await Workers.Opfs.write(`${root}/${path}`, new Uint8Array(await file.async("arraybuffer")))
+            })
         const samples = zip.folder("samples")
         if (isDefined(samples)) {
             samples.forEach((path, file) => {
                 if (file.dir) {return}
-                promises.push(file.async("arraybuffer")
-                    .then(arrayBuffer => Workers.Opfs
-                        .write(`${SampleStorage.Folder}/${path}`, new Uint8Array(arrayBuffer))))
+                promises.push(writeMissing(SampleStorage.Folder, path, file))
             })
         }
         const soundfonts = zip.folder("soundfonts")
         if (isDefined(soundfonts)) {
             soundfonts.forEach((path, file) => {
                 if (file.dir) {return}
-                promises.push(file.async("arraybuffer")
-                    .then(arrayBuffer => Workers.Opfs
-                        .write(`${SoundfontStorage.Folder}/${path}`, new Uint8Array(arrayBuffer))))
+                promises.push(writeMissing(SoundfontStorage.Folder, path, file))
             })
         }
         const wclaps = zip.folder(WclapStorage.Folder)
@@ -138,7 +144,10 @@ export namespace ProjectBundle {
         const meta = ProjectMeta.fromJSON(JSON.parse(await asDefined(zip.file(ProjectPaths.ProjectMetaFile)).async("text")))
         const coverFile = zip.file(ProjectPaths.ProjectCoverFile)
         const cover: Option<ArrayBuffer> = Option.wrap(await coverFile?.async("arraybuffer"))
-        return new ProjectProfile(bundleUUID, project, meta, cover)
+        if (isAbsent(remixOf)) {return new ProjectProfile(bundleUUID, project, meta, cover)}
+        meta.remixOf = remixOf
+        delete meta.radioToken
+        return new ProjectProfile(UUID.generate(), project, meta, cover)
     }
 
     const pipeSampleLoaderInto = async (loader: SampleLoader, zip: JSZip): Promise<void> => {
@@ -146,7 +155,7 @@ export namespace ProjectBundle {
             const path = `${SampleStorage.Folder}/${UUID.toString(loader.uuid)}`
             const meta = await Promises.tryCatch(Workers.Opfs.read(`${path}/meta.json`))
             if (meta.status === "resolved") {
-                zip.file("audio.wav", await Workers.Opfs.read(`${path}/audio.wav`), {binary: true})
+                zip.file("audio.wav", await SampleStorage.get().readAudio(loader.uuid), {binary: true})
                 zip.file("peaks.bin", await Workers.Opfs.read(`${path}/peaks.bin`), {binary: true})
                 zip.file("meta.json", meta.value)
                 return

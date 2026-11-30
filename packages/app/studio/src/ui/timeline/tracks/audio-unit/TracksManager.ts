@@ -8,19 +8,22 @@ import {
     isDefined,
     isNotNull,
     Lifecycle,
+    MutableObservableOption,
     NumberComparator,
     ObservableOption,
     Option,
+    Predicate,
     SortedSet,
     Terminable,
     Terminator,
     UUID
 } from "@opendaw/lib-std"
+import {TimeSelection} from "@/ui/timeline/TimeSelection"
 import {Dragging} from "@opendaw/lib-dom"
 import {
-    AudioCompositeAdapter, AudioEffectCompositeCellBoxAdapter, AudioUnitBoxAdapter, AudioUnitInputAdapter, ColorCodes,
-    IndexComparator, IndexedBoxAdapter, IndexedBoxAdapterCollection, InstrumentCompositeBoxAdapter,
-    InstrumentCompositeCellBoxAdapter, ModulatorBoxAdapter, PlayfieldDeviceBoxAdapter, PlayfieldSampleBoxAdapter,
+    AudioCompositeAdapter, AudioEffectCompositeCellBoxAdapter, AudioRegionBoxAdapter, AudioUnitBoxAdapter,
+    AudioUnitInputAdapter, ColorCodes, IndexComparator, IndexedBoxAdapter, IndexedBoxAdapterCollection,
+    InstrumentCompositeBoxAdapter, InstrumentCompositeCellBoxAdapter, ModulatorBoxAdapter, PlayfieldDeviceBoxAdapter,
     TrackBoxAdapter, TrackType
 } from "@opendaw/studio-adapters"
 import {AudioUnitBox} from "@opendaw/studio-boxes"
@@ -41,6 +44,7 @@ import {TrackOrder} from "@/ui/timeline/tracks/audio-unit/TrackOrder"
 import {TrackGrouping} from "@/ui/timeline/tracks/audio-unit/TrackGrouping"
 import {UnitLane} from "@/ui/timeline/tracks/audio-unit/UnitLane.tsx"
 import {RegionModifier} from "@/ui/timeline/tracks/audio-unit/regions/RegionModifier.ts"
+import {AudioFadeReveal} from "@/ui/timeline/tracks/audio-unit/regions/AudioFadeReveal.ts"
 
 type AudioUnitEntry = {
     uuid: UUID.Bytes
@@ -66,6 +70,8 @@ export interface TrackFactory {
 
 export class TracksManager implements Terminable {
     readonly groupClipSelection: GroupClipSelection
+    readonly hoveredAudioRegion: MutableObservableOption<AudioRegionBoxAdapter>
+    readonly fadeReveal: AudioFadeReveal
     readonly #service: StudioService
     readonly #project: Project
     readonly #scrollContainer: Element
@@ -104,6 +110,8 @@ export class TracksManager implements Terminable {
         this.#factory = factory
 
         this.#terminator = new Terminator()
+        this.hoveredAudioRegion = this.#terminator.own(new MutableObservableOption<AudioRegionBoxAdapter>())
+        this.fadeReveal = this.#terminator.own(new AudioFadeReveal(this.hoveredAudioRegion))
         this.groupClipSelection = this.#terminator.own(new GroupClipSelection(service.project))
         this.#audioUnits = UUID.newSet(({uuid}) => uuid)
         this.#modulators = UUID.newSet(({uuid}) => uuid)
@@ -217,6 +225,49 @@ export class TracksManager implements Terminable {
 
     numTracks(): int {return this.tracks().length}
 
+    timeTracks(selection: TimeSelection): ReadonlyArray<TrackBoxAdapter> {
+        const visible = new Set<TrackContext>(this.tracks())
+        const {spanKeys, isCoveredUnit} = this.#covered(selection)
+        return this.#tracks.values().filter(track => spanKeys.hasKey(track.trackBoxAdapter.uuid)
+            || (!visible.has(track) && track.audioUnitBoxAdapter.mapOr(isCoveredUnit, false)))
+            .map(({trackBoxAdapter}) => trackBoxAdapter)
+    }
+
+    timeUnits(selection: TimeSelection): ReadonlyArray<AudioUnitBoxAdapter> {
+        const {isCoveredUnit} = this.#covered(selection)
+        return this.#audioUnits.values().map(({adapter}) => adapter).filter(isCoveredUnit)
+    }
+
+    #covered({rows}: TimeSelection): Readonly<{
+        spanKeys: SortedSet<UUID.Bytes, UUID.Bytes>, isCoveredUnit: Predicate<AudioUnitBoxAdapter>
+    }> {
+        const timeRows = this.timeRows()
+        const first = timeRows.findIndex(({key}) => rows.hasKey(key))
+        const last = timeRows.findLastIndex(({key}) => rows.hasKey(key))
+        const span = first === -1 ? Arrays.empty<TimeSelection.Row>() : timeRows.slice(first, last + 1)
+        const spanKeys = UUID.newSet<UUID.Bytes>(uuid => uuid)
+        span.forEach(({key}) => spanKeys.add(key))
+        const coveredUnits = UUID.newSet<UUID.Bytes>(uuid => uuid)
+        span.forEach(({key}) => this.#tracks.opt(key).match({
+            none: () => coveredUnits.add(key),
+            some: track => track.audioUnitBoxAdapter.ifSome(({uuid}) => coveredUnits.add(uuid))
+        }))
+        const {rows: unitRows} = this.#service.project.audioUnitLayout.snapshot
+        const isCoveredUnit = (unit: AudioUnitBoxAdapter): boolean => coveredUnits.hasKey(unit.uuid)
+            || (unitRows.find(row => row.unit === unit.box)?.ancestors
+                .some(ancestor => coveredUnits.hasKey(ancestor.address.uuid)) ?? false)
+        return {spanKeys, isCoveredUnit}
+    }
+
+    timeRows(): ReadonlyArray<TimeSelection.Row> {
+        return this.#flatLayout().rows.flatMap(({content}): ReadonlyArray<TimeSelection.Row> => {
+            if (content.kind === "track") {return [{key: content.track.trackBoxAdapter.uuid, element: content.track.element}]}
+            if (content.kind === "modulator-header") {return Arrays.empty()}
+            const owner = this.#audioUnits.values().find(entry => entry.synthetic.contains(content.element))
+            return isDefined(owner) ? [{key: owner.uuid, element: content.element}] : Arrays.empty()
+        })
+    }
+
     terminate(): void {
         this.#terminated = true
         this.#audioUnits.clear()
@@ -231,6 +282,7 @@ export class TracksManager implements Terminable {
         const {rootBoxAdapter} = project
         return Terminable.many(
             project.audioUnitLayout.value.subscribe(() => this.#invalidateOrder()),
+            this.#service.timeline.revealAudioUnit.subscribe(uuid => requestAnimationFrame(() => this.#reveal(uuid))),
             project.audioUnitSelection.subscribe({
                 onSelected: () => this.#refreshSelectionRows(),
                 onDeselected: () => this.#refreshSelectionRows()
@@ -398,7 +450,7 @@ export class TracksManager implements Terminable {
     }
 
     // Any device add / remove / re-index anywhere in a unit's chains changes automation-track grouping, so the
-    // timeline order must re-sort. Recurses into composite cells and Playfield slots (their chains re-sort too).
+    // timeline order must re-sort. Recurses into composite cells (their chains re-sort too).
     #watchDeviceChain<ADAPTER extends IndexedBoxAdapter, POINTER extends Pointers>(
         lifecycle: Terminator, collection: IndexedBoxAdapterCollection<ADAPTER, POINTER>): void {
         const watchers = UUID.newSet<{uuid: UUID.Bytes, lifecycle: Terminator}>(({uuid}) => uuid)
@@ -414,11 +466,6 @@ export class TracksManager implements Terminable {
                     adapter.midiEffects.ifSome(chain => this.#watchDeviceChain(deviceLifecycle, chain))
                     adapter.audioEffects.ifSome(chain => this.#watchDeviceChain(deviceLifecycle, chain))
                     this.#watchLayers(deviceLifecycle, adapter.input.adapter())
-                } else if (adapter instanceof PlayfieldDeviceBoxAdapter) {
-                    this.#watchDeviceChain(deviceLifecycle, adapter.samples)
-                } else if (adapter instanceof PlayfieldSampleBoxAdapter) {
-                    adapter.midiEffects.ifSome(chain => this.#watchDeviceChain(deviceLifecycle, chain))
-                    adapter.audioEffects.ifSome(chain => this.#watchDeviceChain(deviceLifecycle, chain))
                 }
                 this.#invalidateOrder()
             },
@@ -436,12 +483,25 @@ export class TracksManager implements Terminable {
         lifecycle.own(instrument.catchupAndSubscribe(option => {
             instrumentLifecycle.terminate()
             option.ifSome(adapter => {
-                if (adapter instanceof InstrumentCompositeBoxAdapter) {
+                if (adapter instanceof InstrumentCompositeBoxAdapter || adapter instanceof PlayfieldDeviceBoxAdapter) {
                     this.#watchDeviceChain(instrumentLifecycle, adapter.cells)
                 }
             })
             this.#invalidateOrder()
         }))
+    }
+
+    #reveal(uuid: UUID.Bytes): void {
+        if (this.#terminated) {return}
+        this.#audioUnits.opt(uuid).ifSome(({unitTracks}) => {
+            const view = this.#scrollContainer.getBoundingClientRect()
+            const {top, bottom} = unitTracks.getBoundingClientRect()
+            if (top < view.top) {
+                this.#scrollModel.position += top - view.top
+            } else if (bottom > view.bottom) {
+                this.#scrollModel.position += Math.min(bottom - view.bottom, top - view.top)
+            }
+        })
     }
 
     #invalidateOrder(): void {

@@ -7,8 +7,10 @@ import {BoxGraph, UpdateTask} from "@opendaw/lib-box"
 import {BoxIO} from "@opendaw/studio-boxes"
 import {ProjectSkeleton, Sample} from "@opendaw/studio-adapters"
 import {AudioContexts, Project, SampleStorage} from "@opendaw/studio-core"
-import {MixdownRequest, ScriptHostProtocol} from "@opendaw/studio-scripting"
+import {MixdownRequest, ScriptHost, ScriptHostProtocol} from "@opendaw/studio-scripting"
+import scriptWorkerUrl from "@opendaw/studio-scripting/ScriptWorker.js?worker&url"
 import type {StudioService} from "@/service/StudioService"
+import {ScriptFormDialog} from "@/script/ScriptFormDialog"
 import {ScriptEdits} from "./ScriptEdits"
 import {ScriptMixdown} from "./ScriptMixdown"
 import {ScriptSampleLedger} from "./ScriptSampleLedger"
@@ -22,7 +24,7 @@ const acceptTypes = (fileName: string, mimeType: string): Optional<Array<FilePic
     return [{description: mimeType, accept: {[mimeType]: [extension]}}]
 }
 
-type Resources = Omit<ScriptHostProtocol, "openProject" | "applyUpdates" | "showInfo" | "addSample" | "renderMixdown">
+type Resources = Omit<ScriptHostProtocol, "openProject" | "applyUpdates" | "showInfo" | "showDialog" | "addSample" | "renderMixdown">
 
 const resources = (service: StudioService): Resources => ({
     ...ScriptAssetHost.create(service),
@@ -44,8 +46,11 @@ const resources = (service: StudioService): Resources => ({
 })
 
 export namespace StudioScriptHost {
+    // Scripts in a worker (code editor, upstream's agent connection) against the studio host below
+    export const create = (service: StudioService): ScriptHost => new ScriptHost(protocol(service), scriptWorkerUrl)
+
     // The code editor's host: opens or edits the studio project, then shows it.
-    export const create = (service: StudioService): ScriptHostProtocol => {
+    export const protocol = (service: StudioService): ScriptHostProtocol => {
         const pendingSamples = UUID.newSet<UUID.Bytes>(uuid => uuid)
         return {
             ...resources(service),
@@ -96,7 +101,8 @@ export namespace StudioScriptHost {
                         RouteLocation.get().navigateTo("/create")
                     }
                 }),
-            showInfo: (headline: string, message: string): Promise<void> => RuntimeNotifier.info({headline, message})
+            showInfo: (headline: string, message: string): Promise<void> => RuntimeNotifier.info({headline, message}),
+            showDialog: request => ScriptFormDialog.show(request)
         }
     }
 
@@ -112,6 +118,7 @@ export namespace StudioScriptHost {
             openProject: (): void => panic("Headless scripts cannot open projects"),
             applyUpdates: (): void => panic("Headless scripts return their edits to the caller"),
             showInfo: async (): Promise<void> => {},
+            showDialog: async (): Promise<never> => panic("agent scripts cannot show dialogs, pass values directly"),
             addSample: async (data: AudioData, name: string, bpm?: number): Promise<Sample> => {
                 const arrayBuffer = WavFile.encodeFloats(data)
                 return ledger.add(arrayBuffer, uuid => service.sampleService.importFile({uuid, name, bpm, arrayBuffer}))

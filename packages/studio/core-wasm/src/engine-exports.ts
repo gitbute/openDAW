@@ -5,6 +5,18 @@ import {EngineNotice, SignalGraph, SignalGraphEdge, SignalGraphNode} from "@open
 // worklet, the offline perf renderer, and the studio's wasm engine processor).
 import {decodeUtf8} from "./utf8"
 
+// WASM CONTRACT: `abi::SampleRef` (frames_ptr, frame_count, channel_count, sample_rate, format) and its formats.
+export const SAMPLE_REF_BYTES = 20
+
+type FloatResolver = {
+    host_resolve_sample(handle: number, outPtr: number): number
+    host_resolve_sample_floats?(handle: number, outPtr: number): number
+}
+
+// the frames as f32 for readers that hand samples on as floats, 0 until a 16 bit sample has its float copy
+export const resolveFloats = (engine: FloatResolver, handle: number, outPtr: number): number =>
+    engine.host_resolve_sample_floats?.(handle, outPtr) ?? engine.host_resolve_sample(handle, outPtr)
+
 // WASM CONTRACT: mirrors abi FIELD_KIND_* (crates/abi/src/lib.rs), the numeric kinds `override_device_field` takes.
 export enum FieldKind {Int = 0, Float = 1, Bool = 2}
 
@@ -21,11 +33,12 @@ export type EngineExports = {
     device_set_sidechain_collection_field: (deviceId: number, field: number) => void
     device_set_release_all: (deviceId: number, releaseAllIndex: number) => void
     device_set_record_collection: (deviceId: number, recordField: number, bufferField: number, dataChangedIndex: number) => void
+    device_set_table_changed: (deviceId: number, tableChangedIndex: number) => void
     // Register a composite box type (a box hosting a child collection of its own instruments): the composite
     // box-type UTF-8 name is written into the input buffer (nameLen bytes) first, then its child collection's
     // host field key + the child index/routing key are passed. Mirrors device_set_box_type.
-    composite_register: (nameLen: number, childrenField: number, indexKey: number, excludeKey: number, cellInstrumentField: number, cellMidiField: number, cellAudioField: number, childEnabledKey: number, childMuteKey: number, childSoloKey: number, childVolumeKey: number, childPanKey: number) => void
-    effect_composite_register: (nameLen: number, kind: number, distributor: number, entriesField: number, indexKey: number, chainField: number, labelKey: number, gainKey: number, panKey: number, muteKey: number, soloKey: number, dryKey: number, wetKey: number, inputTapField: number, crossover1Key: number, crossover2Key: number, crossover3Key: number) => void
+    composite_register: (nameLen: number, childrenField: number, indexKey: number, excludeKey: number, cellInstrumentField: number, cellMidiField: number, cellAudioField: number, childEnabledKey: number, childMuteKey: number, childSoloKey: number, childVolumeKey: number, childPanKey: number, cellKeyKey: number) => void
+    effect_composite_register: (nameLen: number, kind: number, distributor: number, entriesField: number, indexKey: number, chainField: number, labelKey: number, gainKey: number, panKey: number, muteKey: number, soloKey: number, sendKey: number, dryKey: number, wetKey: number, inputTapField: number, crossover1Key: number, crossover2Key: number, crossover3Key: number) => void
     input_ptr: () => number
     input_capacity: () => number
     input_reserve: (len: number) => number // ensure the input scratch holds `len`, grow if needed, return its (current) ptr
@@ -76,7 +89,7 @@ export type EngineExports = {
     suspend_automation: () => void
     // EFFECTS monitoring (TS EngineCommands.updateMonitoringMap): `set_monitoring_map` reads `count`
     // records of [unit uuid 16][left ch i32 LE][right ch i32 LE] (right -1 = mono) from the input scratch;
-    // the worklet stages live input channels at `monitor_input_ptr` (8 x 128 f32, channel-planar) BEFORE
+    // the worklet stages live input channels at `monitor_input_ptr` (16 x 128 f32, channel-planar) BEFORE
     // each render and forwards each mapped unit's strip output from `monitor_output_ptr` on its 2nd output.
     set_monitoring_map: (count: number) => void
     monitor_input_ptr: () => number
@@ -145,6 +158,7 @@ export type EngineExports = {
     // position after a pulse (or +Infinity when the device has no automation), so the render fragments at it.
     host_bind_parameter: (pathPtr: number, pathLen: number) => number
     host_update_parameters: (position: number, outPtr: number, max: number) => number
+    host_parameter_at: (id: number, position: number, outPtr: number) => number
     host_first_update_position: (at: number) => number
     host_next_update_position: (after: number) => number
     // Route F (samples). A device imports `host_resolve_sample` from `env` to resolve a sample handle to its
@@ -166,6 +180,9 @@ export type EngineExports = {
     // Observe a device's POINTER field and deliver the TARGET box's string field through `field_changed`
     // (the NeuralAmp's model JSON on its NeuralAmpModelBox); shares the `host_observe_field` id space.
     host_observe_target_string: (pathPtr: number, pathLen: number, fieldKey: number) => number
+    // Observe the child boxes under one of a device's hubs as a table of 32-bit words, delivered through
+    // `table_changed` (the Sampler's zones, groups and modulation slots).
+    host_observe_table: (pathPtr: number, pathLen: number, columnsPtr: number, columnsLen: number) => number
     // Route B/C (audio input ports). A device imports these: `host_bind_sidechain` declares a sidechain port by
     // its pointer field-key path (returns the port id 2+); `host_resolve_input` resolves a port id to its
     // stereo buffer during render (id 1 the through-signal).
@@ -184,6 +201,9 @@ export type EngineExports = {
     sample_take_request: (outPtr: number) => number
     sample_allocate: (handle: number, byteLength: number) => number
     sample_set_ready: (handle: number, frameCount: number, channelCount: number, sampleRate: number) => void
+    sample_set_ready_i16: (handle: number, frameCount: number, channelCount: number, sampleRate: number) => void
+    host_resolve_sample_floats: (handle: number, outPtr: number) => number
+    set_sample_float_budget: (values: number) => void
     // Recording/loop/note preferences (TS settings.recording.allowTakes, settings.playback.pauseOnLoopDisabled,
     // settings.playback.truncateNotesAtRegionEnd): the loop-wrap gate, pause-at-loop-end, and live note
     // truncation the sequencers read per block.

@@ -10,10 +10,9 @@ import {EditorLoadFailure} from "@/ui/components/EditorLoadFailure"
 import {Colors, IconSymbol} from "@opendaw/studio-enums"
 import {Errors, isDefined, isNull, RuntimeNotifier, Terminable, UUID} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
-import {ScriptHost, ScriptPreamble} from "@opendaw/studio-scripting"
+import {ScriptPreamble} from "@opendaw/studio-scripting"
 import {MenuButton} from "@/ui/components/MenuButton"
 import {FilePickerAcceptTypes, MenuItem, ScriptMeta, ScriptStorage} from "@opendaw/studio-core"
-import scriptWorkerUrl from "@opendaw/studio-scripting/ScriptWorker.js?worker&url"
 import {dynamicImportWithRetry} from "@/ui/components/dynamicImportWithRetry"
 import {Dialogs} from "@/ui/components/dialogs"
 import {ScriptDialogs} from "@/script/ScriptDialogs"
@@ -36,7 +35,7 @@ const className = Html.adoptStyleSheet(css, "CodeEditorPage")
 const loadMonacoSetup = dynamicImportWithRetry(() => import("./code-editor/monaco-setup"))
 
 export const CodeEditorPage: PageFactory<StudioService> = ({lifecycle, service}: PageContext<StudioService>) => {
-    const host = new ScriptHost(StudioScriptHost.create(service), scriptWorkerUrl)
+    const host = StudioScriptHost.create(service)
     const storage = ScriptStorage.get()
     return (
         <div className={className}>

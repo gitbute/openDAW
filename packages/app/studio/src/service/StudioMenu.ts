@@ -1,22 +1,31 @@
-import {EmptyExec} from "@opendaw/lib-std"
+import {EmptyExec, StringComparator} from "@opendaw/lib-std"
 import {Browser, Files} from "@opendaw/lib-dom"
 import {RouteLocation} from "@opendaw/lib-jsx"
 import {Promises} from "@opendaw/lib-runtime"
 import {Colors, IconSymbol} from "@opendaw/studio-enums"
-import {CloudBackup, FilePickerAcceptTypes, MenuItem} from "@opendaw/studio-core"
+import {CloudBackup, FilePickerAcceptTypes, MenuItem, ProjectStorage} from "@opendaw/studio-core"
 import {StudioService} from "@/service/StudioService"
 import {GlobalShortcuts} from "@/ui/shortcuts/GlobalShortcuts"
 import {VideoRenderer} from "@/video/VideoRenderer"
 import {createDebugMenu} from "@/service/DebugMenu"
 import {connectRoom} from "@/service/StudioLiveRoomConnect"
+import {AgentConnectDialog} from "@/script/AgentConnectDialog"
 import {NeuralDemux} from "@/service/NeuralDemux.tsx"
 import {NextcloudDialogs} from "@/project/NextcloudDialogs"
 import {openManual} from "@/ui/manuals"
+import {ScreenRecorder} from "@/service/ScreenRecorder"
 
 export const populateStudioMenu = (service: StudioService) => {
     const Global = GlobalShortcuts
+    const recentProjects: Array<ProjectStorage.ListEntry> = []
+    const refreshRecentProjects = () => ProjectStorage.listProjects().then(projects => recentProjects.splice(0,
+        recentProjects.length, ...projects
+            .toSorted((a, b) => -StringComparator(a.meta.modified, b.meta.modified))
+            .slice(0, 10)), reason => console.warn("Could not list recent projects", reason))
+    refreshRecentProjects()
     return MenuItem.root()
         .setRuntimeChildrenProcedure(parent => {
+                refreshRecentProjects()
                 parent.addMenuItem(
                     MenuItem.header({label: "openDAW", icon: IconSymbol.OpenDAW, color: Colors.green}),
                     MenuItem.default({
@@ -31,6 +40,12 @@ export const populateStudioMenu = (service: StudioService) => {
                         label: "Open...",
                         shortcut: Global["project-open"].shortcut.format()
                     }).setTriggerProcedure(() => service.browseLocalProjects()),
+                    MenuItem.default({label: "Recent"})
+                        .setRuntimeChildrenProcedure(parent => recentProjects.length === 0
+                            ? parent.addMenuItem(MenuItem.default({label: "No Projects", selectable: false}))
+                            : parent.addMenuItem(...recentProjects.map(({uuid, meta}) =>
+                                MenuItem.default({label: meta.name})
+                                    .setTriggerProcedure(() => service.projectProfileService.load(uuid, meta))))),
                     MenuItem.default({
                         label: "Save",
                         shortcut: Global["project-save"].shortcut.format(),
@@ -97,6 +112,11 @@ export const populateStudioMenu = (service: StudioService) => {
                         icon: IconSymbol.Connected,
                         separatorBefore: true
                     }).setTriggerProcedure(() => connectRoom(service)),
+                    service.agentConnection.state.getValue() === "off"
+                        ? MenuItem.default({label: "Connect Agent...", icon: IconSymbol.Robot})
+                            .setTriggerProcedure(() => AgentConnectDialog.show(service.agentConnection))
+                        : MenuItem.default({label: "Disconnect Agent", icon: IconSymbol.Robot})
+                            .setTriggerProcedure(() => service.agentConnection.disconnect()),
                     MenuItem.default({
                         label: "Show MIDI-Keyboard",
                         icon: IconSymbol.Piano,
@@ -110,6 +130,11 @@ export const populateStudioMenu = (service: StudioService) => {
                         separatorBefore: true
                     }).setRuntimeChildrenProcedure(parent => {
                         parent.addMenuItem(
+                            MenuItem.default({
+                                label: "Custom Server",
+                                icon: IconSymbol.Server
+                            }).setTriggerProcedure(() =>
+                                CloudBackup.backup(service.cloudAuthManager, "CustomServer").catch(EmptyExec)),
                             MenuItem.default({
                                 label: "Dropbox",
                                 icon: IconSymbol.Dropbox
@@ -160,7 +185,15 @@ export const populateStudioMenu = (service: StudioService) => {
                         label: "Statistics",
                         icon: IconSymbol.Charts
                     }).setTriggerProcedure(() => RouteLocation.get().navigateTo("/stats")),
-                    createDebugMenu(service)
+                    createDebugMenu(service),
+                    MenuItem.default({
+                        label: "Record Studio...",
+                        icon: IconSymbol.RecordStudio,
+                        shortcut: Global["toggle-studio-recording"].shortcut.format(),
+                        separatorBefore: true,
+                        hidden: !ScreenRecorder.isSupported(),
+                        selectable: !service.screenRecorder.recording.getValue()
+                    }).setTriggerProcedure(() => service.screenRecorder.start())
                 )
             }
         )

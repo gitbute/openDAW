@@ -1,17 +1,22 @@
-import {Arrays, Optional, UUID} from "@opendaw/lib-std"
-import {Box} from "@opendaw/lib-box"
+import {Arrays, int, isInstanceOf, Optional, UUID} from "@opendaw/lib-std"
+import {Box, Field} from "@opendaw/lib-box"
 import {
     ArpeggioDeviceBox,
+    AudioUnitBox,
+    EuclidDeviceBox,
+    PlayfieldDeviceBox,
     AudioEffectCompositeBox,
     AudioEffectCompositeCellBox,
     AutotuneDeviceBox,
     CompressorDeviceBox,
     ConvolverDeviceBox,
     CrusherDeviceBox,
+    CorrodeDeviceBox,
     DattorroReverbDeviceBox,
     DelayDeviceBox,
     FoldDeviceBox,
     FrequencySplitBox,
+    MidSideCompositeBox,
     GateDeviceBox,
     MaximizerDeviceBox,
     ModularAudioInputBox,
@@ -22,6 +27,7 @@ import {
     NeuralAmpDeviceBox,
     NoteFilterDeviceBox,
     ScaleMatrixDeviceBox,
+    ChordKeysDeviceBox,
     WclapDeviceBox,
     WclapMidiEffectBox,
     PitchDeviceBox,
@@ -32,6 +38,7 @@ import {
     AudioSinkDeviceBox,
     TidalDeviceBox,
     SpielwerkDeviceBox,
+    TunerDeviceBox,
     VelocityDeviceBox,
     VocoderDeviceBox,
     WaveshaperDeviceBox,
@@ -39,13 +46,14 @@ import {
     ZeitgeistDeviceBox
 } from "@opendaw/studio-boxes"
 import {IconSymbol} from "@opendaw/studio-enums"
-import {DeviceManualUrls} from "@opendaw/studio-adapters"
+import {DeviceManualUrls, Euclid as EuclidLanes, PlayfieldPads} from "@opendaw/studio-adapters"
 import {EffectFactory} from "./EffectFactory"
 import {EffectParameterDefaults} from "./EffectParameterDefaults"
 
 export namespace EffectFactories {
     // the engine's distributor maps the fixed entries by index
     const STEREO_ENTRY_COUNT = 2
+    const MID_SIDE_ENTRY_COUNT = 2
     const FREQUENCY_SPLIT_ENTRY_COUNT = 4
 
     export const Arpeggio: EffectFactory = {
@@ -68,9 +76,9 @@ export namespace EffectFactories {
     }
 
     export const NoteFilter: EffectFactory = {
-        defaultName: "Note Filter",
+        defaultName: "Filter",
         defaultIcon: IconSymbol.Piano,
-        briefDescription: "Note Filter",
+        briefDescription: "Filter",
         description: "Passes a key range and transposes or sets the keys",
         manualPage: DeviceManualUrls.NoteFilter,
         separatorBefore: false,
@@ -79,7 +87,7 @@ export namespace EffectFactories {
         boxName: "NoteFilterDeviceBox",
         create: ({boxGraph}, hostField, index) =>
             NoteFilterDeviceBox.create(boxGraph, UUID.generate(), (box) => {
-                box.label.setValue("Note Filter")
+                box.label.setValue("Filter")
                 box.index.setValue(index)
                 box.host.refer(hostField)
             })
@@ -101,6 +109,56 @@ export namespace EffectFactories {
                 box.index.setValue(index)
                 box.host.refer(hostField)
             })
+    }
+
+    export const ChordKeys: EffectFactory = {
+        defaultName: "Chord Keys",
+        defaultIcon: IconSymbol.Piano,
+        briefDescription: "Chord Player",
+        description: "Plays the chords of a key from single keys",
+        manualPage: DeviceManualUrls.ChordKeys,
+        separatorBefore: false,
+        external: false,
+        type: "midi",
+        boxName: "ChordKeysDeviceBox",
+        create: ({boxGraph}, hostField, index) =>
+            ChordKeysDeviceBox.create(boxGraph, UUID.generate(), (box) => {
+                box.label.setValue("Chord Keys")
+                box.index.setValue(index)
+                box.host.refer(hostField)
+            })
+    }
+
+    // the lowest pad of the Playfield the effect plays into, key 60 into any other instrument
+    const firstNote = (host: Field): int => {
+        const unit = host.box
+        if (!isInstanceOf(unit, AudioUnitBox)) {return 60}
+        const keys = unit.input.pointerHub.incoming()
+            .flatMap(({box}) => isInstanceOf(box, PlayfieldDeviceBox) ? PlayfieldPads.padsOf(box) : [])
+            .map(pad => pad.index.getValue())
+        return keys.length > 0 ? Math.min(...keys) : 60
+    }
+
+    export const Euclid: EffectFactory = {
+        defaultName: "Euclid",
+        defaultIcon: IconSymbol.Random,
+        briefDescription: "Euclidean Sequencer",
+        description: "Plays notes on Euclidean rhythms, one lane per note, made for the Playfield",
+        manualPage: DeviceManualUrls.Euclid,
+        separatorBefore: false,
+        external: false,
+        type: "midi",
+        boxName: "EuclidDeviceBox",
+        create: ({boxGraph}, hostField, index) => {
+            const device = EuclidDeviceBox.create(boxGraph, UUID.generate(), (box) => {
+                box.label.setValue("Euclid")
+                box.index.setValue(index)
+                box.host.refer(hostField)
+                box.seed.setValue(Math.floor(Math.random() * 0x7FFF0000))
+            })
+            EuclidLanes.createLane(boxGraph, device, firstNote(hostField))
+            return device
+        }
     }
 
     export const Pitch: EffectFactory = {
@@ -332,6 +390,24 @@ export namespace EffectFactories {
             })
     }
 
+    export const Tuner: EffectFactory = {
+        defaultName: "Tuner",
+        defaultIcon: IconSymbol.Note,
+        briefDescription: "Pitch Measurement",
+        description: "Tune monophonic instruments with target, strobe and pitch-history views",
+        manualPage: DeviceManualUrls.Tuner,
+        separatorBefore: false,
+        external: false,
+        type: "audio",
+        boxName: "TunerDeviceBox",
+        create: ({boxGraph}, hostField, index): TunerDeviceBox =>
+            TunerDeviceBox.create(boxGraph, UUID.generate(), box => {
+                box.label.setValue("Tuner")
+                box.index.setValue(index)
+                box.host.refer(hostField)
+            })
+    }
+
     export const Autotune: EffectFactory = {
         defaultName: "Autotune",
         defaultIcon: IconSymbol.Note,
@@ -363,6 +439,24 @@ export namespace EffectFactories {
         create: ({boxGraph}, hostField, index): CrusherDeviceBox =>
             CrusherDeviceBox.create(boxGraph, UUID.generate(), (box) => {
                 box.label.setValue("Crusher")
+                box.index.setValue(index)
+                box.host.refer(hostField)
+            })
+    }
+
+    export const Corrode: EffectFactory = {
+        defaultName: "Corrode",
+        defaultIcon: IconSymbol.Noise,
+        briefDescription: "Delay Modulation",
+        description: "Erodes the signal by modulating a short delay with filtered noise or a sine",
+        manualPage: DeviceManualUrls.Corrode,
+        separatorBefore: false,
+        external: false,
+        type: "audio",
+        boxName: "CorrodeDeviceBox",
+        create: ({boxGraph}, hostField, index): CorrodeDeviceBox =>
+            CorrodeDeviceBox.create(boxGraph, UUID.generate(), (box) => {
+                box.label.setValue("Corrode")
                 box.index.setValue(index)
                 box.host.refer(hostField)
             })
@@ -650,6 +744,30 @@ export namespace EffectFactories {
         }
     }
 
+    export const MidSideComposite: EffectFactory = {
+        defaultName: "Mid/Side Split",
+        defaultIcon: IconSymbol.MidSideSplit,
+        briefDescription: "Mid/side split",
+        description: "Processes the mid and the side of the signal through their own effect chains",
+        manualPage: DeviceManualUrls.MidSideComposite,
+        separatorBefore: false,
+        external: false,
+        type: "audio",
+        boxName: "MidSideCompositeBox",
+        create: ({boxGraph}, hostField, index) => {
+            const composite = MidSideCompositeBox.create(boxGraph, UUID.generate(), box => {
+                box.label.setValue("Mid/Side Split")
+                box.index.setValue(index)
+                box.host.refer(hostField)
+            })
+            Arrays.create(entryIndex => AudioEffectCompositeCellBox.create(boxGraph, UUID.generate(), box => {
+                box.composite.refer(composite.entries)
+                box.index.setValue(entryIndex)
+            }), MID_SIDE_ENTRY_COUNT)
+            return composite
+        }
+    }
+
     export const FrequencySplit: EffectFactory = {
         defaultName: "Frequency Split",
         defaultIcon: IconSymbol.Charts,
@@ -676,6 +794,8 @@ export namespace EffectFactories {
 
     export const MidiNamed = {
         Arpeggio,
+        ChordKeys,
+        Euclid,
         NoteFilter,
         Pitch,
         ScaleMatrix,
@@ -688,10 +808,12 @@ export namespace EffectFactories {
     export const AudioNamed = {
         AudioEffectComposite, // FX Composite
         StereoComposite,      // Stereo Split
+        MidSideComposite,     // Mid/Side Split
         FrequencySplit,       // Frequency Split
         Autotune,
         Compressor,
         Convolver,
+        Corrode,
         Crusher,
         DattorroReverb,  // Dattorro Reverb
         Delay,
@@ -702,6 +824,7 @@ export namespace EffectFactories {
         Revamp,
         StereoTool,      // Stereo Tool
         Tidal,
+        Tuner,
         NeuralAmp,       // Tone3000
         Vocoder,
         Waveshaper,

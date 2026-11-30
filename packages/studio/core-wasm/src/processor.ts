@@ -14,6 +14,7 @@ import {
     GonioCapture,
     LoudnessMeter,
     LowBandAnalyser,
+    PcmData,
     ppqn,
     QuantumClock,
     RenderQuantum,
@@ -37,6 +38,7 @@ import {
     NoteSignal,
     PreferencesClient,
     SignalGraph,
+    SoundfontBank,
     TransportAnchor,
     WclapBundle,
     WclapGuiInfo,
@@ -48,7 +50,6 @@ import {
     WclapPluginInfo,
     WclapStatus
 } from "@opendaw/studio-adapters"
-import type {SoundFont2} from "soundfont2"
 import {HRClock} from "../../core-processors/src/HRClock"
 import {PeakBroadcaster} from "../../core-processors/src/PeakBroadcaster"
 import {EngineExports, FieldKind, readSignalGraph, takeNotices, takeReportMessage} from "./engine-exports"
@@ -67,10 +68,12 @@ import {
 import {createEngineMemory} from "./engine-modules"
 
 const GONIO_PAIRS = 512
+const MonitorChannels = 16 // matches the engine's MONITOR_CHANNELS and MonitoringRouter
 
 class WasmEngineProcessor extends AudioWorkletProcessor {
     readonly #terminator: Terminator = new Terminator()
     readonly #memory: WebAssembly.Memory
+    readonly #fetchSample: boolean
     readonly #engine: EngineExports
     readonly #hrClock: HRClock
     readonly #perfBuffer: Float32Array = new Float32Array(PERF_BUFFER_SIZE)
@@ -120,6 +123,7 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
     constructor({processorOptions}: {processorOptions: EngineProcessorAttachment} & AudioNodeOptions) {
         super()
         const {syncStreamBuffer, controlFlagsBuffer, hrClockBuffer, variant} = processorOptions
+        this.#fetchSample = processorOptions.fetchSample === true
         const {engineModule, deviceModules, deviceBoxTypes, composites, effectComposites} = variant as WasmEngineAttachment
         const messenger = Messenger.for(this.port)
         this.#engineToClient = Communicator.sender<EngineToClient>(
@@ -130,7 +134,8 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
                 notice(notice: EngineNotice): void {dispatcher.dispatchAndForget(this.notice, notice)}
                 deviceMessage(uuid: string, message: string): void {dispatcher.dispatchAndForget(this.deviceMessage, uuid, message)}
                 fetchAudio(uuid: UUID.Bytes): Promise<AudioData> {return dispatcher.dispatchAndReturn(this.fetchAudio, uuid)}
-                fetchSoundfont(uuid: UUID.Bytes): Promise<SoundFont2> {return dispatcher.dispatchAndReturn(this.fetchSoundfont, uuid)}
+                fetchSample(uuid: UUID.Bytes): Promise<PcmData> {return dispatcher.dispatchAndReturn(this.fetchSample, uuid)}
+                fetchSoundfont(uuid: UUID.Bytes): Promise<SoundfontBank.Bank> {return dispatcher.dispatchAndReturn(this.fetchSoundfont, uuid)}
                 fetchNamWasm(): Promise<ArrayBuffer> {return dispatcher.dispatchAndReturn(this.fetchNamWasm)}
                 fetchWclapBundle(url: string): Promise<WclapBundle> {return dispatcher.dispatchAndReturn(this.fetchWclapBundle, url)}
                 wclapSend(uuid: string, bytes: ArrayBuffer): void {dispatcher.dispatchAndForget(this.wclapSend, uuid, bytes)}
@@ -443,12 +448,12 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
         if (monitoring.length > 0) {
             const input = inputs[0] ?? []
             const inputPtr = engine.monitor_input_ptr()
-            const staging = new Float32Array(this.#memory.buffer, inputPtr, 8 * RenderQuantum)
+            const staging = new Float32Array(this.#memory.buffer, inputPtr, MonitorChannels * RenderQuantum)
             staging.fill(0.0)
             for (const {channels} of monitoring) {
                 for (const channel of channels) {
                     const source = input[channel]
-                    if (source !== undefined && channel < 8) {staging.set(source, channel * RenderQuantum)}
+                    if (source !== undefined && channel < MonitorChannels) {staging.set(source, channel * RenderQuantum)}
                 }
             }
         }
@@ -460,11 +465,11 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
         takeNotices(engine, this.#memory).forEach(notice => this.#engineToClient.notice(notice))
         if (monitoring.length > 0 && monitorOutput !== undefined) {
             const outputPtr = engine.monitor_output_ptr()
-            const staged = new Float32Array(this.#memory.buffer, outputPtr, 8 * RenderQuantum)
+            const staged = new Float32Array(this.#memory.buffer, outputPtr, MonitorChannels * RenderQuantum)
             for (const {channels} of monitoring) {
                 for (const channel of channels) {
                     const target = monitorOutput[channel]
-                    if (target !== undefined && channel < 8) {target.set(staged.subarray(channel * RenderQuantum, (channel + 1) * RenderQuantum))}
+                    if (target !== undefined && channel < MonitorChannels) {target.set(staged.subarray(channel * RenderQuantum, (channel + 1) * RenderQuantum))}
                 }
             }
         }
@@ -648,7 +653,7 @@ class WasmEngineProcessor extends AudioWorkletProcessor {
         if (!this.#bound && this.#engine.bind() === 0) {this.#bound = true}
         // A transaction may have added AudioFileBoxes / SoundfontFileBox targets; dispatch their loads.
         drainResourceRequests(this.#engine, this.#memory, this.#engineToClient, this.#pendingResources,
-            sampleRate, error => this.#fail(error))
+            sampleRate, error => this.#fail(error), this.#fetchSample)
     }
 
     // Mirror the engine's broadcast table onto the LiveStreamBroadcaster whenever its generation moved (a

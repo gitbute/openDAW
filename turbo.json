@@ -1,5 +1,6 @@
 {
   "$schema": "https://turborepo.com/schema.json",
+  "agentGuidance": false,
   "globalEnv": [
     "CI",
     "BRANCH_NAME",
@@ -164,6 +165,14 @@
         "build"
       ],
       "cache": false
+    },
+    "@opendaw/studio-core-wasm#test:rust": {
+      "inputs": [
+        "cargo-env.sh",
+        "$TURBO_ROOT$/crates/**",
+        "!$TURBO_ROOT$/crates/target/**"
+      ],
+      "outputs": []
     }
   }
 }

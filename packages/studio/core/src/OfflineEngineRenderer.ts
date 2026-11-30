@@ -13,7 +13,7 @@ import {
     TimeSpan,
     UUID
 } from "@opendaw/lib-std"
-import {AudioData, ppqn} from "@opendaw/lib-dsp"
+import {AudioData, PcmData, ppqn} from "@opendaw/lib-dsp"
 import {ApparatDeviceBox, SpielwerkDeviceBox, WerkstattDeviceBox} from "@opendaw/studio-boxes"
 import {Communicator, Messenger, Promises, Wait} from "@opendaw/lib-runtime"
 import {AnimationFrame} from "@opendaw/lib-dom"
@@ -30,9 +30,11 @@ import {
     OfflineEngineProtocol,
     OfflineEngineRenderConfig,
     RecordedBroadcast,
+    SampleLoader,
     ScriptCompiler,
     ScriptLoadReport,
     SignalGraph,
+    SoundfontBank,
     WclapBundle,
     WclapGuiInfo,
     WclapGuiSize,
@@ -45,7 +47,6 @@ import {AudioWorklets} from "./AudioWorklets"
 import {MIDIReceiver} from "./midi"
 import {MixdownSection} from "./MixdownSection"
 import {RenderQuantum} from "./RenderQuantum"
-import type {SoundFont2} from "soundfont2"
 
 // The engine worker every offline render runs in: the wasm engine, installed by `WasmEngine.install`.
 // studio-core cannot import studio-core-wasm (that package depends on THIS one), so the url + artifact
@@ -112,19 +113,9 @@ export class OfflineEngineRenderer {
             error: (reason: unknown) => console.error("OFFLINE-ENGINE", reason),
             notice: (notice: EngineNotice): void => console.warn("OFFLINE-ENGINE", notice),
             ready: (): void => {},
-            fetchAudio: (uuid: UUID.Bytes): Promise<AudioData> => new Promise((resolve, reject) => {
-                const handler = source.sampleManager.getOrCreate(uuid)
-                const subscription = handler.subscribe(state => {
-                    if (state.type === "error") {
-                        reject(new Error(state.reason))
-                        subscription.terminate()
-                    } else if (state.type === "loaded") {
-                        resolve(handler.data.unwrap("handler.data"))
-                        subscription.terminate()
-                    }
-                })
-            }),
-            fetchSoundfont: (uuid: UUID.Bytes): Promise<SoundFont2> => new Promise((resolve, reject) => {
+            fetchAudio: (uuid: UUID.Bytes): Promise<AudioData> => SampleLoader.frames(source.sampleManager.getOrCreate(uuid)),
+            fetchSample: (uuid: UUID.Bytes): Promise<PcmData> => SampleLoader.stored(source.sampleManager.getOrCreate(uuid)),
+            fetchSoundfont: (uuid: UUID.Bytes): Promise<SoundfontBank.Bank> => new Promise((resolve, reject) => {
                 const handler = source.soundfontManager.getOrCreate(uuid)
                 const subscription = handler.subscribe(state => {
                     if (state.type === "error") {
@@ -250,6 +241,7 @@ export class OfflineEngineRenderer {
                 project: source.toArrayBuffer(),
                 exportConfiguration: optExportConfiguration.unwrapOrUndefined(),
                 variant: engine.attachment,
+                fetchSample: true,
                 profileScripts,
                 recordBroadcasts
             })
