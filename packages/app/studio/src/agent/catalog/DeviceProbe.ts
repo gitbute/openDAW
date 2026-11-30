@@ -67,6 +67,10 @@ const Parts: Readonly<Record<string, PartSpec>> = {
         name: "entry", interfaceName: "AudioEffectCompositeEntry", access: "device.entries[0] (0 = left, 1 = right)",
         create: device => device.key === "StereoSplit" ? device.entries[0] : panic("StereoSplit")
     },
+    MidSideSplit: {
+        name: "entry", interfaceName: "AudioEffectCompositeEntry", access: "device.entries[0] (0 = mid, 1 = side)",
+        create: device => device.key === "MidSideSplit" ? device.entries[0] : panic("MidSideSplit")
+    },
     FrequencySplit: {
         name: "entry", interfaceName: "AudioEffectCompositeEntry", access: "device.entries[0..3] (Low, Low Mid, High Mid, High)",
         create: device => device.key === "FrequencySplit" ? device.entries[0] : panic("FrequencySplit")

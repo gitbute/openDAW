@@ -462,3 +462,105 @@ listen sections/AudioBounce, CPU load percentiles, read-only tool timeout, Windo
   The agent keeps its own examples in `agent/catalog/examples/` (`catalog/ScriptExamples.ts`).
 - `core-wasm` `tsc --noEmit` errors only in upstream files (tests, `BufferUnderrunDetector`, `BrowserAudioInput`).
 - app/studio: upstream's `WclapZoomMemory.test.ts` fails under Node 26 jsdom (localStorage).
+
+## Merge next-release (agent/v3-next)
+
+Branch `agent/v3-next` = `agent/v3` + `upstream/next-release` (openDAW 1.1). Merge `38d0b6aa5` (tip `3c2170b8b`), a second
+merge `4ffd25594` for the one commit next-release gained during the work (`082564b1b`, footer UI), then a fix commit.
+`upstream/main` moved to `541e73d16` the same day; next-release contains it. The OPFS open timeout + retries
+(`9d6c7f9ab`, suspected root cause of the brostep render stalls) is in. Nothing pushed; `agent/v3` untouched.
+
+### Conflicts (25) and resolutions
+
+- `package-lock.json`: upstream's, then `npm install`. `studio-codex`/`studio-claude` now depend on lib-std `^0.0.90`
+  (the old `^0.0.89` would not link the workspace package).
+- `app/studio/package.json`: upstream's versions plus `@opendaw/studio-claude` and `@opendaw/studio-codex`.
+- `server/yjs-server/package.json`, `core-wasm/package.json`: our Windows scripts (`run-with-env.mjs`, `test-rust.mjs`,
+  node `clean`) with upstream's test layout (`node --test`, `test` = vitest only, `test:slow`, `*-slow.test.ts`
+  excluded). `test-rust.mjs` passes `--lib --bins --tests` like upstream.
+- `script/StudioScriptHost.ts` (add/add): one file. `create(service)` returns upstream's `ScriptHost` (worker) and
+  serves the code editor and upstream's `AgentConnection`; `protocol(service)` is our host (`ScriptEdits.apply` with
+  checksum, `ScriptMixdown` with units/range, `ScriptAssetHost`, addSample bpm) plus upstream's `ScriptFormDialog`;
+  `Headless`/`createHeadless` unchanged for run_script, `showDialog` rejects ("agent scripts cannot show dialogs,
+  pass values directly"; same in `AgentScriptSession` and `DeviceProbe.DetachedHost`).
+- `ui/pages/CodeEditorPage.tsx`: `StudioScriptHost.create(service)`, our `ScriptCompiler`/`ScriptDiagnostics` path.
+- `adapters/offline-renderer.ts`, `core/OfflineEngineRenderer.ts`: upstream's `fetchSample` (SampleLoader.stored/frames)
+  next to our `profileScripts`, `recordBroadcasts`, `scriptLoad`, `recordedBroadcasts`, public `renderFrames`.
+- `core-wasm` `offline-worker.ts` (our `ScriptLoadMeter` as last arg of `instantiateWasmEngine` + upstream's
+  `set_sample_float_budget`), `processor.ts` (imports of both), `script-bridge.ts` (both imports; upstream's
+  `#deliverSamples`/`resolveFloats` merged cleanly into our metered bridge, no new import closures).
+- scripting `ScriptHostProtocol.ts`: our types + upstream's `DialogValue`/`DialogRequest`/`showDialog`;
+  `ScriptHostSender` gained `showDialog`; `ScriptWorker` keeps our sender; `ScriptHost` (merged cleanly but listed
+  only upstream's methods) relays our `fetchPreset`/`fetchTubularVoice`/`fetchAddition`/`queryWclap` and addSample bpm.
+- `ScriptRunner.ts`: upstream's `evaluate()`; our `run()` returns its value (our callers use it).
+- `Api.ts`, `ApiImpl.ts`, `ProjectImpl.ts`, `impl/devices/*`: union. Ours: Korpus, Wclap*, `hasInstrument`,
+  `ValueTrack.parameterInfo`, `find{Instrument,Aux,Group}Unit`, `parameter`, `add`, `applyPreset`, `findAudioEffect`.
+  Theirs: openDrum x10, Sampler, Guitar, Surgeon, Euclid, ChordKeys, Corrode, Mid/Side Split, Playfield pads
+  (`addPad`, `PadInstruments`), dialogs, `encodePreset`, `findByUuid`, `ValueTrack.steps`, note chance/repeats/groups.
+- `docs/guide/03-project-tree.md`, tests `Fixture`/`Parity`/`Devices`: union.
+
+### Where upstream now covers ours (and who won)
+
+- Opaque devices: upstream added `UnsupportedInstrument` ("WebCLAP" | "Korpus" | "Noop"), `UnsupportedAudioEffect`
+  ("WebCLAP" | "Modular" | "Unknown"), `UnsupportedMIDIEffect`. Ours won for WebCLAP and Korpus (full facades
+  `Wclap`/`WclapMidi`/`Korpus`); upstream's opaque facades now cover `Noop`, `Modular`, `Unknown` only. Their
+  `Unsupported.test.ts` expects our keys; guide 03 says so.
+- Script host out of the code editor: both did it; one `StudioScriptHost` (above).
+- Return values from scripts: upstream `evaluateScript`/`ScriptResult.toText` (their MCP), ours
+  `AgentScriptExecutor` + `ScriptValues` (run_script). Both stay; `ScriptRunner.run` delegates to `evaluate`.
+- Mixdown: upstream's `MixdownOptions` has only `sampleRate`; ours (units, from/to, tail, `MixdownRequest`) kept.
+- Samples in offline renders: upstream's `fetchSample` path and float budget are in; our render-stall fix waits for
+  the next round (coordinator).
+- `analysis-dsp` stays deleted (`@opendaw/lib-dsp`).
+
+### Typing change to watch
+
+Upstream made `InstrumentAudioUnit<K>.instrument` a conditional type (`AnyInstrument` for the wide unit), so
+`InstrumentAudioUnit<"Nano">` is no longer assignable to `InstrumentAudioUnit` (an `out K` annotation is rejected).
+`AnyAudioUnit` still accepts it. Fixed in our code (`AuditionSandbox.addEffect` takes `AnyAudioUnit`,
+`sampleUnit` widens the key; `ProjectImpl.findInstrumentUnit` casts via unknown). Agent scripts that annotate
+`const unit: InstrumentAudioUnit = project.addInstrumentUnit("Nano")` now fail the type check: say so in the prompt
+(use `AnyAudioUnit` or let inference work) or propose a covariant type upstream.
+
+### Verification (Windows, Node 26)
+
+- `npm install`; lib build (turbo, without app-studio/lab/manual/matchering): 28/28. `build-wasm.mjs` now builds
+  upstream's new device crates (tuner, guitar, chord-keys, euclid, surgeon, opendrum x10, sampler, corrode) and the
+  standalone `opendrum-wasm`; dist has 53 plugin modules + `opendrum_wasm.wasm`.
+- `tsc --noEmit`: scripting, codex, claude, app/studio clean. core-wasm: 11 errors, all in upstream files
+  (`BufferUnderrunDetector`, `BrowserAudioInput`, tests bundle/midi-output/modulation-strip-volume/param-mapping-parity/
+  wclap-midi-effect), as before.
+- vitest: scripting 23 files / 209 tests pass; studio-codex 35/35; studio-claude 22/22; core-wasm fast suite
+  1012 pass, 49 skipped (174 files); app/studio `src/agent` + `src/codex` (incl. `MonacoTypes.test.ts`) 37 files /
+  368 tests pass. Full app/studio: 991 pass, 8 fail, 53 skipped; the 8 are `WclapZoomMemory.test.ts` (4, known) and
+  upstream's new `stage/StageClient.test.ts` (4), both Node 26 jsdom without `localStorage`.
+- lib/dsp: 356 pass, 1 fail: upstream's new `guitar.test.ts` compares against a fixture checked out with CRLF
+  (`core.autocrlf=true`); Windows checkout only.
+- Rust (`cargo test --workspace --lib --bins --tests`): 1908 pass, 8 ignored without device-nano; device-nano lib,
+  `legacy_parity`, `play_modes`: 58 pass. Upstream's new device-nano tests `slot_parity` and `sixteen_bit` do not link
+  with MSVC (`LNK2005`: `reset`/`state_size`/`sample_changed` defined by both device-nano and
+  device-playfield-sample); Windows only, not ours.
+- Test adjustments: `Catalog.test.ts` overview limit 2500 -> 2700 chars (new upstream types); `Declarations.unionOf`
+  expands unions with indexed parts (`AnyInstrument = Instruments[keyof Instruments] | UnsupportedInstrument`).
+- Not done: live browser test (dev server on 8080 belongs to the user).
+
+### Teach the agent (next round)
+
+- Devices: openDrum Kick/Snare/Clap/Tom/Rim/Hat/Shaker/Cymbal/Bell/Perc (`Api.ts` `OpenDrum*`, crates
+  `stock-devices/device-opendrum-*`), Sampler with zones/groups/modulations + Sampler and VCSL presets (`Sampler*`,
+  `releases/1.1.md`), Guitar (patterns, strokes, shapes), Surgeon, Euclid (lanes), ChordKeys, Corrode, Mid/Side Split
+  (`MidSideSplitEffect.entries` [mid, side]; added to `DeviceProbe` parts), Tuner (no scripting API), Playfield pads
+  that play any `PadInstruments` (`Playfield.addPad`). Prompt palette and examples should mention them; browse already
+  lists them through upstream's catalogue.
+- Scripting API: note `chance`, repeats (`playCount`, `playCurve`, `repeatLength`, `velocityFade`) and `NoteGroup`
+  (`NoteEventOwner.groupEvents`), project `seed`, `ValueTrack.steps`, `Project.findByUuid`,
+  `InstrumentAudioUnit.encodePreset`, `openDAW.showDialog` (not for agents; headless rejects). inspect_notes and
+  inspect_project should show chance, repeats and groups.
+- get_context idea from upstream's MCP (`app/studio/src/script/AgentConnection.ts` `#context()`): edited device,
+  open region, selection, playhead, loop. A small `inspect_project` focus or a context line per turn would let our
+  agent act on "this region"/"the selected device".
+- Upstream's MCP stays as written (`scripts/mcp/relay.mjs`, `packages/server/agent-relay`, `AgentConnection.ts`,
+  `AgentTask*`, `AgentTexts.ts`, Connect Agent menu); not wired into our panel. Its `begin_task`/`end_task` (one undo
+  step per task, modal with elapsed time) is worth comparing with our per-apply undo.
+- Also new upstream: MIDI mapping (`MIDIControllerBox`), time selection, community presets, project bundles naming
+  their WebCLAPs (`wclap/<id>/meta.json`).

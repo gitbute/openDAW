@@ -6,7 +6,7 @@ if (process.platform === "win32" && findLlvmBin() === undefined) {
     process.exit(1)
 }
 
-const result = spawnSync("cargo", ["test", "--manifest-path", "../../../crates/Cargo.toml", "--workspace"], {
+const result = spawnSync("cargo", ["test", "--manifest-path", "../../../crates/Cargo.toml", "--workspace", "--lib", "--bins", "--tests"], {
     env: environmentWithLlvm(),
     stdio: "inherit",
     shell: false,

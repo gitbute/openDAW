@@ -58,10 +58,11 @@ Available keys are the properties of {@link Instruments}.
 
 ## Devices scripts cannot edit yet
 
-A project can hold devices without script support: WebCLAP plugins, Korpus, Modular and placeholders for unknown
-devices. They appear as {@link UnsupportedInstrument}, {@link UnsupportedMIDIEffect} and
-{@link UnsupportedAudioEffect} (`key` is `"WebCLAP"`, `"Korpus"`, `"Noop"`, `"Modular"` or `"Unknown"`). Label,
-enabled, minimized, move and remove work, the parameters are not exposed. The unit and its tracks work as usual,
+A project can hold devices without script support: Modular and placeholders for unknown devices. They appear as
+{@link UnsupportedInstrument}, {@link UnsupportedMIDIEffect} and {@link UnsupportedAudioEffect} (`key` is `"Noop"`,
+`"Modular"` or `"Unknown"`). Label, enabled, minimized, move and remove work, the parameters are not exposed.
+WebCLAP plugins ({@link WclapInstrument}, {@link WclapEffect}, {@link WclapMIDIEffect}, created with `openDAW.add`)
+and {@link Korpus} are full devices. The unit and its tracks work as usual,
 and `setInstrument(key)` replaces such an instrument with a supported one.
 
 ## Effects
