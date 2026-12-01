@@ -82,6 +82,54 @@ Wclap types. Real conflict: upstream's `UnsupportedInstrument` (`"WebCLAP" | "Ko
 our full Wclap/Korpus types: keep ours for WebCLAP/Korpus, theirs only for Modular/Noop/Unknown, fix the
 guide. Keep our `addSample(data, name, bpm?)`.
 
+## 3. Live run 2026-12-01: 16-bar melodic / afro house drop (Claude, Opus 5.5 high), on v3-next 15d9a3aef
+
+Prompt (by the coordinator, in hindsight a bad musical test): 16-bar peak-time melodic/afro house drop at 124 bpm,
+plus an explicit list of 1.1 features to try "wherever it fits" (openDrum pads, Euclid, Sampler VCSL, Guitar on
+the chord track, note chance/repeats/groups, Corrode, Mid/Side Split) and a resample with addSample.
+
+Result: 143+ calls, ~20 min, $7.18, -9.0 LUFS / -1.2 dBTP, 2 real errors. Every 1.1 feature works from scripts.
+Render stall fixed in practice: listen with the resampled chop stems 31 s (brostep: 231 s); slowest render 47 s
+(swap with three guitar variants).
+
+User verdict: "overwhelmingly overloaded, nobody would listen to this, way too much going on, like a student
+layering as many frequencies as possible". Correct: ~15 voices playing almost all 16 bars: openDrum kit (kick,
+clap, rim, 2 hats), a second Playfield via Euclid (shaker, bell, 2 toms, clave), congas, bass, lead hook, Balafon
+doubling the hook, Guitar 16th soukous, pad, resampled hook chops (bars 9-16), reverse swell. Lead, Balafon,
+Guitar and chops all sit in 2-5 kHz at the same time. The final report reads as a feature checklist, no core idea.
+
+Causes:
+1. The test prompt listed seven features: the agent treated it as a checklist and stacked instead of choosing.
+2. Instructions push toward more and never toward less: "full-energy section", "build signature sounds as far as
+   the idea deserves (layers, ...)", "mix architecture from the start"; restraint is one closing line ("more parts
+   are not better music"). Nothing on roles (foreground/background), register slots, contrast, parts entering
+   and leaving.
+3. Tools measure loudness, peaks and masking, not busyness: every check came back green.
+
+Proposed (round 4):
+- Prompt: an ARRANGEMENT section replacing the closing line: state the core idea in one sentence first; a part
+  budget per style (e.g. melodic house drop: kick, hats, clap, one perc loop, bass, one hook, one chord layer, FX;
+  most parts do not play throughout); one foreground element at a time, the rest background or answering in its
+  gaps, no doubling because it is possible; same register + same rhythm -> cut or move one; a removal pass
+  before finishing (mute each part, keep it only if its absence is clearly worse); "use X where it fits" means
+  instead of something, not on top.
+- listen: a density field per bar (active stems, stems sharing a band at the same time, summed onsets per beat).
+- swap: a "mute" variation (mix with and without one part, loudness-matched) = the removal test as a tool.
+- Re-test with a neutral prompt (style only, no feature list).
+
+Bugs and gaps the agent reported (plus trace):
+- Euclid: no groove setting in the script API although the manual has one (used a Zeitgeist after it); its
+  generated notes do not show in inspect_notes; lane chance is 0-1, note chance 0-100.
+- `openDAW.add("preset:...")` returns the device, not its unit.
+- A Playfield pad is not listed as a sidechain source (pointing at the pad's instrument works).
+- Surge XT reports "FX Chain Bypass = All FX" after loading presets: check our loadPreset path; Surge may play
+  without its own FX.
+- Surge presets sound 1-2 octaves off the written note on many presets (preset property; audition 'sound'
+  pitch should catch it, mention in instructions).
+- `TypeError: Cannot read properties of undefined (reading 'groups')` in a run_script that added several
+  `preset:` ids (likely a Sampler/VCSL preset path).
+- WebCLAP texts read before `await device.ready()` (agent recovered; error message already says so).
+
 Upstream MCP (#553), for reference: relay `scripts/mcp/relay.mjs` (stdio MCP, studio joins on
 ws://127.0.0.1:8790 or the hosted relay), text-only tools `get_api {part}`, `run_script {code}` (JS),
 `begin_task {title}` / `end_task` (one undo step via `editing.checkpoint()`, 120 s idle), `get_context`.
