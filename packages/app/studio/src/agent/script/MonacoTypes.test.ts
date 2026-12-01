@@ -72,6 +72,42 @@ describe("run_script types in the editor's compiler setup", () => {
         ].join("\n"))).toEqual([])
     })
 
+    it("types openDAW.add over a list of string ids by its target: an instrument with its unit, or an effect", () => {
+        expect(diagnosticsOf([
+            "const project = await openDAW.getProject()",
+            "const out: Record<string, unknown> = {}",
+            "for (const id of [\"preset:1e28a6f3-7b42-80bd-954d-e46026414169\", \"preset:17b30dda-11a7-8dee-b96a-add46ea241c8\"]) {",
+            "    const sampler = await openDAW.add(id, project)",
+            "    const unit = sampler.audioUnit",
+            "    unit.noteTracks[0].addRegion({position: 0, duration: PPQN.Bar})",
+            "    if (sampler.key === \"Sampler\") {out[unit.label] = {groups: sampler.groups.length, zones: sampler.zones.length}}",
+            "    const effect = await openDAW.add(String(\"stock:Reverb\"), unit)",
+            "    effect.enabled = false",
+            "}",
+            "return out"
+        ].join("\n"))).toEqual([])
+        expect(diagnosticsOf([
+            "const project = await openDAW.getProject()",
+            "const id: string = \"preset:1e28a6f3-7b42-80bd-954d-e46026414169\"",
+            "const sampler = await openDAW.add(id, project)",
+            "const groups = sampler.instrument.groups"
+        ].join("\n"))).toEqual([expect.stringContaining("Property 'instrument' does not exist on type 'AnyInstrument'")])
+    })
+
+    it("takes a Playfield pad as a sidechain source and gives a Euclid pattern a groove", () => {
+        expect(diagnosticsOf([
+            "const project = await openDAW.getProject()",
+            "const drums = project.addInstrumentUnit(\"Playfield\", {label: \"Drums\"})",
+            "const kick = drums.instrument.addPad(\"OpenDrumKick\", {}, {note: 36})",
+            "const bass = project.addInstrumentUnit(\"Nano\", {label: \"Bass\"})",
+            "bass.addAudioEffect(\"Compressor\").sideChain = kick",
+            "const euclid = drums.addMIDIEffect(\"Euclid\")",
+            "euclid.setGroove(0, project.groove)",
+            "const groove = euclid.grooveOf(0)",
+            "return groove === null ? null : groove.kind"
+        ].join("\n"))).toEqual([])
+    })
+
     it("assigns keyed instrument units to the plain unit type", () => {
         expect(diagnosticsOf([
             "const project = await openDAW.getProject()",

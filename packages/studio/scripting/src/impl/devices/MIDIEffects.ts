@@ -196,6 +196,17 @@ export class EuclidEffectImpl extends MIDIEffectFacade<EuclidDeviceBox> implemen
 
     get lanes(): ReadonlyArray<EuclidLane> {return Euclid.lanesOf(this.box).map(lane => EuclidLaneImpl.wrap(this.context, lane))}
 
+    grooveOf(pattern: int): Nullable<AnyGroove> {return GrooveImpls.read(this.context, this.#patternGroove(pattern, "grooveOf"))}
+
+    setGroove(pattern: int, groove: Nullable<AnyGroove>): void {
+        GrooveImpls.write(this.context, this.#patternGroove(pattern, "setGroove"), groove)
+    }
+
+    #patternGroove(pattern: int, name: string) {
+        const patterns = this.box.patterns.fields()
+        return patterns[Guard.int32({length: patterns.length}, pattern, name)].groove
+    }
+
     addLane(props?: DeepPartial<Omit<EuclidLane, "uuid" | "remove">>): EuclidLane {
         if (Euclid.lanesOf(this.box).length >= Euclid.MaxLanes) {return panic(new RangeError(`at most ${Euclid.MaxLanes} lanes`))}
         return this.context.edit(() => Props.apply(

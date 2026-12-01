@@ -2,8 +2,8 @@ import {describe, expect, it} from "vitest"
 import {UUID} from "@opendaw/lib-std"
 import {PresetEncoder, PresetHeader} from "@opendaw/studio-adapters"
 import {WclapInstrumentBox, WclapParameterBox} from "@opendaw/studio-boxes"
-import {createFixture, impl} from "./Fixture"
-import {InstrumentAudioUnit, Korpus, WclapDevice, WclapInstrument} from "../Api"
+import {createFixture, impl, sample} from "./Fixture"
+import {AnyAudioEffect, AnyInstrument, AnyMIDIEffect, InstrumentAudioUnit, Korpus, WclapDevice, WclapInstrument} from "../Api"
 import {InstrumentAudioUnitImpl} from "../impl/AudioUnits"
 import {Facade} from "../impl/Common"
 
@@ -118,6 +118,40 @@ describe("openDAW.add", () => {
         if (piano.key !== "Soundfont") {throw new Error("expected Soundfont")}
         expect(piano.file?.name).toBe("Piano")
         await expect(api.add("preset:echo", project)).rejects.toThrow(/is an effect/)
+    })
+
+    // live run 2026-12-01: a loop over Sampler preset ids read `.instrument` of the result and failed with
+    // "Cannot read properties of undefined (reading 'groups')": add returns the instrument, its unit is `.audioUnit`
+    it("adds several Sampler presets from a list of string ids, typed as instruments with their unit", async () => {
+        const {api, host, project} = createFixture()
+        const scratch = createFixture().project
+        const ids: Array<string> = []
+        for (const name of ["Balafon", "Conga", "Cowbells"]) {
+            const sampler = scratch.addInstrumentUnit("Sampler", {label: name}).instrument
+            sampler.addZone(sample(`${name} Low`), {keyLow: 0, keyHigh: 59})
+            sampler.addZone(sample(`${name} High`), {keyLow: 60, group: sampler.addGroup({label: "Hits", roundRobin: 2})})
+            const id = `preset:${name.toLowerCase()}`
+            host.additions.set(id, {type: "preset", preset: {
+                uuid: name, name, category: "instrument",
+                buffer: PresetEncoder.encode((sampler.audioUnit as InstrumentAudioUnitImpl).box) as ArrayBuffer
+            }})
+            ids.push(id)
+        }
+        const out: Record<string, unknown> = {}
+        for (const id of ids) {
+            const added: AnyInstrument = await api.add(id, project)
+            if (added.key !== "Sampler") {throw new Error(`expected a Sampler, got ${added.key}`)}
+            const unit: InstrumentAudioUnit = added.audioUnit
+            expect(unit.instrument).toBe(added)
+            out[unit.label] = {groups: added.groups.map(group => [group.label, group.roundRobin]), zones: added.zones.length}
+        }
+        expect(out).toEqual({
+            Balafon: {groups: [["Group 1", 0], ["Hits", 2]], zones: 2},
+            Conga: {groups: [["Group 1", 0], ["Hits", 2]], zones: 2},
+            Cowbells: {groups: [["Group 1", 0], ["Hits", 2]], zones: 2}
+        })
+        const reverb: AnyAudioEffect | AnyMIDIEffect = await api.add(String("stock:Reverb"), project.audioUnits[0])
+        expect(reverb.key).toBe("Reverb")
     })
 })
 

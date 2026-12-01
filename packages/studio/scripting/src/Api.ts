@@ -199,10 +199,13 @@ export interface AudioEffect extends Effect {
 }
 
 /**
- * Anything the studio can tap as a sidechain source: a unit's channel strip, an instrument, an effect, a Playfield slot or a composite layer
+ * Anything the studio can tap as a sidechain source: a unit's channel strip, an instrument, an effect, a Playfield
+ * slot or pad (`pad.instrument` taps the pad's instrument) or a composite layer.
+ * A pad keys on one drum of a kit: `compressor.sideChain = kickPad` ducks under the kick only, not the hats
  * @group Devices
  */
-export type SideChainSource = AnyAudioUnit | AnyInstrument | AnyAudioEffect | PlayfieldSlot | InstrumentCompositeLayer | AudioEffectCompositeEntry
+export type SideChainSource = AnyAudioUnit | AnyInstrument | AnyAudioEffect | PlayfieldSlot | PlayfieldPad
+    | InstrumentCompositeLayer | AudioEffectCompositeEntry
 
 /**
  * Effects that can listen to an external detection source
@@ -375,7 +378,10 @@ export interface EuclidLane {
     note: int
     /** Velocity of a hit without accent (0.0 to 1.0, default 0.5) */
     velocity: unitValue
-    /** Probability that a hit plays (0.0 to 1.0, default 1.0) */
+    /**
+     * Probability that a hit plays as a fraction (0.0 to 1.0, default 1.0, 0.5 = half the hits), unlike a note's
+     * chance which is in percent (0 to 100). The same hits play on every pass.
+     */
     chance: unitValue
     /** Note length: 0 = one step, 1 = until the lane's next hit (default 0) */
     gate: 0 | 1
@@ -400,6 +406,16 @@ export interface EuclidEffect extends MIDIEffect {
     rate: 0 | 1 | 2 | 3 | 4
     /** All lanes in list order */
     readonly lanes: ReadonlyArray<EuclidLane>
+    /** The groove a pattern (0 to 7) plays through, null for none */
+    grooveOf(pattern: int): Nullable<AnyGroove>
+    /**
+     * Sets the groove a pattern (0 to 7) plays through: a groove of the project, or null for none
+     * @example
+     * ```ts
+     * euclid.setGroove(0, project.groove)
+     * ```
+     */
+    setGroove(pattern: int, groove: Nullable<AnyGroove>): void
     /**
      * Add a lane (at most 127)
      * @example
@@ -5051,7 +5067,10 @@ export interface Api {
      * Returns the created device, typed by the id: `stock:<Key>` its device type, `wclap:` a {@link WclapInstrument}
      * (project) or {@link WclapEffect} / {@link WclapMIDIEffect} (unit), `community:` an {@link Apparat} (project) or
      * a {@link WerkstattEffect} / {@link SpielwerkEffect} (unit), `soundfont:` a {@link Soundfont}, `preset:` the instrument
-     * (project) or the first effect (unit); an instrument's unit is `device.audioUnit` (`.output`, `.addAudioEffect`, `.noteTracks`).
+     * (project) or the first effect (unit). It returns the device, not a unit (unlike {@link Project.addInstrumentUnit}):
+     * an instrument's unit is `device.audioUnit` (`.output`, `.addAudioEffect`, `.noteTracks`, `.label`), the device itself
+     * is what `unit.instrument` would be. An id held in a `string` (a loop over ids) is typed by the target:
+     * project gives {@link AnyInstrument}, a unit gives an effect.
      * An instrument preset keeps the label of the unit it is loaded into
      * @param id - Catalogue id
      * @param target - The project for instruments, a unit for effects
@@ -5064,6 +5083,10 @@ export interface Api {
      * await plugin.ready() // its parameters, in this run
      * const keys = (await openDAW.add("preset:<uuid>", project)).audioUnit // InstrumentAudioUnit
      * keys.label = "Rhodes"
+     * for (const id of ["preset:<uuid>", "preset:<uuid>"]) {
+     *     const sampler = await openDAW.add(id, project) // AnyInstrument, its unit is sampler.audioUnit
+     *     if (sampler.key === "Sampler") {console.log(sampler.audioUnit.label, sampler.groups.length, sampler.zones.length)}
+     * }
      * ```
      */
     add<K extends StockInstrumentKey>(id: `stock:${K}`, target: Project, index?: int): Promise<Instruments[K]>
@@ -5076,6 +5099,8 @@ export interface Api {
     add(id: `soundfont:${string}`, target: Project, index?: int): Promise<Soundfont>
     add(id: `preset:${string}`, target: Project, index?: int): Promise<AnyInstrument>
     add(id: `preset:${string}`, target: AnyAudioUnit, index?: int): Promise<AnyAudioEffect | AnyMIDIEffect>
+    add(id: string, target: Project, index?: int): Promise<AnyInstrument>
+    add(id: string, target: AnyAudioUnit, index?: int): Promise<AnyAudioEffect | AnyMIDIEffect>
     add(id: string, target: Project | AnyAudioUnit, index?: int): Promise<AnyDevice>
     /**
      * The first audio effect of this type in a chain, typed (no casts needed), optionally matched by its label; null if none.

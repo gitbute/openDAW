@@ -189,6 +189,23 @@ describe("grooves", () => {
         expect(() => {cubed.groove = other.groove}).toThrow("Expected a groove of the project")
     })
 
+    it("a Euclid pattern plays straight until a script gives it a groove", () => {
+        const {project, boxes} = setup()
+        const euclid = project.addInstrumentUnit("Playfield").addMIDIEffect("Euclid")
+        for (let pattern = 0; pattern < 8; pattern++) {expect(euclid.grooveOf(pattern)).toBeNull()}
+        const random = project.grooves.find(groove => groove.kind === "Random")!
+        euclid.setGroove(2, random)
+        expect(euclid.grooveOf(2)).toBe(random)
+        expect(euclid.grooveOf(0)).toBeNull()
+        expect(boxes.random.pointerHub.incoming().length).toBe(2)
+        euclid.setGroove(0, project.groove)
+        expect(euclid.grooveOf(0)?.kind).toBe("Shuffle")
+        euclid.setGroove(2, null)
+        expect(euclid.grooveOf(2)).toBeNull()
+        expect(() => euclid.setGroove(8, null)).toThrow()
+        expect(() => euclid.setGroove(0, setup().project.groove)).toThrow("Expected a groove of the project")
+    })
+
     it("a Surgeon plays straight until a script gives a pattern a groove", () => {
         const {project, boxes} = setup()
         const surgeon = project.addInstrumentUnit("Surgeon").instrument
