@@ -52,6 +52,36 @@ describe("WclapPlugins", () => {
         expect(WclapPlugins.parametersOf(boxGraph, "com.other")).toEqual([])
     })
 
+    // live run 2026-12-01: Surge XT read "FX Chain Bypass=All FX" as changed after loadPreset, its value is 0.005
+    // for the default step "All FX" (every effect plays), "All FX Off" is the bypass
+    it("does not list a stepped parameter as changed while it sits on its default's step", () => {
+        const {boxGraph, plugin} = setup()
+        const stepped = (label: string, value: number) => {
+            boxGraph.beginTransaction()
+            const param = WclapParameterBox.create(boxGraph, UUID.generate(), box => {
+                box.owner.refer(plugin.parameters)
+                box.label.setValue(label)
+                box.clapId.setValue(label.length)
+                box.max.setValue(1)
+                box.defaultValue.setValue(0)
+                box.value.setValue(value)
+                box.flags.setValue(1 << 16)
+            })
+            boxGraph.endTransaction()
+            return param
+        }
+        stepped("FX Chain Bypass", 0.005)
+        const steps = [{value: 0, text: "All FX"}, {value: 0.332, text: "No Send FX"},
+            {value: 0.6641, text: "No Send and Global FX"}, {value: 1, text: "All FX Off"}]
+        const views = new Map([["FX Chain Bypass".length, {text: "All FX", steps}]])
+        expect(WclapPlugins.changed(plugin, views)).toEqual([])
+        const mode = stepped("Mode", 0.33)
+        views.set("Mode".length, {text: "No Send FX", steps})
+        expect(WclapPlugins.changed(plugin, views)).toEqual(["Mode=No Send FX"])
+        expect(WclapPlugins.changed(plugin)).toEqual(["FX Chain Bypass=0.005", "Mode=0.33"])
+        expect(mode.value.getValue()).toBeCloseTo(0.33)
+    })
+
     it("summarises a big plugin in counts instead of listing every parameter", () => {
         const {plugin, report} = setup()
         for (let index = 0; index < 400; index++) {report(`Gain ${index}`)}
