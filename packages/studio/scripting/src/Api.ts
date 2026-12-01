@@ -3204,6 +3204,15 @@ export interface UnsupportedInstrument extends Device {
 }
 
 /**
+ * What an {@link InstrumentAudioUnit} can hold by key: every {@link Instruments} entry and the "Noop" placeholder
+ * @group Instruments
+ */
+export interface UnitInstruments extends Instruments {
+    /** {@link UnsupportedInstrument}, found in projects only */
+    "Noop": UnsupportedInstrument
+}
+
+/**
  * Any instrument
  * @group Instruments
  */
@@ -3377,11 +3386,11 @@ export interface AudioUnit extends MIDIEffectHost, AudioEffectHost {
  * Unit hosting an instrument, created with {@link Project.addInstrumentUnit}
  * @group Audio Units
  */
-export interface InstrumentAudioUnit<K extends keyof Instruments = keyof Instruments> extends AudioUnit, Sendable {
+export interface InstrumentAudioUnit<K extends keyof UnitInstruments = keyof UnitInstruments> extends AudioUnit, Sendable {
     /** Always "instrument" */
     readonly kind: "instrument"
     /** The instrument, an {@link UnsupportedInstrument} for instruments scripts cannot edit yet */
-    readonly instrument: [keyof Instruments] extends [K] ? AnyInstrument : Instruments[K]
+    readonly instrument: UnitInstruments[K]
     /**
      * Replace the instrument with another type (keeps effects and automation, and keeps note or audio tracks
      * unless the new instrument takes the other input, which replaces them with one empty track).
@@ -4652,7 +4661,8 @@ export interface Project {
      * bass?.addSend(project.auxUnits[0], {amount: -12})
      * ```
      */
-    findInstrumentUnit<K extends keyof Instruments = keyof Instruments>(label: string, key?: K): Nullable<InstrumentAudioUnit<K>>
+    findInstrumentUnit(label: string): Nullable<InstrumentAudioUnit>
+    findInstrumentUnit<K extends keyof Instruments>(label: string, key: K): Nullable<InstrumentAudioUnit<K>>
     /**
      * Find an auxiliary (return) unit by its label (null if absent or not an aux unit)
      * @example

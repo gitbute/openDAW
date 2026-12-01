@@ -213,10 +213,11 @@ export class ProjectImpl implements Project {
         return isNull(unit) || isNull(expected) || unit.kind === expected ? unit : null
     }
 
-    findInstrumentUnit<K extends keyof Instruments = keyof Instruments>(label: string, key?: K): Nullable<InstrumentAudioUnit<K>> {
+    findInstrumentUnit(label: string): Nullable<InstrumentAudioUnit>
+    findInstrumentUnit<K extends keyof Instruments>(label: string, key: K): Nullable<InstrumentAudioUnit<K>>
+    findInstrumentUnit(label: string, key?: keyof Instruments): Nullable<InstrumentAudioUnit> {
         const unit = this.findAudioUnit(label, "instrument")
-        if (isNull(unit)) {return null}
-        if (!isDefined(key)) {return unit as unknown as InstrumentAudioUnit<K>}
+        if (isNull(unit) || !isDefined(key)) {return unit}
         return unit.hasInstrument(key) ? unit : null
     }
 

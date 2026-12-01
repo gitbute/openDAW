@@ -68,6 +68,21 @@ describe("Presets", () => {
         await expect(api.applyPreset(unit, "missing")).rejects.toThrow("Unknown preset")
     })
 
+    it("keeps a pad the same object when a preset replaces its instrument, and finds it by uuid", async () => {
+        const {api, host, project} = createFixture()
+        const {instrument} = makePresets()
+        host.presets.set("vapo", {uuid: "vapo", name: "Vapo", category: "instrument", buffer: instrument})
+        const playfield = project.addInstrumentUnit("Playfield").instrument
+        const pad = playfield.addPad("OpenDrumKick", undefined, {note: 36})
+        expect(project.findByUuid(pad.uuid)).toBe(pad)
+        const device = await api.applyPreset(pad.instrument, "vapo")
+        expect(device.key).toBe("Vaporisateur")
+        expect(pad.instrument).toBe(device)
+        expect(playfield.pads.find(entry => entry.note === 36)).toBe(pad)
+        expect(project.findByUuid(pad.uuid)).toBe(pad)
+        expect(pad.note).toBe(36)
+    })
+
     it("loads a Tubular voice", async () => {
         const {api, host, project} = createFixture()
         const source = project.addInstrumentUnit("Tubular").instrument

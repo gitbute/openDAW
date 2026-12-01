@@ -46,7 +46,6 @@ const resources = (service: StudioService): Resources => ({
 })
 
 export namespace StudioScriptHost {
-    // Scripts in a worker (code editor, upstream's agent connection) against the studio host below
     export const create = (service: StudioService): ScriptHost => new ScriptHost(protocol(service), scriptWorkerUrl)
 
     // The code editor's host: opens or edits the studio project, then shows it.

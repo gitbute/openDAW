@@ -12,9 +12,9 @@ import {Facade} from "./Common"
 import {Facades} from "./Facades"
 import {AudioUnitFacade, AudioUnitImpls, InstrumentAudioUnitImpl} from "./AudioUnits"
 import {EffectFacade} from "./devices/EffectChain"
-import {InstrumentCompositeLayerImpl, InstrumentFacade, TubularImpl} from "./devices/Instruments"
+import {InstrumentFacade, InstrumentImpls, TubularImpl} from "./devices/Instruments"
 import {AudioEffectImpls} from "./devices/AudioEffects"
-import {MIDIEffectImpls} from "./devices/MIDIEffects"
+import {MIDIEffectFacade, MIDIEffectImpls} from "./devices/MIDIEffects"
 
 export namespace Presets {
     const succeed = (attempt: Attempt<void, string>, preset: ScriptPreset): void => {
@@ -68,7 +68,8 @@ export namespace Presets {
                 return panic(new TypeError(`'${preset.name}' (${preset.category}) cannot be loaded into a composite layer`))
             }
             succeed(PresetDecoder.replaceLayerInstrument(preset.buffer, hostBox), preset)
-            return InstrumentCompositeLayerImpl.wrap(context, hostBox).instrument
+            return InstrumentImpls.wrap(context, hostBox.instrument.pointerHub.incoming().at(0)?.box
+                ?? panic(`'${preset.name}' left the cell without an instrument`))
         }
         return applyToUnit(context, preset, Facades.audioUnitBoxOf(box))
     }
@@ -84,7 +85,7 @@ export namespace Presets {
     }
 
     const applyToEffect = (context: Context, preset: ScriptPreset, effect: EffectFacade): AnyDevice => {
-        const isMidi = MIDIEffectImpls.isBox(effect.box)
+        const isMidi = effect instanceof MIDIEffectFacade
         const matches = (preset.category === "midi-effect" && isMidi) || (preset.category === "audio-effect" && !isMidi)
         if (!matches) {
             return preset.category === "instrument" || preset.category === "audio-unit"

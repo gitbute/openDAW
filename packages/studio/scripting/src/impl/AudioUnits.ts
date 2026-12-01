@@ -187,11 +187,12 @@ export class InstrumentAudioUnitImpl extends SendableAudioUnitFacade implements 
     set label(value: string) {this.instrument.label = Guard.string(value, "label")}
 
     hasInstrument<N extends keyof Instruments>(key: N): this is InstrumentAudioUnit<N> {
-        return DeviceBoxes.instrumentKeyOf(this.instrumentBox.name) === Guard.oneOf(key, Object.keys(InstrumentFactories.Named), "key")
+        return this.instrument.key === Guard.oneOf(key, Object.keys(InstrumentFactories.Named), "key")
     }
 
     setInstrument<N extends keyof Instruments>(key: N, props?: DeepPartial<Instruments[N]>): Instruments[N] {
         Guard.oneOf(key, Object.keys(InstrumentFactories.Named), "key")
+        if (key === "Wclap") {return panic(new TypeError(DeviceBoxes.PluginByAdd))}
         return this.context.edit(() => {
             const previous = this.instrumentBox
             const label = this.label

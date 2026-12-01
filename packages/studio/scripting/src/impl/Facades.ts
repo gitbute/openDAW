@@ -27,7 +27,9 @@ import {Facade} from "./Common"
 import {AnyAudioUnit} from "../Api"
 import {AudioEffectCompositeEntryImpl, AudioEffectImpls, CompositeBox} from "./devices/AudioEffects"
 import {MIDIEffectImpls} from "./devices/MIDIEffects"
-import {InstrumentCompositeLayerImpl, InstrumentImpls, MIDIOutputParameterImpl, PlayfieldSlotImpl} from "./devices/Instruments"
+import {
+    InstrumentCompositeLayerImpl, InstrumentImpls, MIDIOutputParameterImpl, PlayfieldPadImpl, PlayfieldSlotImpl
+} from "./devices/Instruments"
 import {ScriptParameterImpl, ScriptSampleImpl} from "./devices/ScriptDevices"
 import {WclapParameterImpl} from "./devices/WclapDevices"
 import {AudioUnitImpls} from "./AudioUnits"
@@ -71,7 +73,8 @@ export namespace Facades {
         if (MIDIEffectImpls.isBox(box) || MIDIEffectImpls.isUnsupportedBox(box)) {return MIDIEffectImpls.wrap(context, box)}
         if (AudioEffectImpls.isBox(box) || AudioEffectImpls.isUnsupportedBox(box)) {return AudioEffectImpls.wrap(context, box)}
         if (box instanceof InstrumentCompositeCellBox) {
-            return PlayfieldSlotImpl.isSlot(box) ? PlayfieldSlotImpl.wrap(context, box) : InstrumentCompositeLayerImpl.wrap(context, box)
+            if (PlayfieldSlotImpl.isSlot(box)) {return PlayfieldSlotImpl.wrap(context, box)}
+            return PlayfieldPadImpl.isPad(box) ? PlayfieldPadImpl.wrap(context, box) : InstrumentCompositeLayerImpl.wrap(context, box)
         }
         if (box instanceof AudioEffectCompositeCellBox) {return AudioEffectCompositeEntryImpl.wrap(context, box)}
         if (box instanceof AuxSendBox) {return SendImpl.wrap(context, box)}

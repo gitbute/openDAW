@@ -72,6 +72,18 @@ describe("run_script types in the editor's compiler setup", () => {
         ].join("\n"))).toEqual([])
     })
 
+    it("assigns keyed instrument units to the plain unit type", () => {
+        expect(diagnosticsOf([
+            "const project = await openDAW.getProject()",
+            "const unit: InstrumentAudioUnit = project.addInstrumentUnit(\"Nano\")",
+            "const units: Array<InstrumentAudioUnit> = [unit, project.addInstrumentUnit(\"Apparat\")]",
+            "const lead = project.findInstrumentUnit(\"Lead\", \"Vaporisateur\")",
+            "if (lead !== null) {lead.instrument.cutoff = 1800; units.push(lead)}",
+            "const any: InstrumentAudioUnit | null = project.findInstrumentUnit(\"Pad\")",
+            "if (any !== null && any.instrument.key === \"Noop\") {any.setInstrument(\"Nano\")}"
+        ].join("\n"))).toEqual([])
+    })
+
     it("still reports real type errors", () => {
         const errors = diagnosticsOf([
             "const count: number = \"many\"",

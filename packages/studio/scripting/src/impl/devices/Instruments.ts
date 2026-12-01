@@ -365,6 +365,7 @@ export class PlayfieldImpl extends InstrumentFacade<PlayfieldDeviceBox> implemen
 type PadProps = Partial<Pick<PlayfieldPad, "note" | "key" | "gain" | "pan" | "mute" | "solo" | "exclude" | "minimized">>
 
 const guardPadInstrument = (key: string): keyof PadInstruments => {
+    if (key === "Wclap") {return panic(new TypeError(DeviceBoxes.PluginByAdd))}
     Guard.oneOf(key, Object.entries(InstrumentFactories.Named)
         .filter(([, factory]) => InstrumentFactories.isPadInstrument(factory) && factory !== InstrumentFactories.Nano)
         .map(([name]) => name), "key")
@@ -427,6 +428,7 @@ export class PlayfieldPadImpl extends Facade<InstrumentCompositeCellBox> impleme
 type LayerProps = Partial<Pick<InstrumentCompositeLayer, "gain" | "pan" | "mute" | "solo" | "minimized">>
 
 const guardLayerInstrument = (key: string): keyof LayerInstruments => {
+    if (key === "Wclap") {return panic(new TypeError(DeviceBoxes.PluginByAdd))}
     Guard.oneOf(key, Object.entries(InstrumentFactories.Named)
         .filter(([, factory]) => InstrumentFactories.isLayerInstrument(factory)).map(([name]) => name), "key")
     return key as keyof LayerInstruments

@@ -516,11 +516,8 @@ merge `4ffd25594` for the one commit next-release gained during the work (`08256
 ### Typing change to watch
 
 Upstream made `InstrumentAudioUnit<K>.instrument` a conditional type (`AnyInstrument` for the wide unit), so
-`InstrumentAudioUnit<"Nano">` is no longer assignable to `InstrumentAudioUnit` (an `out K` annotation is rejected).
-`AnyAudioUnit` still accepts it. Fixed in our code (`AuditionSandbox.addEffect` takes `AnyAudioUnit`,
-`sampleUnit` widens the key; `ProjectImpl.findInstrumentUnit` casts via unknown). Agent scripts that annotate
-`const unit: InstrumentAudioUnit = project.addInstrumentUnit("Nano")` now fail the type check: say so in the prompt
-(use `AnyAudioUnit` or let inference work) or propose a covariant type upstream.
+`InstrumentAudioUnit<"Nano">` was no longer assignable to `InstrumentAudioUnit`. Resolved in the review fixes below:
+`instrument: UnitInstruments[K]` (`UnitInstruments` = `Instruments` + `Noop`) is covariant again; upstream could take it.
 
 ### Verification (Windows, Node 26)
 
@@ -564,3 +561,21 @@ Upstream made `InstrumentAudioUnit<K>.instrument` a conditional type (`AnyInstru
   step per task, modal with elapsed time) is worth comparing with our per-apply undo.
 - Also new upstream: MIDI mapping (`MIDIControllerBox`), time selection, community presets, project bundles naming
   their WebCLAPs (`wclap/<id>/meta.json`).
+### Review fixes (Codex review of the merge)
+
+- `addLayer`/`layer.setInstrument`/`addPad`/`unit.setInstrument` with "Wclap" throw the `openDAW.add` guidance before
+  any graph edit (they created a WebCLAP box without bundle url or clapId and deleted the working instrument).
+- `hasInstrument` compares the facade key, so a Noop unit yields false and `findInstrumentUnit(label, "Nano")` null
+  (it threw "Unknown instrument box 'NoopInstrumentBox'").
+- Typing: `InstrumentAudioUnit<K extends keyof UnitInstruments>` with `instrument: UnitInstruments[K]` replaces the
+  conditional type; `findInstrumentUnit` has an unkeyed and a keyed overload; the casts via unknown in
+  `findInstrumentUnit` and the `AuditionSandbox` widening are gone. `MonacoTypes.test.ts` checks
+  `const unit: InstrumentAudioUnit = project.addInstrumentUnit("Nano")`.
+- Presets on an Unknown MIDI effect: the chain comes from `MIDIEffectFacade`, so a MIDI preset replaces the
+  placeholder and an audio preset appends to the audio chain.
+- `findByUuid(pad.uuid)` returns the `PlayfieldPadImpl`; a preset on a pad instrument returns the new instrument
+  without caching a layer facade over the pad, so `playfield.pads` keeps returning the same pad object.
+- Tests (each fails without its fix): `WclapDevices.test.ts`, `Unsupported.test.ts` (Noop lookup, unknown MIDI
+  effect presets), `Presets.test.ts` (pad identity and uuid), `MonacoTypes.test.ts`.
+- Rerun: lib build 28/28; tsc clean for scripting, codex, claude, app/studio; scripting 213/213; app/studio
+  `src/agent` + `src/codex` (incl. MonacoTypes) 37 files / 369 tests pass.

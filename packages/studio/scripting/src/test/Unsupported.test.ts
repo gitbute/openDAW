@@ -2,6 +2,7 @@ import {describe, expect, it} from "vitest"
 import {PPQN} from "@opendaw/lib-dsp"
 import {UUID} from "@opendaw/lib-std"
 import {Box, Field} from "@opendaw/lib-box"
+import {PresetEncoder, PresetHeader} from "@opendaw/studio-adapters"
 import {
     AudioUnitBox,
     KorpusDeviceBox,
@@ -132,6 +133,44 @@ describe("Unsupported devices", () => {
         expect(unit.audioEffects.map(effect => effect.key)).toEqual(["Wclap", "Delay", "Modular", "Unknown"])
         unit.midiEffects[2].remove()
         expect(unit.midiEffects.map(effect => effect.key)).toEqual(["Pitch", "WclapMidi"])
+        expect(() => project.validate()).not.toThrow()
+    })
+
+    it("does not match a Noop unit by instrument key", () => {
+        const {project} = createFixture()
+        const noop = instrumentUnit(project, host => NoopInstrumentBox.create(impl(project).context.boxGraph, UUID.generate(), box => {
+            box.host.refer(host)
+            box.label.setValue("Placeholder")
+        }))
+        expect(noop.hasInstrument("Nano")).toBe(false)
+        expect(project.findInstrumentUnit("Placeholder", "Nano")).toBeNull()
+        expect(project.findInstrumentUnit("Placeholder")).toBe(noop)
+    })
+
+    it("replaces an unknown MIDI effect with a MIDI preset and appends an audio preset", async () => {
+        const {api, host, project} = createFixture()
+        const source = project.addInstrumentUnit("Vaporisateur")
+        const pitch = PresetEncoder.encodeEffects([boxOf(source.addMIDIEffect("Pitch"))], PresetHeader.ChainKind.Midi) as ArrayBuffer
+        const delay = PresetEncoder.encodeEffects([boxOf(source.addAudioEffect("Delay"))], PresetHeader.ChainKind.Audio) as ArrayBuffer
+        host.presets.set("pitch", {uuid: "pitch", name: "Pitch", category: "midi-effect", buffer: pitch})
+        host.presets.set("delay", {uuid: "delay", name: "Delay", category: "audio-effect", buffer: delay})
+        const unit = project.addInstrumentUnit("Vaporisateur")
+        const {context} = impl(project)
+        const unitBox = boxOf(unit) as AudioUnitBox
+        context.edit(() => {
+            for (const index of [0, 1]) {
+                UnknownMidiEffectDeviceBox.create(context.boxGraph, UUID.generate(), box => {
+                    box.host.refer(unitBox.midiEffects)
+                    box.index.setValue(index)
+                })
+            }
+        })
+        const created = await api.applyPreset(unit.midiEffects[0], "pitch")
+        expect(created.key).toBe("Pitch")
+        expect(unit.midiEffects.map(effect => effect.key)).toEqual(["Pitch", "Unknown"])
+        expect((await api.applyPreset(unit.midiEffects[1], "delay")).key).toBe("Delay")
+        expect(unit.midiEffects.map(effect => effect.key)).toEqual(["Pitch", "Unknown"])
+        expect(unit.audioEffects.map(effect => effect.key)).toEqual(["Delay"])
         expect(() => project.validate()).not.toThrow()
     })
 })
