@@ -7,6 +7,7 @@ import {AudioUnitBoxAdapter, NoteRegionBoxAdapter, TrackType} from "@opendaw/stu
 import {Project} from "@opendaw/studio-core"
 import {BarClock} from "./BarClock"
 import {InspectUnits} from "./InspectUnits"
+import {EuclidHits} from "./EuclidHits"
 
 export type ResolvedNote = {
     readonly position: ppqn
@@ -158,9 +159,12 @@ const renderList = (clock: BarClock, notes: ReadonlyArray<ResolvedNote>): Readon
     return notes.length > ListLimit ? [...lines, `(${notes.length - ListLimit} more notes omitted)`] : lines
 }
 
-const defaultSpan = (clock: BarClock, units: ReadonlyArray<AudioUnitBoxAdapter>): Option<BarSpan> => {
+const defaultSpan = (project: Project, clock: BarClock, units: ReadonlyArray<AudioUnitBoxAdapter>): Option<BarSpan> => {
     const regions = units.flatMap(unit => noteRegionsOf(unit))
-    if (regions.length === 0) {return Option.None}
+    if (regions.length === 0) {
+        if (units.every(unit => EuclidHits.devicesOf(unit).length === 0)) {return Option.None}
+        return Option.wrap({from: 0, to: clock.barOf(Math.max(PPQN.Bar, project.lastRegionAction()) - 1)})
+    }
     const from = clock.barOf(Math.min(...regions.map(region => region.position)))
     const to = clock.barOf(Math.max(...regions.map(region => region.complete)) - 1)
     return Option.wrap({from, to})
@@ -178,14 +182,25 @@ export const inspectNotes = async (project: Project, unitLabels: ReadonlyArray<s
     const units = found.map(({entry}) => entry.unwrap())
     const label = units.map(unit => unit.label).join(" + ")
     const clock = new BarClock(project.timelineBoxAdapter.signatureTrack)
-    const optContent = bars.nonEmpty() ? bars : defaultSpan(clock, units.map(unit => unit.adapter))
+    const optContent = bars.nonEmpty() ? bars : defaultSpan(project, clock, units.map(unit => unit.adapter))
     if (optContent.isEmpty()) {return AgentToolResult.text(`${label}: no note regions`)}
     const content = optContent.unwrap()
     const truncated = bars.isEmpty() && content.to - content.from + 1 > DefaultBarLimit
     const span: BarSpan = truncated ? {from: content.from, to: content.from + DefaultBarLimit - 1} : content
     const range: NoteRange = {from: clock.barStart(span.from), to: clock.barStart(span.to + 1)}
     const leading: NoteRange = {from: range.from - Step / 2, to: range.to - Step / 2}
-    const parts: ReadonlyArray<UnitNotes> = units.map(unit => ({label: unit.label, notes: resolveNotes(unit.adapter, leading)}))
+    const remarks: Array<string> = []
+    const parts: ReadonlyArray<UnitNotes> = units.map(unit => {
+        const notes = resolveNotes(unit.adapter, leading)
+        return EuclidHits.of(project, unit.adapter, leading.from, leading.to).match({
+            none: () => ({label: unit.label, notes}),
+            some: generated => {
+                remarks.push(...generated.remarks.map(remark => `(${unit.label} · ${remark})`))
+                return {label: unit.label, notes: [...notes, ...generated.notes]
+                        .toSorted((left, right) => left.position - right.position || right.pitch - left.pitch)}
+            }
+        })
+    })
     const notes = parts.flatMap(part => part.notes)
     const legend = format === "grid"
         ? "rows: name/MIDI (C4 = MIDI 60, A4 = 440 Hz); 16th grid: x=full velocity, 1-9=velocity tenths, -=sustain, .=rest"
@@ -198,7 +213,7 @@ export const inspectNotes = async (project: Project, unitLabels: ReadonlyArray<s
             : renderGrid(clock, span, bar => renderParts(clock, bar, parts))
     const footer = truncated
         ? [`(showing ${DefaultBarLimit} of ${content.to - content.from + 1} bars, pass bars to see more)`] : []
-    const lines = [header, ...body, ...footer]
+    const lines = [header, ...body, ...remarks, ...footer]
     if (!image) {return AgentToolResult.text(lines.join("\n"))}
     if (!isDefined(renderPianoRoll)) {return AgentToolResult.text([...lines, "(piano-roll image unavailable)"].join("\n"))}
     return AgentToolResult.withImages(AgentToolResult.text(lines.join("\n")), [await renderPianoRoll(notes, range)])
@@ -217,7 +232,8 @@ const parseBars = (value: Optional<JsonValue>): Attempt<Option<BarSpan>, string>
 export const createInspectNotesTool = (project: Provider<Project>, renderPianoRoll?: PianoRollRenderer): AgentTool => ({
     name: "inspect_notes",
     description: "Note content of one audio unit (unit) or of several parts together (units, up to 6), resolved on " +
-        "the timeline (regions, loops, muting). With units every bar shows each part's rows plus an 'all' row marking " +
+        "the timeline (regions, loops, muting), plus the hits a Euclid MIDI effect on the unit generates (its current " +
+        "pattern, chance and groove as the engine plays them; a remark line says so). With units every bar shows each part's rows plus an 'all' row marking " +
         "which part starts a note on each 16th, to judge how parts relate (call and response, collisions, density). " +
         "format 'grid' (default) prints per bar a 16th-step row per pitch (x=full velocity, digits 1-9 = velocity " +
         "tenths, - = sustained, . = rest); identical consecutive bars are merged. format 'list' prints one note per " +
