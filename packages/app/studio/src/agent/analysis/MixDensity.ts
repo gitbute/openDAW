@@ -532,8 +532,11 @@ export namespace MixDensity {
 
     export const flags = (reading: DensityReading): ReadonlyArray<string> => {
         const {spans, collisions, doublings, barActive} = reading
-        const elements = runs(spans, span => span.elements.length >= ManyElements).map(run =>
-            `${Math.max(...run.map(span => span.elements.length))} elements in ${runBars(run)}`)
+        const elements = runs(spans, span => span.elements.length >= ManyElements).map(run => {
+            const counts = run.map(span => span.elements.length)
+            const [least, most] = [Math.min(...counts), Math.max(...counts)]
+            return `${least === most ? most : `${least}-${most}`} elements in ${runBars(run)}`
+        })
         const foreground = runs(spans, span => span.foreground.length >= 3 || (span.foreground.length === 2 && talksOver(reading))).map(run =>
             `${Math.max(...run.map(span => span.foreground.length))} foreground parts at once in ${runBars(run)} (${unique(run.flatMap(span => span.foreground)).join(", ")})`)
         const crowded = FlagBands.flatMap(key => {
@@ -611,7 +614,7 @@ export namespace MixDensity {
             `${barText(firstBar, firstBar + barActive.length - 1)}: ${unique(spans.map(span => span.elements.length)).length > 1 ? "up to " : ""}${plural(most.elements.length, "element")} (${foregroundText(leading.foreground)})`,
             ...crowded,
             ...(collisions.length > 0 ? [`collisions: ${collisions.map(pairText).join(", ")}`] : []),
-            longest === barActive.length && longest > 1 ? `no entries/exits for ${longest} bars` : `${changes} entries/exits, longest unchanged ${longest} bars`
+            longest === barActive.length && longest > 1 ? `no entries/exits for ${longest} bars` : `${changes === 1 ? "1 entry or exit" : `${changes} entries/exits`}, longest unchanged ${longest} bars`
         ].join("; ")
     }
 

@@ -135,3 +135,55 @@ ws://127.0.0.1:8790 or the hosted relay), text-only tools `get_api {part}`, `run
 `begin_task {title}` / `end_task` (one undo step via `editing.checkpoint()`, 120 s idle), `get_context`.
 Borrow: the focus rule, "dialogs wait for a person, pass values directly". Skip their "do not compose" rules.
 Optional later (M-L): route unknown relay tools to our toolbox (relay is text only, no images).
+
+## 4. Round 4B status: listen density, the removal test, a smaller listen definition (branch agent/v3-round4b)
+
+Built (measurements, genre-neutral, all heuristic; code in `agent/analysis/MixDensity.ts`):
+- `analysis.density` in every project answer ('fields' ['density']; 'summary' gives lines, 'full' structured rows per
+  bar). Computed from the stems listen already renders (no extra render): one pair-packed STFT (2048, hop 1024) of
+  the mid of mix and stems for band and 1-6 kHz power per frame, the onsets AudioMetrics already found, and one 4096
+  FFT per onset (at most 96 per stem) for a dominant-peak pitch and its prominence. Cost about 2 s for 15 stems x 32 s.
+  Buses and aux returns (stems other rendered stems feed) are left out (`busesLeftOut`).
+- Without at least two leaf stems density is `{note}` (omit 'stems' or pass fewer bars); with a stem list it carries
+  "over the rendered stems only". Chosen over rendering stems for density: listen already renders all stems by
+  default within the stem budget (480 stem-seconds), so only explicit stem lists or very long ranges miss them.
+- Per stem `parts`: perc (unpitched, or transient >= 8 dB/100 ms without a melody), pad (pitched, < 2 onsets/bar),
+  melodic (>= 3 distinct pitches changing on >= 25% of onsets), pitched; plus the median pitch.
+- Per bar (spans of 2/4 bars past 16 bars): active stems (within 30 dB of the mix), elements (stems within two
+  octaves on a >= 70% equal 16th-grid rhythm fuse; all percussion counts as one, two past 3 rhythms), foreground
+  (melodic elements from C3 up within 6 dB of the loudest in 1-6 kHz per beat, upper median over the beats), band
+  crowding (non-percussive stems within 10 dB of the band's loudest per beat and at most 40 dB under the mix;
+  sub, low, 250-500, 0.5-1k, 1-2k, 2-4k, 4-8k, air), onsets per beat (active stems), same subdivision grid (3+ stems).
+- Range readings: collisions (busy pitched pairs, >= 4 onsets/bar, within an octave, 16th synchrony < 0.5),
+  doublings (synchrony >= 0.7 within 6 dB, redundant), turnTaking of the top two foreground parts (beat-envelope
+  correlation, overlap share, leadRests), entries/exits per 8 bars and the longest unchanged run.
+- Flags: 6+ elements; 3+ foreground parts, or 2 when their overlap is above 0.5; 3+ stems at once in 1-2, 2-4 or
+  4-8 kHz; collisions; redundant doublings; 8+ bars without entries or exits.
+- `swap` variation `{label, mute: true}` (any unit): a copy with the unit muted, its AuxSendBoxes deleted and its
+  AudioSinkDevices disabled (sends are pre-mute in the engine, so mute alone would keep them); sidechains it drives
+  keep ducking (they tap the instrument before the mute). Matched on mix loudness (`mixGainToMatchDb`, views drawn
+  matched), reported with the usual fields plus `density` (overall, flags) and `densityDelta` against current.
+- Skipped from the research list: pitch contour similarity for doublings (rhythm plus register stands in), per
+  4-bar change counts (per 8 bars plus the longest unchanged run say the same).
+
+Example (synthetic 8-bar drop of the 2026-12-01 kind: kit, bass, lead, guitar, mallet, chops; chords enter at bar 5):
+```
+line: bars 1-8: up to 7 elements (4 foreground: Lead, Guitar, Mallet, Chops); 2-4 kHz: Lead, Guitar, Mallet, Chops;
+      collisions: Guitar x Lead, Mallet x Lead, Mallet x Guitar, Chops x Guitar, Chops x Mallet; 1 entry or exit, longest unchanged 4 bars
+rows: bars 1-4: 7 stems, 6 elements (4 foreground: Lead, Guitar, Mallet, Chops); 2-4 kHz: Lead, Guitar, Mallet, Chops; 13.5 onsets/beat; same 1/16 grid: Hat, Guitar, Mallet
+      bars 5-8: 8 stems, 7 elements (4 foreground: ...); 2-4 kHz: ...; 13.8 onsets/beat; same 1/16 grid: Hat, Guitar, Mallet; in: Chords
+parts: Kick perc, Hat perc, Bass melodic F2, Lead melodic F7, Guitar melodic E7, Mallet melodic F7, Chops melodic E7, Chords pad G5
+turnTaking: Lead, Guitar: correlation -0.03, overlap 1, leadRests 0
+flags: 6-7 elements in bars 1-8; 4 foreground parts at once in bars 1-8 (Lead, Guitar, Mallet, Chops);
+       2-4 kHz: 4 stems at once in bars 1-8 (...); Guitar x Lead collide: same register, different rhythm (bars 1-8); ...
+swap mute Guitar, densityDelta: activeMean -1, elementsMean -1, foregroundMean -1, onsetsPerBeat -2, collisions -3
+```
+
+Listen definition diet (sent every turn): before this round 6.9k description + 13.1k schema; with density and mute
+8.1k + 13.6k; now 3.2k + 10.7k (13.9k). The params rules and the -Infinity note appear once (sound.params), the
+effect device text once; the per-option how-to lives only in the schema, the description keeps what to use when and
+what the answer means; the descriptor glossary and the relations/reference legends come in the answer as `legend`
+when it carries those readings; the code-cell image hint is gone (Codex instructions explain it). Probe unchanged.
+
+Open: calibrate the thresholds on real stems (the melodic house project, a sparse techno loop, a ballad); the perc vs
+melodic split relies on a dominant-peak pitch, so congas or tuned toms can read as melodic.

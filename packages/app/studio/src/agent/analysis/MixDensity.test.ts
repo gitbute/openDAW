@@ -70,6 +70,15 @@ const overloaded = (bars: number): ReadonlyArray<DensityStem> => [
     part("Chops", bars, quarters, melody([100, 97, 102], 0.14))]
 
 describe("MixDensity", () => {
+    it("reports a part entering halfway with a range of element counts", () => {
+        const stems = [...overloaded(8), part("Chords", 8, [0], chord([72, 76, 79], 0.1), [4, 5, 6, 7])]
+        const summary = MixDensity.summarize(MixDensity.measure(inputOf(8, stems)), false)
+        expect(summary.parts).toMatchObject({Chords: "pad G5"})
+        expect(summary.rows).toHaveLength(2)
+        expect((summary.rows as ReadonlyArray<string>)[1]).toMatch(/^bars 5-8: 8 stems, 7 elements .*; in: Chords$/)
+        expect(summary.flags).toContain("6-7 elements in bars 1-8")
+        expect(String(summary.line)).toMatch(/^bars 1-8: up to 7 elements .*; 1 entry or exit, longest unchanged 4 bars$/)
+    })
     it("classifies parts and counts elements, foreground, crowding and collisions of an overloaded drop", () => {
         const reading = MixDensity.measure(inputOf(8, overloaded(8)))
         const summary = MixDensity.summarize(reading, false)
