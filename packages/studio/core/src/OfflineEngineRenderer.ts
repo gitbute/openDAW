@@ -53,6 +53,16 @@ import {RenderQuantum} from "./RenderQuantum"
 // attachment are injected here rather than imported.
 let engineWorker: Option<{url: string, attachment: Record<string, unknown>}> = Option.None
 
+const abortable = <T>(promise: Promise<T>, abortSignal?: AbortSignal): Promise<T> => {
+    if (!isDefined(abortSignal)) {return promise}
+    if (abortSignal.aborted) {return Promise.reject(Errors.AbortError)}
+    return new Promise<T>((resolve, reject) => {
+        const onAbort = (): void => reject(Errors.AbortError)
+        abortSignal.addEventListener("abort", onAbort, {once: true})
+        promise.then(resolve, reject).finally(() => abortSignal.removeEventListener("abort", onAbort))
+    })
+}
+
 export class OfflineEngineRenderer {
     // `attachment` travels to the worker as `config.variant` (the wasm artifacts base url).
     static install(url: string, attachment: Record<string, unknown>): void {
@@ -401,9 +411,9 @@ export class OfflineEngineRenderer {
         this.#engineCommands.setPosition(position)
     }
 
-    async waitForLoading(): Promise<void> {
-        while (!await this.#engineCommands.queryLoadingComplete()) {
-            await Wait.timeSpan(TimeSpan.millis(100))
+    async waitForLoading(abortSignal?: AbortSignal): Promise<void> {
+        while (!await abortable(this.#engineCommands.queryLoadingComplete(), abortSignal)) {
+            await abortable(Wait.timeSpan(TimeSpan.millis(100)), abortSignal)
         }
     }
 
@@ -420,25 +430,22 @@ export class OfflineEngineRenderer {
 
     // Renders exactly `numberOfFrames` from `startPosition` (no silence detection, no implicit tail), then terminates.
     async renderFrames(startPosition: ppqn, numberOfFrames: int, abortSignal?: AbortSignal): Promise<ReadonlyArray<Float32Array>> {
-        const isAborted = (): boolean => isDefined(abortSignal) && abortSignal.aborted
         const rendering = async (): Promise<ReadonlyArray<Float32Array>> => {
-            await this.waitForLoading()
-            if (isAborted()) {return Promise.reject(Errors.AbortError)}
+            await this.waitForLoading(abortSignal)
             this.setPosition(startPosition)
-            await this.play()
-            await this.waitForLoading()
+            await abortable(this.play(), abortSignal)
+            await this.waitForLoading(abortSignal)
             const output = Arrays.create(() => new Float32Array(numberOfFrames), this.#numberOfChannels)
             const chunkFrames = RenderQuantum * 375
             for (let offset = 0; offset < numberOfFrames; offset += chunkFrames) {
-                if (isAborted()) {return Promise.reject(Errors.AbortError)}
-                const channels = await this.step(Math.min(chunkFrames, numberOfFrames - offset))
+                const channels = await abortable(this.step(Math.min(chunkFrames, numberOfFrames - offset)), abortSignal)
                 channels.forEach((channel, index) => output[index].set(channel, offset))
             }
             if (this.#profileScripts) {this.#scriptLoad = Option.wrap(await this.#protocol.scriptLoad())}
             if (this.#recordsBroadcasts) {this.#recordedBroadcasts = await this.#protocol.recordedBroadcasts()}
             return output
         }
-        const result = await Promises.tryCatch(rendering())
+        const result = await Promises.tryCatch(abortable(rendering(), abortSignal))
         this.terminate()
         if (result.status === "rejected") {return Promise.reject(result.error)}
         return result.value
@@ -454,15 +461,14 @@ export class OfflineEngineRenderer {
         const skipFrames = totalFrames - numFrames
         const audioData = AudioData.create(this.#sampleRate, numFrames, this.#numberOfChannels)
         const result = await Promises.tryCatch((async () => {
-            await this.waitForLoading()
+            await this.waitForLoading(abortSignal)
             this.setPosition(startPosition)
-            await this.play()
-            await this.waitForLoading()
+            await abortable(this.play(), abortSignal)
+            await this.waitForLoading(abortSignal)
             let rendered = 0
             while (rendered < totalFrames) {
-                if (isDefined(abortSignal) && abortSignal.aborted) {return Promise.reject(Errors.AbortError)}
                 const numSamples = Math.min(RenderQuantum * 375, totalFrames - rendered)
-                const channels = await this.step(numSamples)
+                const channels = await abortable(this.step(numSamples), abortSignal)
                 const sourceOffset = Math.max(0, skipFrames - rendered)
                 if (sourceOffset < numSamples) {
                     for (let channelIndex = 0; channelIndex < this.#numberOfChannels; channelIndex++) {
@@ -508,11 +514,19 @@ export class OfflineEngineRenderer {
             reject(Errors.AbortError)
         }
         if (isDefined(abortSignal)) {abortSignal.addEventListener("abort", onAbort, {once: true})}
-        while (!await this.#engineCommands.queryLoadingComplete()) {
-            await Wait.timeSpan(TimeSpan.millis(100))
+        const started = await Promises.tryCatch(this.waitForLoading(abortSignal).then(() => {
+            if (startPosition !== 0) {this.setPosition(startPosition)}
+            return abortable(this.play(), abortSignal)
+        }))
+        if (started.status === "rejected") {
+            if (!cancelled) {
+                polling.terminate()
+                if (isDefined(abortSignal)) {abortSignal.removeEventListener("abort", onAbort)}
+                this.terminate()
+                reject(started.error)
+            }
+            return promise
         }
-        if (startPosition !== 0) {this.setPosition(startPosition)}
-        await this.play()
         this.#protocol.render(config).then(channels => {
             polling.terminate()
             if (isDefined(abortSignal)) {abortSignal.removeEventListener("abort", onAbort)}

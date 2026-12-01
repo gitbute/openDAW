@@ -29,7 +29,7 @@ export namespace AgentScriptStudio {
     // Type-checks on a hidden Monaco model and runs in a dedicated worker against the open project.
     export const createRunner = (service: StudioService, timeoutMillis: int = 120_000): AgentScriptRunner => {
         const host = StudioScriptHost.createHeadless(service)
-        const client = new AgentScriptWorkerClient(host, agentScriptWorkerUrl, timeoutMillis)
+        const client = new AgentScriptWorkerClient(host, agentScriptWorkerUrl, timeoutMillis, () => host.abortMixdowns())
         return new AgentScriptRunner({
             compile: async (code: string) => {
                 const {monaco} = await loadMonacoSetup()

@@ -13,6 +13,7 @@ import type {StudioService} from "@/service/StudioService"
 import {ScriptFormDialog} from "@/script/ScriptFormDialog"
 import {ScriptEdits} from "./ScriptEdits"
 import {ScriptMixdown} from "./ScriptMixdown"
+import {ScriptMixdowns} from "./ScriptMixdowns"
 import {ScriptSampleLedger} from "./ScriptSampleLedger"
 import {ScriptAssetHost} from "@/agent/catalog/ScriptAssetHost"
 
@@ -107,11 +108,13 @@ export namespace StudioScriptHost {
 
     export interface Headless extends ScriptHostProtocol {
         discardUnusedSamples(): Promise<void>
+        abortMixdowns(): void
     }
 
     // For scripts run on behalf of the agent: edits come back to the caller, nothing navigates or pops up.
     export const createHeadless = (service: StudioService): Headless => {
         const ledger = new ScriptSampleLedger(SampleStorage.get())
+        const mixdowns = new ScriptMixdowns()
         return {
             ...resources(service),
             openProject: (): void => panic("Headless scripts cannot open projects"),
@@ -127,10 +130,10 @@ export namespace StudioScriptHost {
             },
             renderMixdown: async (buffer: ArrayBufferLike, request: MixdownRequest): Promise<AudioData> => {
                 const project = Project.load(service, buffer as ArrayBuffer)
-                const result = await Promises.tryCatch(ScriptMixdown.render(project, request, new DefaultObservableValue(0.0)))
-                project.terminate()
-                return result.status === "rejected" ? Promise.reject(result.error) : result.value
+                return mixdowns.run(project, ScriptMixdown.seconds(project, request),
+                    signal => ScriptMixdown.render(project, request, new DefaultObservableValue(0.0), signal))
             },
+            abortMixdowns: (): void => mixdowns.abort(),
             saveFile: async (): Promise<void> => panic("Headless scripts cannot save files; return data from the script instead")
         }
     }

@@ -1,4 +1,4 @@
-import {int, isDefined, isNull, Nullable, Terminable} from "@opendaw/lib-std"
+import {EmptyExec, Exec, int, isDefined, isNull, Nullable, Terminable} from "@opendaw/lib-std"
 import {Communicator, Messenger} from "@opendaw/lib-runtime"
 import {
     AgentScriptChannels,
@@ -15,12 +15,15 @@ export class AgentScriptWorkerClient implements Terminable {
     readonly #host: ScriptHostProtocol
     readonly #workerUrl: string
     readonly #timeoutMillis: int
+    readonly #onStop: Exec
     #connection: Nullable<Connection>
 
-    constructor(host: ScriptHostProtocol, workerUrl: string, timeoutMillis: int) {
+    // onStop runs whenever the worker is stopped, to abort host work the stopped script started
+    constructor(host: ScriptHostProtocol, workerUrl: string, timeoutMillis: int, onStop: Exec = EmptyExec) {
         this.#host = host
         this.#workerUrl = workerUrl
         this.#timeoutMillis = timeoutMillis
+        this.#onStop = onStop
         this.#connection = null
     }
 
@@ -40,6 +43,7 @@ export class AgentScriptWorkerClient implements Terminable {
         this.#connection.host.terminate()
         this.#connection.worker.terminate()
         this.#connection = null
+        this.#onStop()
     }
 
     #connect(): Connection {
