@@ -103,11 +103,11 @@ const createTool = (captured: Array<Captured>, renderView?: (title: string) => P
 }
 
 describe("audition schema and arguments", () => {
-    it("passes the Codex schema rules, runs sound calls concurrently and explains images from code cells", () => {
+    it("passes the Codex schema rules, runs sound calls concurrently and leaves code-cell advice to the Codex instructions", () => {
         const tool = createTool([])
         expect(() => validateCodexToolboxes([{namespace: "daw", description: "test", tools: [tool]}])).not.toThrow()
         expect(typeof tool.concurrent === "function" && tool.concurrent({sound: {device: "Nano"}})).toBe(true)
-        expect(tool.description).toContain("image(line)")
+        expect(tool.description).not.toContain("image(line)")
     })
     it("fills defaults: the base sound alone, 2 bars of quarters at 120 bpm", () => {
         const parsed = AuditionSpec.parseArguments({sound: {device: "Nano"}}).result()

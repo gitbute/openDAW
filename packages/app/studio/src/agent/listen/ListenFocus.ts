@@ -14,12 +14,8 @@ export namespace ListenFocus {
     export const Schema: JsonObject = {
         type: "object",
         additionalProperties: false,
-        description: "Zoom views and sound descriptors (not the loudness numbers) into {from, to} seconds from the render start, or into one {note} (from 1, as the notes descriptor numbers them; note wins when both are given). In the project a note counts on the first viewOf channel, else the first listed stem, else the mix.",
-        properties: {
-            from: {type: "number", minimum: 0, description: "start in seconds from the start of the render"},
-            to: {type: "number", minimum: 0, description: "end in seconds"},
-            note: {type: "integer", minimum: 1, description: "one note, from its onset to the next note or its release"}
-        }
+        description: "Zoom views and sound descriptors (not the loudness numbers) into {from, to} seconds from the render start, or into one {note}, from its onset to the next note or its release (from 1, as the notes descriptor numbers them; note wins when both are given). In the project a note counts on the first viewOf channel, else the first listed stem, else the mix.",
+        properties: {from: {type: "number", minimum: 0}, to: {type: "number", minimum: 0}, note: {type: "integer", minimum: 1}}
     }
 
     const isObject = (value: Optional<JsonValue>): value is JsonObject =>

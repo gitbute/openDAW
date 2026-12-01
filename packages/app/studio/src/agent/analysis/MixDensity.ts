@@ -125,15 +125,12 @@ export namespace MixDensity {
     export const MaxProfileOnsets = 96
     export const Grids: ReadonlyArray<readonly [string, number]> = [["1/4", 4], ["1/8", 2], ["1/8T", 4 / 3], ["1/16", 1], ["1/16T", 2 / 3]]
     export const OffGrid = "off-grid"
-    export const Legend = "'density' (heuristic, from the leaf stems; buses and aux returns left out): 'line' sums the range, 'rows' per"
-        + ` bar or span (2/4 bars past ${MaxRows} bars), 'parts' classifies each stem (perc, pad, pitched, melodic + median pitch).`
-        + ` Stems are active within ${ActiveBelowMixDb} dB of the mix; stems within two octaves sharing a ${round(SameRhythm * 100, 0)}% equal 16th-grid rhythm form one element,`
-        + ` all percussion counts as one element (two past ${KitClusters} rhythms). Foreground: melodic elements from C3 up within ${ForegroundWithinDb} dB`
-        + ` of the loudest in ${FocusHz[0] / 1000}-${FocusHz[1] / 1000} kHz per beat. Bands name the non-percussive stems within ${BandWithinDb} dB`
-        + ` of the loudest in the band per beat. Collisions: busy pitched pairs within an octave whose rhythms differ (synchrony < ${CollisionSync});`
-        + ` doublings: same rhythm, redundant within ${DoublingWithinDb} dB. turnTaking: the top two foreground parts, correlation of their beat envelopes, overlap (share of their beats both sound;`
-        + ` above ${TalkOverOverlap} = talking over each other) and how often the lead rests. Flags: ${ManyElements}+ elements, 2+ foreground parts talking over each`
-        + ` other, ${CrowdedStems}+ stems in 1-8 kHz bands, collisions, ${UnchangedBars}+ bars without entries or exits.`
+    export const Legend = "density (heuristic, leaf stems only): a line for the range, rows per bar (2/4-bar spans past"
+        + ` ${MaxRows} bars), parts (perc, pad, pitched, melodic + median pitch). Active: within ${ActiveBelowMixDb} dB of the mix.`
+        + ` Elements: stems within two octaves on a ${round(SameRhythm * 100, 0)}% equal 16th rhythm fuse, percussion counts once (twice past ${KitClusters} rhythms).`
+        + ` Foreground: melodic parts from C3 up within ${ForegroundWithinDb} dB of the loudest in 1-6 kHz per beat. A band lists`
+        + ` non-percussive stems within ${BandWithinDb} dB of its loudest per beat. Collisions: busy pitched pairs within an octave with`
+        + ` different rhythms; doublings: same rhythm within ${DoublingWithinDb} dB. turnTaking overlap above ${TalkOverOverlap} = talking over each other.`
 
     const hopOf = (): int => FftSize >> 1
 

@@ -28,26 +28,21 @@ export namespace MixVariations {
     export const Schema: JsonObject = {
         type: "object",
         additionalProperties: false,
-        description: "Project only. A/B inside the real arrangement: renders the requested bars once as they are ('current') and once per"
-            + " variation, each a copy of the project where only this unit's instrument changes (the live project is never touched),"
-            + " matched on the unit's own stem loudness, with the same stems and numbers (descriptors of the unit with fields ['descriptors']). A variation with 'device' swaps the instrument (stock key,"
-            + " 'wclap:<clapId>' or 'preset:<uuid>' from browse; notes, effects, sends and automation of other devices stay),"
-            + " without it 'preset', 'code' and 'params' apply to the unit's current instrument."
-            + " {label, mute: true} is the removal test: the mix without this unit (any unit; its sends and sinks removed, sidechains"
-            + " it drives keep ducking), matched on the mix loudness (mixGainToMatchDb) with densityDelta against 'current'.",
+        description: "Project only. A/B inside the real arrangement: the bars render once as they are ('current') and once per variation,"
+            + " each a copy of the project where only this unit changes, with the same stems and numbers (the unit's descriptors with"
+            + " fields ['descriptors']). 'device' swaps the instrument (stock key, 'wclap:<clapId>' or 'preset:<uuid>'; notes, effects,"
+            + " sends and automation stay), else 'preset', 'code' and 'params' change the current one; matched on the unit's stem loudness"
+            + " (gainToMatchDb). {label, mute: true} is the removal test: the mix without the unit (any unit; its sends and sinks removed,"
+            + " sidechains it drives keep ducking), matched on mix loudness (mixGainToMatchDb), with densityDelta.",
         properties: {
-            unit: {type: "string", description: "Label of the unit to vary (as inspect_project lists it); an instrument unit unless every variation mutes"},
+            unit: {type: "string", description: "Unit label as inspect_project lists it (an instrument unit unless every variation mutes)"},
             variations: {
                 type: "array", minItems: 1, maxItems: MaxVariations,
                 items: {
                     type: "object", additionalProperties: false,
                     properties: {
-                        label: {type: "string", description: "Short unique name"},
-                        device: {type: "string", description: "Instrument to swap in: stock key, wclap:<clapId> or preset:<uuid>"},
-                        preset: {type: "string", description: "Preset uuid (stock or user; for a WebCLAP one of its own preset names)"},
-                        code: {type: "string", description: "Apparat code"},
-                        params: AuditionSpec.paramsSchema("Instrument"),
-                        mute: {type: "boolean", description: "true: render the mix without the unit (alone, no device/preset/code/params)"}
+                        label: {type: "string"}, device: {type: "string"}, preset: {type: "string"}, code: {type: "string"},
+                        params: AuditionSpec.ShortParamsSchema, mute: {type: "boolean"}
                     },
                     required: ["label"]
                 }

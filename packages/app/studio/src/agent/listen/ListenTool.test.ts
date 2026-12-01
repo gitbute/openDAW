@@ -62,8 +62,25 @@ describe("listen tool", () => {
         expect(tool.name).toBe("listen")
         expect(typeof tool.concurrent === "function" && tool.concurrent({sound: {device: "Nano"}})).toBe(true)
         expect(typeof tool.concurrent === "function" && tool.concurrent({bars: {from: 1, to: 2}})).toBe(false)
-        expect(tool.description).toContain("spectrogram view")
+        expect(JSON.stringify(tool.inputSchema)).toContain("spectrogram view")
         expect(() => validateCodexToolboxes([{namespace: "studio", description: "studio tools", tools: [tool]}])).not.toThrow()
+    })
+    it("states every shared rule once and keeps the tool definition small", () => {
+        const schema = JSON.stringify(ListenTool.InputSchema)
+        const count = (text: string, part: string): number => text.split(part).length - 1
+        expect(count(schema, "device_reference lists it (e.g. 'cutoff'")).toBe(1)
+        expect(count(schema, "-Infinity")).toBe(1)
+        expect(count(schema, "audio effect key")).toBe(1)
+        expect(ListenTool.Description).not.toContain("image(line)")
+        expect(ListenTool.Description).not.toContain("centroidHz")
+        expect(ListenTool.Description.length + schema.length).toBeLessThan(14_500)
+    })
+    it("adds a legend for the relations, reference and descriptors an answer carries", async () => {
+        const {ListenFields} = await import("./ListenFields")
+        expect(ListenFields.withLegends({analysis: {relations: [{pair: ["Kick", "Bass"]}], stems: [{sound: {envelope: {attackMs: 3}}}]}}).legend)
+            .toEqual({relations: expect.stringContaining("tailMs"), descriptors: expect.stringContaining("attackMs")})
+        expect(ListenFields.withLegends({analysis: {reference: {sample: "Ref"}}}).legend).toEqual({reference: expect.stringContaining("balanceDb")})
+        expect(ListenFields.withLegends({analysis: {mix: {lufs: -9}}}).legend).toBeUndefined()
     })
     it("parses arguments with defaults", () => {
         expect(ListenTool.parseArguments({}).result())

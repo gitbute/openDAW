@@ -298,6 +298,6 @@ export namespace SoundSource {
             renderSeconds: Math.round(renderSeconds * 100) / 100,
             ...(notes.length > 0 ? {notes} : {})
         }
-        return AgentToolResult.withImages(AgentToolResult.json(ListenFields.withPitchNote(payload)), images)
+        return AgentToolResult.withImages(AgentToolResult.json(ListenFields.withLegends(payload)), images)
     }
 }

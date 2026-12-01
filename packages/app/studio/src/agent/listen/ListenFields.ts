@@ -1,6 +1,9 @@
 import {Attempt, Attempts, isDefined, Optional} from "@opendaw/lib-std"
 import type {JsonObject, JsonValue} from "@opendaw/studio-codex"
 import {PitchFlag, PitchNote} from "@/agent/analysis/descriptors/PitchDescriptor"
+import {ChannelRelation} from "@/agent/analysis/ChannelRelation"
+import {ReferenceCompare} from "@/agent/analysis/ReferenceCompare"
+import {SoundDescriptors} from "@/agent/analysis/SoundDescriptors"
 
 export const ListenFieldNames = ["loudness", "spectrum", "stereo", "timing", "stems", "masking", "dynamics", "relations",
     "diagnosis", "reference", "load", "descriptors", "density"] as const
@@ -92,4 +95,16 @@ export namespace ListenFields {
     /** The long pitch advice once per answer, when any reading carries the short flag. */
     export const withPitchNote = (payload: JsonObject): JsonObject =>
         JSON.stringify(payload).includes(PitchFlag) ? {...payload, pitchNote: PitchNote} : payload
+
+    /** withPitchNote plus a legend for the relations, reference and sound descriptors the answer carries. */
+    export const withLegends = (payload: JsonObject): JsonObject => {
+        const text = JSON.stringify(payload)
+        const legend: JsonObject = {
+            ...(text.includes("\"relations\":[") ? {relations: ChannelRelation.Legend} : {}),
+            ...(text.includes("\"reference\":{") ? {reference: ReferenceCompare.Legend} : {}),
+            ...(text.includes("\"envelope\":{") ? {descriptors: SoundDescriptors.summaries().join("; ")} : {})
+        }
+        const noted = withPitchNote(payload)
+        return Object.keys(legend).length > 0 ? {...noted, legend} : noted
+    }
 }

@@ -44,10 +44,12 @@ export namespace AuditionSpec {
     export const Patterns: ReadonlyArray<AuditionPattern> = ["sustain", "quarters", "8ths", "16ths", "offbeats", "chord-stabs", "chords", "arp"]
     export const UnsupportedInstruments: ReadonlyArray<string> = ["Tape", "MIDIOutput"]
 
+    const ParamsRules = "'path' is a property path exactly as device_reference lists it (e.g. 'cutoff', 'lfo.rate', 'oscillators.1.volume'); for Apparat/Werkstatt it is a '// @param' label and 'value' is in the param's own unit; for a WebCLAP it is a parameter path, label or id (device_reference wclap:<clapId>) and a string 'value' is read by the plugin ('-12 dB', 'Saw')."
+
     export const paramsSchema = (subject: string): JsonObject => ({
         type: "array",
         maxItems: MaxParams,
-        description: `${subject} settings. 'path' is a property path exactly as device_reference lists it (e.g. 'cutoff', 'lfo.rate', 'oscillators.1.volume'); for Apparat/Werkstatt it is a '// @param' label and 'value' is in the param's own unit; for a WebCLAP it is a parameter path, label or id (device_reference wclap:<clapId>) and a string 'value' is read by the plugin ('-12 dB', 'Saw').`,
+        description: `${subject} settings. ${ParamsRules}`,
         items: {
             type: "object",
             additionalProperties: false,
@@ -82,6 +84,90 @@ export namespace AuditionSpec {
         }
     })
 
+    const NotesSchema: JsonObject = {
+        type: "array",
+        maxItems: MaxNotes,
+        description: "Notes to play instead of a pattern: pitch is MIDI (60 = middle C); position and duration are 16th steps from the start (4 per beat, 16 per 4/4 bar, fractions allowed); velocity 0..1 (above 1 read as MIDI 1..127), default 0.8.",
+        items: {
+            type: "object",
+            additionalProperties: false,
+            properties: {
+                pitch: {type: "integer", minimum: 0, maximum: 127},
+                position: {type: "number", minimum: 0},
+                duration: {type: "number", minimum: 0.01},
+                velocity: {type: "number", minimum: 0, maximum: 127}
+            },
+            required: ["pitch", "position", "duration"]
+        }
+    }
+
+    const PatternSchema: JsonObject = {
+        type: "string",
+        enum: [...Patterns],
+        description: "Built-in note pattern when 'notes' is omitted (default 'quarters'): sustain (one held note, last half bar free for the release), quarters, 8ths, 16ths, offbeats (8th offbeats), chord-stabs (short minor triads on the offbeats), chords (held minor 7th chord per bar), arp (16th minor arpeggio)."
+    }
+
+    // params whose path/value rules are stated once elsewhere in the same schema
+    export const ShortParamsSchema: JsonObject = {
+        type: "array",
+        maxItems: MaxParams,
+        items: {
+            type: "object",
+            additionalProperties: false,
+            properties: {path: {type: "string"}, value: {anyOf: [{type: "number"}, {type: "boolean"}, {type: "string"}, {type: "null"}]}},
+            required: ["path", "value"]
+        }
+    }
+
+    const shortEffectsSchema = (description: string): JsonObject => ({
+        type: "array",
+        maxItems: MaxEffects,
+        description,
+        items: {
+            type: "object",
+            additionalProperties: false,
+            properties: {device: {type: "string"}, code: {type: "string"}, params: ShortParamsSchema},
+            required: ["device"]
+        }
+    })
+
+    /** Request properties as listen takes them next to its own: every shared rule is stated once. */
+    export const ListenProperties: JsonObject = {
+        sound: {
+            type: "object",
+            additionalProperties: false,
+            description: "Listen to this instrument instead of the project, in a throwaway sandbox. Every variation starts from it.",
+            properties: {
+                ...soundProperties("Instrument"),
+                params: {
+                    ...ShortParamsSchema,
+                    description: `Instrument settings; these rules hold for every 'params' in this tool: ${ParamsRules} A null value means -Infinity (e.g. a volume switched off).`
+                }
+            }
+        },
+        effects: shortEffectsSchema("Audio effects after the instrument, in order (every variation starts from them): device is an audio effect key as device_reference lists it (e.g. 'Reverb', 'Werkstatt') or 'wclap:<clapId>', code a Werkstatt script."),
+        notes: NotesSchema,
+        pattern: PatternSchema,
+        root: {type: "integer", minimum: 0, maximum: 127, description: "Root pitch of the pattern (default 48 = C3)."},
+        bpm: {type: "number", minimum: 30, maximum: 300, description: "Tempo (default 120), 4/4."},
+        soundBars: {type: "integer", minimum: 1, maximum: MaxBars, description: `Bars the sound plays (default ${DefaultBars}); a 1 s tail is added.`},
+        variations: {
+            type: "array",
+            minItems: 1,
+            maxItems: MaxVariations,
+            description: "Alternatives to 'sound', each rendered separately: 'params' merge over the base params, 'code'/'preset' replace them, another 'device' starts from scratch; 'effects' override the base effect at the same index (params merge by path, another device replaces it, extra entries append).",
+            items: {
+                type: "object",
+                additionalProperties: false,
+                properties: {
+                    label: {type: "string"}, device: {type: "string"}, preset: {type: "string"}, code: {type: "string"},
+                    params: ShortParamsSchema, effects: shortEffectsSchema("Effect overrides by index.")
+                },
+                required: ["label"]
+            }
+        }
+    }
+
     /** Request properties as listen takes them next to its own (bars there doubles as the project bar range). */
     export const Properties: JsonObject = {
         sound: {
@@ -91,27 +177,8 @@ export namespace AuditionSpec {
             properties: soundProperties("Instrument")
         },
         effects: effectsSchema("Audio effects after the instrument, in order (every variation starts from them)."),
-        notes: {
-            type: "array",
-            maxItems: MaxNotes,
-            description: "Notes to play instead of a pattern. Positions and durations are in 16th steps from the start (4 per beat, 16 per 4/4 bar, fractions allowed).",
-            items: {
-                type: "object",
-                additionalProperties: false,
-                properties: {
-                    pitch: {type: "integer", minimum: 0, maximum: 127, description: "MIDI pitch, 60 = middle C"},
-                    position: {type: "number", minimum: 0, description: "start in 16th steps"},
-                    duration: {type: "number", minimum: 0.01, description: "length in 16th steps"},
-                    velocity: {type: "number", minimum: 0, maximum: 127, description: "0..1 (values above 1 are read as MIDI 1..127), default 0.8"}
-                },
-                required: ["pitch", "position", "duration"]
-            }
-        },
-        pattern: {
-            type: "string",
-            enum: [...Patterns],
-            description: "Built-in note pattern when 'notes' is omitted (default 'quarters'): sustain (one held note, last half bar free for the release), quarters, 8ths, 16ths, offbeats (8th offbeats), chord-stabs (short minor triads on the offbeats), chords (held minor 7th chord per bar), arp (16th minor arpeggio)."
-        },
+        notes: NotesSchema,
+        pattern: PatternSchema,
         root: {type: "integer", minimum: 0, maximum: 127, description: "Root pitch of the pattern (default 48 = C one octave below middle C)."},
         bpm: {type: "number", minimum: 30, maximum: 300, description: "Tempo (default 120), 4/4."},
         soundBars: {type: "integer", minimum: 1, maximum: MaxBars, description: `Bars the sound plays (default ${DefaultBars}); a 1 s tail is added.`},
