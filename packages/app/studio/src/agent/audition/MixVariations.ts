@@ -1,7 +1,7 @@
 import {asInstanceOf, Attempt, Attempts, Class, int, isDefined, Optional, panic, UUID} from "@opendaw/lib-std"
 import {AudioUnitBox, WclapInstrumentBox} from "@opendaw/studio-boxes"
 import {InstrumentFactories, ProjectSkeleton} from "@opendaw/studio-adapters"
-import {ApiImpl, InstrumentAudioUnit, Instruments, ProjectImpl, ScriptHostProtocol} from "@opendaw/studio-scripting"
+import {ApiImpl, InstrumentAudioUnit, ProjectImpl, ScriptHostProtocol, StockInstrumentKey} from "@opendaw/studio-scripting"
 import {Project, ProjectEnv} from "@opendaw/studio-core"
 import type {JsonObject, JsonValue} from "@opendaw/studio-codex"
 import type {AgentRender} from "@/agent/listen/AgentRender"
@@ -81,7 +81,7 @@ export namespace MixVariations {
 
     const isWclap = (id: string): id is `wclap:${string}` => id.startsWith("wclap:")
 
-    const isInstrumentKey = (key: string): key is keyof Instruments => key !== "Wclap" && Object.hasOwn(InstrumentFactories.Named, key)
+    const isInstrumentKey = (key: string): key is StockInstrumentKey => key !== "Wclap" && Object.hasOwn(InstrumentFactories.Named, key)
 
     // the plugin arrives on a unit of its own, then moves into the varied unit, which keeps its tracks, chain and routing
     const swapToWclap = async (host: ScriptHostProtocol, scripted: ProjectImpl, unit: InstrumentAudioUnit,

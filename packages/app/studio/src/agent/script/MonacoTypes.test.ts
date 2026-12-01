@@ -80,8 +80,21 @@ describe("run_script types in the editor's compiler setup", () => {
             "const lead = project.findInstrumentUnit(\"Lead\", \"Vaporisateur\")",
             "if (lead !== null) {lead.instrument.cutoff = 1800; units.push(lead)}",
             "const any: InstrumentAudioUnit | null = project.findInstrumentUnit(\"Pad\")",
-            "if (any !== null && any.instrument.key === \"Noop\") {any.setInstrument(\"Nano\")}"
+            "if (any !== null && any.instrument.key === \"Noop\") {any.setInstrument(\"Nano\")}",
+            "const none: InstrumentAudioUnit | null = project.findInstrumentUnit(\"Pad\", undefined)",
+            "const optional: \"Nano\" | undefined = Math.random() > 0.5 ? \"Nano\" : undefined",
+            "const forwarded: InstrumentAudioUnit | null = project.findInstrumentUnit(\"Pad\", optional)",
+            "console.log(none, forwarded)"
         ].join("\n"))).toEqual([])
+    })
+
+    it("rejects a WebCLAP key in setInstrument at compile time", () => {
+        const errors = diagnosticsOf([
+            "const project = await openDAW.getProject()",
+            "project.addInstrumentUnit(\"Nano\").setInstrument(\"Wclap\")"
+        ].join("\n"))
+        expect(errors).toHaveLength(1)
+        expect(errors[0]).toContain("\"Wclap\"")
     })
 
     it("still reports real type errors", () => {

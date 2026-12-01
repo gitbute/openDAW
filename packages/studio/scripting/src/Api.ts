@@ -3383,7 +3383,10 @@ export interface AudioUnit extends MIDIEffectHost, AudioEffectHost {
 }
 
 /**
- * Unit hosting an instrument, created with {@link Project.addInstrumentUnit}
+ * Unit hosting an instrument, created with {@link Project.addInstrumentUnit}. Plain `InstrumentAudioUnit` is the
+ * wide type: it accepts every unit, also one holding the "Noop" placeholder, and `InstrumentAudioUnit<"Nano">`
+ * narrows it. `InstrumentAudioUnit<keyof Instruments>` excludes the placeholder, so unkeyed lookups such as
+ * {@link Project.findInstrumentUnit} do not assign to it: write plain `InstrumentAudioUnit` instead
  * @group Audio Units
  */
 export interface InstrumentAudioUnit<K extends keyof UnitInstruments = keyof UnitInstruments> extends AudioUnit, Sendable {
@@ -3395,7 +3398,8 @@ export interface InstrumentAudioUnit<K extends keyof UnitInstruments = keyof Uni
      * Replace the instrument with another type (keeps effects and automation, and keeps note or audio tracks
      * unless the new instrument takes the other input, which replaces them with one empty track).
      * Returns the new instrument, typed by `key`. Keep working with the return value: the static type of
-     * `unit.instrument` does not change
+     * `unit.instrument` does not change. A WebCLAP instrument cannot be set here: create it with
+     * `openDAW.add("wclap:<clapId>", project)` ({@link Api.add}), the ids come from the browse tool
      * @example
      * ```ts
      * const nano = synth.setInstrument("Nano", {release: 0.5})
@@ -3403,7 +3407,7 @@ export interface InstrumentAudioUnit<K extends keyof UnitInstruments = keyof Uni
      * apparat.code = "..."
      * ```
      */
-    setInstrument<N extends keyof Instruments>(key: N, props?: DeepPartial<Instruments[N]>): Instruments[N]
+    setInstrument<N extends StockInstrumentKey>(key: N, props?: DeepPartial<Instruments[N]>): Instruments[N]
     /**
      * Whether the unit plays the given instrument type. Narrows `instrument` when true
      * @example
@@ -4663,6 +4667,7 @@ export interface Project {
      */
     findInstrumentUnit(label: string): Nullable<InstrumentAudioUnit>
     findInstrumentUnit<K extends keyof Instruments>(label: string, key: K): Nullable<InstrumentAudioUnit<K>>
+    findInstrumentUnit(label: string, key?: keyof Instruments): Nullable<InstrumentAudioUnit>
     /**
      * Find an auxiliary (return) unit by its label (null if absent or not an aux unit)
      * @example

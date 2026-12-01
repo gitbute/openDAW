@@ -579,3 +579,8 @@ Upstream made `InstrumentAudioUnit<K>.instrument` a conditional type (`AnyInstru
   effect presets), `Presets.test.ts` (pad identity and uuid), `MonacoTypes.test.ts`.
 - Rerun: lib build 28/28; tsc clean for scripting, codex, claude, app/studio; scripting 213/213; app/studio
   `src/agent` + `src/codex` (incl. MonacoTypes) 37 files / 369 tests pass.
+- Second review: `findInstrumentUnit(label, key?)` overload for `undefined`/optional keys (wide result);
+  `unit.setInstrument` takes `StockInstrumentKey`, so "Wclap" fails at compile time (doc points to `openDAW.add`);
+  the API doc names plain `InstrumentAudioUnit` as the wide type (`<keyof Instruments>` excludes Noop: a covariant
+  indexed type cannot add Noop only for the full key set); the Wclap guard test asserts instrument identity.
+  Rerun: tsc clean (4 packages), scripting 213/213, app/studio agent + codex + Monaco 37 files / 370 tests.

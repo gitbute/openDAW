@@ -215,6 +215,7 @@ export class ProjectImpl implements Project {
 
     findInstrumentUnit(label: string): Nullable<InstrumentAudioUnit>
     findInstrumentUnit<K extends keyof Instruments>(label: string, key: K): Nullable<InstrumentAudioUnit<K>>
+    findInstrumentUnit(label: string, key?: keyof Instruments): Nullable<InstrumentAudioUnit>
     findInstrumentUnit(label: string, key?: keyof Instruments): Nullable<InstrumentAudioUnit> {
         const unit = this.findAudioUnit(label, "instrument")
         if (isNull(unit) || !isDefined(key)) {return unit}

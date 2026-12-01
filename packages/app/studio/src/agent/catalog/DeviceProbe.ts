@@ -6,14 +6,14 @@ import {
     ApiImpl,
     AudioEffects,
     Fields,
-    Instruments,
     MIDIEffects,
     Project,
     Sample,
     ScriptAddition,
     ScriptHostProtocol,
     ScriptPreset,
-    ScriptWclapAnswer
+    ScriptWclapAnswer,
+    StockInstrumentKey
 } from "@opendaw/studio-scripting"
 
 export type DeviceCategory = "instrument" | "audio-effect" | "midi-effect"
@@ -160,7 +160,7 @@ export class DeviceProbe {
         const created = tryCatch((): AnyDevice => {
             switch (category) {
                 case "instrument":
-                    return unit.setInstrument(key as keyof Instruments)
+                    return unit.setInstrument(key as StockInstrumentKey)
                 case "audio-effect":
                     return unit.addAudioEffect(key as keyof AudioEffects)
                 case "midi-effect":

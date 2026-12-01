@@ -121,14 +121,15 @@ describe("WebCLAP devices in one script", () => {
         const playfield = project.addInstrumentUnit("Playfield").instrument
         const unit = project.addInstrumentUnit("Vaporisateur", {label: "Lead"})
         const layers = composite.layers.length, pads = playfield.pads.length
+        const layerInstrument = layer.instrument, unitInstrument = unit.instrument
         expect(() => composite.addLayer("Wclap" as "Vaporisateur")).toThrow("openDAW.add")
         expect(() => layer.setInstrument("Wclap" as "Vaporisateur")).toThrow("openDAW.add")
         expect(() => playfield.addPad("Wclap" as "OpenDrumKick")).toThrow("openDAW.add")
-        expect(() => unit.setInstrument("Wclap")).toThrow("openDAW.add")
+        expect(() => unit.setInstrument("Wclap" as "Vaporisateur")).toThrow("openDAW.add")
         expect(composite.layers.length).toBe(layers)
-        expect(layer.instrument.key).toBe("Vaporisateur")
+        expect(layer.instrument).toBe(layerInstrument)
         expect(playfield.pads.length).toBe(pads)
-        expect(unit.instrument.key).toBe("Vaporisateur")
+        expect(unit.instrument).toBe(unitInstrument)
         expect(() => project.validate()).not.toThrow()
     })
 })
