@@ -3,7 +3,7 @@ import type {JsonObject, JsonValue} from "@opendaw/studio-codex"
 import {PitchFlag, PitchNote} from "@/agent/analysis/descriptors/PitchDescriptor"
 
 export const ListenFieldNames = ["loudness", "spectrum", "stereo", "timing", "stems", "masking", "dynamics", "relations",
-    "diagnosis", "reference", "load", "descriptors"] as const
+    "diagnosis", "reference", "load", "descriptors", "density"] as const
 
 export type ListenField = typeof ListenFieldNames[number]
 
@@ -14,12 +14,12 @@ const MixKeys: Readonly<Record<string, ListenField>> = {
 }
 
 const AnalysisKeys: Readonly<Record<string, ListenField>> = {
-    masking: "masking", relations: "relations", loudnessDiagnosis: "diagnosis", reference: "reference"
+    masking: "masking", relations: "relations", loudnessDiagnosis: "diagnosis", reference: "reference", density: "density"
 }
 
 const VariationKeys: Readonly<Record<string, ListenField>> = {
     unit: "stems", masking: "masking", relations: "relations", loudnessDiagnosis: "diagnosis", dynamics: "dynamics",
-    sound: "descriptors"
+    sound: "descriptors", density: "density", densityDelta: "density"
 }
 
 const FactKeys: Readonly<Record<string, ListenField>> = {
@@ -41,7 +41,7 @@ export namespace ListenFields {
         minItems: 1,
         description: "Project only. Return only these parts (range, warnings, notes and views always come): loudness (LUFS,"
             + " per-bar LUFS/RMS), spectrum, stereo, timing, stems (per-stem numbers), masking, dynamics (compressor and"
-            + " Maximizer gain reduction), relations (the relate pairs), diagnosis (what limits loudness), reference, load (script CPU), descriptors."
+            + " Maximizer gain reduction), relations (the relate pairs), diagnosis (what limits loudness), reference, load (script CPU), descriptors, density (stems playing at once per band, onsets, entries and exits)."
     }
 
     export const parse = (value: Optional<JsonValue>): Attempt<Optional<ReadonlyArray<ListenField>>, string> => {
