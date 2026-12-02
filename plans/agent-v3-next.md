@@ -277,3 +277,26 @@ with mute variations on the pad, 91 s.
   were cut there. It noticed the conga copying the pluck's 3-3-2 rhythm and rewrote it to answer in the gaps.
 - Its own limitation: bars 10-16 still stack six elements.
 - Final report now starts with the core idea instead of a feature checklist.
+
+## 6. Avicii test 2026-12-02, after loosening the limits (e24bac277)
+
+User feedback on section 5: "why does he write 'the busiest bars still stack six elements'... did we put limits?
+he can research as long as he wants... sounds a little better but quite flat, not an Avicii banger". Cause: the
+round 4 prompt had a fixed "three or four elements, five rarely works" (pop/rock rule of thumb), density flags
+"to fix", a research stop rule, and no "full-energy" goal; plus the melodic house prompt led to Lane 8 /
+Ben Boehmer references, which are deep and restrained by design. Fix (e24bac277): part budget and layering from
+the genre research, a fused layered sound counts as one element and may be as big as the genre makes it,
+density flags are questions compared with the references, no research cap, full energy plus the genre's
+loudness and impact back in SCOPE; subagent research reports element counts and loudness of releases.
+Lost: the melodic house project was not saved before the server restart (tab reloaded). Save before restarts.
+
+Prompt: "make a 16-bar progressive house festival drop in the style of Avicii: a huge euphoric hook, big energy,
+a real banger, release quality." Saved as project "avicii-agent-v3".
+Result: ~13 min, 162 calls, $6.72, -7.9 LUFS / -1.1 dBTP, 1 real error (listen option enum). 128 BPM, C#m,
+C#m-A-E-B. Research: MusicRadar "Get the sound of Avicii's Levels", Syntorial Levels lead recipe, Ableton blog
+on the Levels chords, NI progressive house guide. Core idea: a syncopated supersaw hook (Surge XT built from
+scratch: 7 detuned saws, octave saw, pulse; dotted-1/8 ping-pong + plate), piano from bar 9 as the hook
+harmonized an octave below (fuses with it; first version collided and the mute test showed it added nothing),
+pumping supersaw chord bus, offbeat bass with its own sidechain, layered claps/snare, crashes, reverse swells,
+snare roll and kick drop in bar 16, noise riser. Master: EQ, glue, oversampled soft clipper, true-peak limiter.
+Found: Vaporisateur's noise generator produced no sound (riser done as an Apparat noise script): check.
