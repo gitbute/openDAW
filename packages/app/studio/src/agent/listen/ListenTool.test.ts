@@ -62,8 +62,25 @@ describe("listen tool", () => {
         expect(tool.name).toBe("listen")
         expect(typeof tool.concurrent === "function" && tool.concurrent({sound: {device: "Nano"}})).toBe(true)
         expect(typeof tool.concurrent === "function" && tool.concurrent({bars: {from: 1, to: 2}})).toBe(false)
-        expect(tool.description).toContain("spectrogram view")
+        expect(JSON.stringify(tool.inputSchema)).toContain("spectrogram view")
         expect(() => validateCodexToolboxes([{namespace: "studio", description: "studio tools", tools: [tool]}])).not.toThrow()
+    })
+    it("states every shared rule once and keeps the tool definition small", () => {
+        const schema = JSON.stringify(ListenTool.InputSchema)
+        const count = (text: string, part: string): number => text.split(part).length - 1
+        expect(count(schema, "device_reference lists it (e.g. 'cutoff'")).toBe(1)
+        expect(count(schema, "-Infinity")).toBe(1)
+        expect(count(schema, "audio effect key")).toBe(1)
+        expect(ListenTool.Description).not.toContain("image(line)")
+        expect(ListenTool.Description).not.toContain("centroidHz")
+        expect(ListenTool.Description.length + schema.length).toBeLessThan(14_500)
+    })
+    it("adds a legend for the relations, reference and descriptors an answer carries", async () => {
+        const {ListenFields} = await import("./ListenFields")
+        expect(ListenFields.withLegends({analysis: {relations: [{pair: ["Kick", "Bass"]}], stems: [{sound: {envelope: {attackMs: 3}}}]}}).legend)
+            .toEqual({relations: expect.stringContaining("tailMs"), descriptors: expect.stringContaining("attackMs")})
+        expect(ListenFields.withLegends({analysis: {reference: {sample: "Ref"}}}).legend).toEqual({reference: expect.stringContaining("balanceDb")})
+        expect(ListenFields.withLegends({analysis: {mix: {lufs: -9}}}).legend).toBeUndefined()
     })
     it("parses arguments with defaults", () => {
         expect(ListenTool.parseArguments({}).result())
@@ -358,5 +375,49 @@ describe("listen tool", () => {
         const failing = await createListenTool(createDeps({buildVariation: async () => {throw new Error("'Bass' is no instrument unit")}}))
             .execute({swap: {unit: "Bass", variations: [{label: "x", device: "Nano"}]}})
         expect((payloadOf(failing).variations as ReadonlyArray<JsonObject>)[1]).toEqual({label: "x", error: "Setup failed: 'Bass' is no instrument unit"})
+    })
+    it("runs the removal test: the mix without the unit, matched on mix loudness, with the density change", async () => {
+        const muted: Array<string> = []
+        let terminated = 0
+        const mutedProject = {terminate: () => terminated++} as unknown as Project
+        const levels = new Map<Project, number>([[fakeProject, -9], [mutedProject, -11.5]])
+        const densityOf = (lufs: number) => ({
+            line: "bars 1-2", flags: lufs === -9 ? ["2-4 kHz: 3 stems at once in bars 1-2 (Lead, Bass, Pad)"] : [], rows: ["long"],
+            overall: lufs === -9 ? {activeMean: 3, elementsMean: 3, foregroundMean: 2, onsetsPerBeat: 6, collisions: 1, crowdedBars: {presence: 2}}
+                : {activeMean: 2, elementsMean: 2, foregroundMean: 1, onsetsPerBeat: 4.5, collisions: 0, crowdedBars: {}}
+        })
+        const drawn: Array<string> = []
+        const tool = createListenTool(createDeps({
+            views: [{key: "spectrogram", summary: "spectrogram view", render: async ({title}) => {
+                drawn.push(title ?? "")
+                return "data:image/png;base64,x"
+            }}],
+            buildMuted: (_source, unit) => {
+                muted.push(unit)
+                return mutedProject
+            },
+            render: async (target: Project, request: AgentRenderRequest) => ({...fakeRender(request), warnings: [], lufs: levels.get(target)} as AgentRender),
+            analyze: (render: AgentRender) => {
+                const lufs: number = Reflect.get(render, "lufs")
+                return {mix: {lufs}, stems: [{label: "Bass", ...(lufs === -9 ? {lufs: -14} : {silent: true})}], masking: [], density: densityOf(lufs)}
+            }
+        }))
+        const result = await tool.execute({bars: {from: 1, to: 2}, views: ["spectrogram"], swap: {unit: "Bass", variations: [{label: "without", mute: true}]}})
+        expect(result.ok).toBe(true)
+        expect(muted).toEqual(["Bass"])
+        expect(terminated).toBe(1)
+        const payload = payloadOf(result)
+        const [current, without] = payload.variations as ReadonlyArray<JsonObject>
+        expect(current).toMatchObject({label: "current", gainToMatchDb: 0, density: {overall: {activeMean: 3}}})
+        expect(current.densityDelta).toBeUndefined()
+        expect(without).toMatchObject({label: "without", muted: true, mixGainToMatchDb: 2.5, unit: {label: "Bass", silent: true}})
+        expect(without.gainToMatchDb).toBeUndefined()
+        expect((without.density as JsonObject).rows).toBeUndefined()
+        expect(without.densityDelta).toEqual({activeMean: -1, elementsMean: -1, foregroundMean: -1, onsetsPerBeat: -1.5, collisions: -1, crowdedBars: {presence: -2}})
+        expect(drawn).toEqual(["current (0.0 dB)", "without (mix 2.5 dB)"])
+        expect(String((payload.swap as JsonObject).note)).toContain("mixGainToMatchDb")
+        const trimmed = payloadOf(await tool.execute({bars: {from: 1, to: 2}, fields: ["loudness"], swap: {unit: "Bass", variations: [{label: "without", mute: true}]}}))
+        expect((trimmed.variations as ReadonlyArray<JsonObject>)[1].densityDelta).toBeUndefined()
+        expect((trimmed.variations as ReadonlyArray<JsonObject>)[1].mixGainToMatchDb).toBe(2.5)
     })
 })

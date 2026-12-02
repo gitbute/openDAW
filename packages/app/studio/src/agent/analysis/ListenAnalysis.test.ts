@@ -113,4 +113,18 @@ describe("ListenAnalysis", () => {
         expect(labels.some(entry => entry.includes("\"Bass\",\"Echo\""))).toBe(false)
         expect(labels.some(entry => entry.includes("\"Kick\",\"Echo\""))).toBe(true)
     })
+
+    it("measures density over the leaf stems only and says when it needs stems", () => {
+        const source = render()
+        const [kick, bass, lead] = source.stems
+        const stems = [{...kick, feeds: ["Low End"]}, {...bass, feeds: ["Low End"]}, lead, {...kick, label: "Low End", unitUuid: "d", feeds: []}]
+        const density = JSON.parse(JSON.stringify(ListenAnalysis.analyze({...source, stems}).density))
+        expect(density.busesLeftOut).toEqual(["Low End"])
+        expect(Object.keys(density.parts)).toEqual(["Kick", "Bass"])
+        expect(density.line).toMatch(/^bars 1-4: /)
+        expect(density.overall.activeMean).toBe(2)
+        const full = JSON.parse(JSON.stringify(ListenAnalysis.analyze({...source, stems}, undefined, false, {detail: "full", perNoteChannel: undefined}).density))
+        expect(full.rows).toHaveLength(4)
+        expect(ListenAnalysis.analyze({...source, stems: [kick]}).density).toEqual({note: expect.stringMatching(/needs at least two rendered stems/)})
+    })
 })

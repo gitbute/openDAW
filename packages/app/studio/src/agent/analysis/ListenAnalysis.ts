@@ -5,6 +5,7 @@ import {AgentRender, AgentRenderStem, FrameWindow} from "@/agent/listen/AgentRen
 import {SoundDescriptors} from "./SoundDescriptors"
 import {ChannelRelation, RelateRequest} from "./ChannelRelation"
 import {LoudnessDiagnosis} from "./LoudnessDiagnosis"
+import {MixDensity} from "./MixDensity"
 
 export type ListenDetail = "summary" | "full"
 
@@ -14,6 +15,8 @@ export type AnalyzeOptions = {
     readonly perNoteChannel: Optional<string>
     readonly relate?: RelateRequest
 }
+
+const DensityNeedsStems = "density needs at least two rendered stems: omit 'stems' (all render while units x seconds fit the stem budget) or pass fewer bars"
 
 const REGIONS: ReadonlyArray<readonly [string, number, number]> = [
     ["sub", 20, 60], ["low", 60, 250], ["lowMid", 250, 2000], ["highMid", 2000, 6000], ["high", 6000, 20000]]
@@ -167,6 +170,15 @@ export namespace ListenAnalysis {
         const musicalEnd = musicalEndOf(render, AgentRender.frameCount(render))
         const relations = relationsOf(render, relate)
         const diagnosis = LoudnessDiagnosis.diagnose(render)
+        const leaves = stemAnalyses.filter(({stem}) => !stems.some(other => other !== stem && other.feeds.includes(stem.label)))
+        const buses = stemAnalyses.filter(entry => !leaves.includes(entry)).map(({stem}) => stem.label)
+        const measured = leaves.flatMap(({stem, analysis}) => isDefined(analysis) ? [{label: stem.label, channels: stem.channels, onsets: analysis.onsets}] : [])
+        const density: JsonObject = measured.length < 2 ? {note: DensityNeedsStems}
+            : {
+                ...MixDensity.summarize(MixDensity.measure({sampleRate, mix, stems: measured, barStartFrames, musicalEnd, firstBar: render.bars.from, stepSeconds},
+                    full ? 1 : MixDensity.spanBarsOf(barStartFrames.length)), full),
+                ...(buses.length > 0 ? {busesLeftOut: buses} : {})
+            }
         return {
             mix: {
                 ...loudness(mixAnalysis.loudness),
@@ -195,6 +207,7 @@ export namespace ListenAnalysis {
                 }
             }),
             masking,
+            density,
             ...(isDefined(relations) ? {relations} : {}),
             ...(isDefined(diagnosis) ? {loudnessDiagnosis: diagnosis} : {}),
             warnings: warnings(mixAnalysis, stems)

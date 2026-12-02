@@ -148,6 +148,37 @@ describe("AgentRenderer", () => {
         expect(pairs.some(entry => entry.includes("\"Keys\",\"Bass Bus\""))).toBe(false)
         project.terminate()
     })
+    it("builds the removal copy: the unit muted, its sends deleted and sinks disabled, the live project untouched", async () => {
+        const {MixVariations} = await import("@/agent/audition/MixVariations")
+        const project = await createProject()
+        project.editing.modify(() => {
+            const echo = AudioBusFactory.create(project.skeleton, "Echo", IconSymbol.AudioBus, AudioUnitType.Aux, Colors.blue)
+            const drumBus = AudioBusFactory.create(project.skeleton, "Drum Bus", IconSymbol.AudioBus, AudioUnitType.Bus, Colors.orange)
+            const [, keys] = project.rootBoxAdapter.audioUnits.adapters().filter(unit => !unit.isOutput)
+            AuxSendBox.create(project.boxGraph, UUID.generate(), box => {
+                box.audioUnit.refer(keys.box.auxSends)
+                box.targetBus.refer(echo.input)
+            })
+            AudioSinkDeviceBox.create(project.boxGraph, UUID.generate(), box => {
+                box.host.refer(keys.box.audioEffects)
+                box.index.setValue(0)
+                box.targetBus.refer(drumBus.input)
+            })
+        })
+        const boxes = <T>(source: Project, type: new (...args: never[]) => T): ReadonlyArray<T> =>
+            source.boxGraph.boxes().filter((box): box is T & typeof box => box instanceof type)
+        const keysOf = (source: Project) => source.rootBoxAdapter.audioUnits.adapters().filter(unit => !unit.isOutput)[1]
+        const copy = MixVariations.buildMuted(project, "keys")
+        expect(keysOf(copy).box.mute.getValue()).toBe(true)
+        expect(boxes(copy, AuxSendBox)).toHaveLength(0)
+        expect(boxes(copy, AudioSinkDeviceBox).map(box => box.enabled.getValue())).toEqual([false])
+        expect(keysOf(project).box.mute.getValue()).toBe(false)
+        expect(boxes(project, AuxSendBox)).toHaveLength(1)
+        expect(boxes(project, AudioSinkDeviceBox).map(box => box.enabled.getValue())).toEqual([true])
+        expect(() => MixVariations.buildMuted(project, "Drums")).toThrow(/'Drums' is no unit. Units: Bass, Keys, Bass #2, Echo, Drum Bus/)
+        copy.terminate()
+        project.terminate()
+    })
     it("reports silent stems with content, script messages by unit and rejects unknown labels", async () => {
         const project = await createProject()
         const keysDevice = (source: Project): [string, string] => {

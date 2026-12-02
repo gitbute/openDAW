@@ -1,9 +1,12 @@
 import {Attempt, Attempts, isDefined, Optional} from "@opendaw/lib-std"
 import type {JsonObject, JsonValue} from "@opendaw/studio-codex"
 import {PitchFlag, PitchNote} from "@/agent/analysis/descriptors/PitchDescriptor"
+import {ChannelRelation} from "@/agent/analysis/ChannelRelation"
+import {ReferenceCompare} from "@/agent/analysis/ReferenceCompare"
+import {SoundDescriptors} from "@/agent/analysis/SoundDescriptors"
 
 export const ListenFieldNames = ["loudness", "spectrum", "stereo", "timing", "stems", "masking", "dynamics", "relations",
-    "diagnosis", "reference", "load", "descriptors"] as const
+    "diagnosis", "reference", "load", "descriptors", "density"] as const
 
 export type ListenField = typeof ListenFieldNames[number]
 
@@ -14,12 +17,12 @@ const MixKeys: Readonly<Record<string, ListenField>> = {
 }
 
 const AnalysisKeys: Readonly<Record<string, ListenField>> = {
-    masking: "masking", relations: "relations", loudnessDiagnosis: "diagnosis", reference: "reference"
+    masking: "masking", relations: "relations", loudnessDiagnosis: "diagnosis", reference: "reference", density: "density"
 }
 
 const VariationKeys: Readonly<Record<string, ListenField>> = {
     unit: "stems", masking: "masking", relations: "relations", loudnessDiagnosis: "diagnosis", dynamics: "dynamics",
-    sound: "descriptors"
+    sound: "descriptors", density: "density", densityDelta: "density"
 }
 
 const FactKeys: Readonly<Record<string, ListenField>> = {
@@ -41,7 +44,7 @@ export namespace ListenFields {
         minItems: 1,
         description: "Project only. Return only these parts (range, warnings, notes and views always come): loudness (LUFS,"
             + " per-bar LUFS/RMS), spectrum, stereo, timing, stems (per-stem numbers), masking, dynamics (compressor and"
-            + " Maximizer gain reduction), relations (the relate pairs), diagnosis (what limits loudness), reference, load (script CPU), descriptors."
+            + " Maximizer gain reduction), relations (the relate pairs), diagnosis (what limits loudness), reference, load (script CPU), descriptors, density (stems playing at once per band, onsets, entries and exits)."
     }
 
     export const parse = (value: Optional<JsonValue>): Attempt<Optional<ReadonlyArray<ListenField>>, string> => {
@@ -92,4 +95,16 @@ export namespace ListenFields {
     /** The long pitch advice once per answer, when any reading carries the short flag. */
     export const withPitchNote = (payload: JsonObject): JsonObject =>
         JSON.stringify(payload).includes(PitchFlag) ? {...payload, pitchNote: PitchNote} : payload
+
+    /** withPitchNote plus a legend for the relations, reference and sound descriptors the answer carries. */
+    export const withLegends = (payload: JsonObject): JsonObject => {
+        const text = JSON.stringify(payload)
+        const legend: JsonObject = {
+            ...(text.includes("\"relations\":[") ? {relations: ChannelRelation.Legend} : {}),
+            ...(text.includes("\"reference\":{") ? {reference: ReferenceCompare.Legend} : {}),
+            ...(text.includes("\"envelope\":{") ? {descriptors: SoundDescriptors.summaries().join("; ")} : {})
+        }
+        const noted = withPitchNote(payload)
+        return Object.keys(legend).length > 0 ? {...noted, legend} : noted
+    }
 }

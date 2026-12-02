@@ -1,4 +1,3 @@
-import {CodeCellImageHint} from "@/agent/CodeCellImages"
 import {Attempt, Attempts, int, isDefined, Nullable, Optional, Provider, tryCatch} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
 import type {AgentTool, JsonObject, JsonValue} from "@opendaw/studio-codex"
@@ -17,7 +16,8 @@ import {DeviceLoad} from "./DeviceLoad"
 import {ListenField, ListenFields} from "./ListenFields"
 import {Band, ChannelPair, ChannelRelation, RelateRequest} from "@/agent/analysis/ChannelRelation"
 import {ReferenceAudio, ReferenceCompare} from "@/agent/analysis/ReferenceCompare"
-import {MixSwap, MixVariations} from "@/agent/audition/MixVariations"
+import {MixSwap, MixVariation, MixVariations} from "@/agent/audition/MixVariations"
+import {MixDensity} from "@/agent/analysis/MixDensity"
 import type {SoundSpec} from "@/agent/audition/AuditionSpec"
 
 export type ListenToolDeps = {
@@ -31,6 +31,7 @@ export type ListenToolDeps = {
     readonly stemCount?: (project: Project) => int
     readonly loadReference?: (uuid: string) => Promise<ReferenceAudio>
     readonly buildVariation?: (source: Project, unit: string, sound: SoundSpec, warnings: Array<string>) => Promise<Project>
+    readonly buildMuted?: (source: Project, unit: string) => Project
 }
 
 export type ProjectListen = {
@@ -69,41 +70,31 @@ export namespace ListenTool {
         + " from the same render as the mix, so it is already isolated; a group or aux stem contains what is routed into it."
     const SoundOnlyKeys: ReadonlyArray<string> = ["effects", "notes", "pattern", "root", "bpm", "soundBars", "variations"]
 
-    export const describe = (views: ReadonlyArray<ListenView> = ListenViews.all()): string => [
-        "Render audio offline and measure it. Two sources:",
-        `the project (default): exactly the requested bars, the live project is not touched, the mix plus stems (at most ${MaxBars} bars per call);`,
-        "or 'sound': one instrument (any instrument, Apparat with code, a preset, or a library sample:<uuid>) plus optional effects plays a built-in pattern or your notes",
-        `in a throwaway sandbox project; up to ${AuditionSpec.MaxVariations} variations (params/code/preset/device and per-index effects overrides) render side by side,`,
-        "each with the gain that matches it to the quietest one, renderSeconds (its offline render time, a rough CPU figure for plugins)",
-        "and hints when it plays octaves away from the notes or very quietly (common with plugin presets). Use 'sound' to shape a sound in isolation before it goes into the project;",
-        "sound calls run in parallel with other tools and subagents.",
-        "Both return loudness (LUFS, LRA, true peak, crest), loudness per bar, spectrum regions and warnings (silent output, script device errors,",
-        "NaN: Apparat/Werkstatt silence themselves after a throw or NaN); the project adds the 1/3-octave spectrum, stereo, timing, masking and",
-        "the real-time CPU load of script devices. Next to lufsPerBar the mix has rmsPerBar (unweighted, the sub counts) and",
-        "lowRmsPerBar (30-120 Hz): read build vs drop from those, K-weighted LUFS hides the low end.",
-        "'dynamics' meters every enabled Compressor (named sidechain = ducking) and Maximizer while it renders: gain reduction",
-        "average (over time with signal) and deepest in dB, the share of time reducing more than 0.5 dB, the average per bar,",
-        "and a compressor's output peak; in 'sound' per variation. WebCLAP compressors and limiters in the project are measured from",
-        "audio (their unit's output against a second render with them bypassed, static gain removed; costs one extra render).",
-        "loudnessDiagnosis attributes the limiter's (Maximizer or WebCLAP) gain reduction (or, without one, the loudest mix peaks) to the source stems",
-        "playing loudest at those moments and says which one limits the loudness.",
-        "'relate' measures how two channels follow each other in time:", ChannelRelation.Legend,
-        "'reference' (sample:<uuid> of a WAV the user imported, see browse kind sample) adds analysis.reference;", ReferenceCompare.Legend,
-        "'swap' is A/B inside the real mix: variations of one unit's instrument, preset, code or params render with the whole",
-        "arrangement, matched on the unit's own stem loudness, each with the mix, the unit's stem, its masking, relations, dynamics and render time",
-        "(a rough CPU figure for plugins), without building test units. 'fields' trims the answer to the parts you need.",
-        "Sound descriptors measure what makes a sound: per 'sound' variation, and in the project only for the stems you list by label",
-        `(or with 'focus'; the mix when no stems render; up to ${DescribeBudgetSeconds} stem-seconds): ${SoundDescriptors.summaries().join("; ")}.`,
-        "'focus' zooms views and descriptors into a time window or one note; 'viewOf' draws the views for any mixer channels (a track, a bus, the mix).",
-        `Views (images), pick the one that answers your question: ${views.map(({summary}) => summary).join("; ")}.`,
-        "'detail' (default 'summary') keeps the answer small: per stem loudness, peak, lufsPerBarRange, spectrum balance, timing,",
-        "masking pairs, warnings and descriptors without per-note lists; per-note tables only for the focused channel when you pass 'focus'.",
-        "'full' adds every stem's lufsPerBar, the notes list and per-note tables and curves for all described stems (large with many stems).",
-        "Stem lufs is gated: it only measures where the stem plays (activeFraction), so a stem playing briefly reads louder than it sits in the mix.",
-        StemSource, "No need to solo units to hear them alone.", CodeCellImageHint
+    export const Description = [
+        "Render audio offline and measure it; the live project is never changed.",
+        `The project (default): the requested bars (at most ${MaxBars} bars, ${MaxSeconds} s per call) as the mix plus stems.`,
+        StemSource, "No need to solo units to hear them alone.",
+        "Stem lufs is gated (only where the stem plays, activeFraction), so a part playing briefly reads louder than it sits in the mix.",
+        "'sound': one instrument (stock, Apparat code, preset, wclap:<clapId> or a library sample:<uuid>) with optional effects plays a",
+        `built-in pattern or your notes in a throwaway sandbox; up to ${AuditionSpec.MaxVariations} variations render side by side, each with the gain`,
+        "that matches it to the quietest; sound calls run in parallel with other tools and subagents.",
+        "Which to use: 'sound' to shape a sound in isolation before it goes into the project; 'swap' to compare changes of one unit",
+        "inside the real mix or to mute it (the removal test); 'relate' for how two channels interact in time (a kick tail against",
+        "the bass, ducking); 'reference' to compare the mix with an imported track; density to see how busy the arrangement is.",
+        "Every answer has loudness (LUFS, LRA, true peak, crest), lufsPerBar, spectrum regions and warnings; the mix adds rmsPerBar",
+        "(unweighted) and lowRmsPerBar (30-120 Hz): read build vs drop from those, K-weighted LUFS hides the low end. The project adds",
+        "the 1/3-octave spectrum, stereo, timing, masking pairs, scriptLoad (real-time CPU of script devices), dynamics (gain reduction",
+        "of every Compressor, a named sidechain = ducking, and Maximizer; WebCLAP dynamics measured from audio at the cost of one",
+        "extra render), loudnessDiagnosis (which stem the limiter's reduction or the loudest peaks come from) and density.",
+        "renderSeconds is the offline render time, a rough CPU figure for plugins; 'sound' hints when a preset plays octaves away",
+        "from the notes or very quietly. A silent stem or variation that should play means its device threw or produced NaN",
+        "(Apparat/Werkstatt silence themselves; the warning names the error) or it is muted.",
+        MixDensity.Legend,
+        "Sound descriptors (notes, envelope, pitch, timbre, movement, space, dynamics; the answer's legend explains each field)",
+        `come per 'sound' variation and for the project stems listed by label or focused (up to ${DescribeBudgetSeconds} stem-seconds).`,
+        "Trust pitch centsOff from confidence 0.7; swept or percussive notes report pitch.tail (the settled pitch); sustainDb is relative",
+        "to the peak. Relations and reference readings also come with their legend."
     ].join(" ")
-
-    export const Description = describe()
 
     export const inputSchema = (views: ReadonlyArray<ListenView> = ListenViews.all()): JsonObject => ({
         type: "object",
@@ -112,53 +103,50 @@ export namespace ListenTool {
             bars: {
                 type: "object",
                 additionalProperties: false,
-                description: "Project only. 1-based inclusive bar range; omit to render the whole arrangement.",
-                properties: {
-                    from: {type: "integer", minimum: 1, description: "first bar (1-based)"},
-                    to: {type: "integer", minimum: 1, description: "last bar (inclusive)"}
-                },
+                description: "Project only. 1-based inclusive bar range; omit for the whole arrangement.",
+                properties: {from: {type: "integer", minimum: 1}, to: {type: "integer", minimum: 1}},
                 required: ["from", "to"]
             },
             stems: {
-                description: "Project only. Which audio units to render as separate stems: 'none', 'all' or a list of unit labels (same labels as inspect_project). Default: all when units x seconds fits the stem budget, else none.",
+                description: `Project only. 'none', 'all' or unit labels (as inspect_project lists them). Default: all while units x seconds fit ${StemBudgetSeconds} stem-seconds, else none.`,
                 anyOf: [
                     {type: "string", enum: ["none", "all"]},
                     {type: "array", items: {type: "string"}, minItems: 1, maxItems: 32}
                 ]
             },
-            ...AuditionSpec.Properties,
+            ...AuditionSpec.ListenProperties,
             relate: {
                 type: "array",
                 maxItems: ChannelRelation.MaxPairs,
-                description: "Project only. Pairs [first, second] of channels ('mix' or unit labels, rendered as stems automatically) for analysis.relations: hits of the first against the second following it.",
+                description: "Project only. Channel pairs [first, second] ('mix' or unit labels) for analysis.relations: hits of the first against the second following it, e.g. [[\"Kick\", \"Bass\"]] with band [30, 120] for a kick tail against the bass.",
                 items: {type: "array", items: {type: "string"}, minItems: 2, maxItems: 2}
             },
             band: {
                 type: "array",
-                description: "Project only. [lowHz, highHz] for 'relate' and the overlay view (band-limited with envelopes), e.g. [30, 120] for the low end; default the full band.",
+                description: "Project only. [lowHz, highHz] for 'relate' and the overlay view; default the full band.",
                 items: {type: "number", minimum: 10, maximum: 24000},
                 minItems: 2,
                 maxItems: 2
             },
-            reference: {type: "string", description: "Project only. 'sample:<uuid>' of an imported reference track (browse kind sample) to compare the mix with."},
+            reference: {type: "string", description: "Project only. 'sample:<uuid>' of a WAV the user imported (browse kind sample) to compare the mix with."},
             swap: MixVariations.Schema,
             fields: ListenFields.Schema,
             focus: ListenFocus.Schema,
             detail: {
                 type: "string",
                 enum: ["summary", "full"],
-                description: "'summary' (default): numbers per stem without per-note lists. 'full': per-note lists, tables and per-bar loudness for every described stem or variation."
+                description: "'summary' (default): per stem loudness, peak, lufsPerBarRange, spectrum, timing, masking and descriptors without per-note lists (per-note tables only for the focused channel), density as lines. 'full': every stem's lufsPerBar, notes lists, per-note tables and curves of every described stem or variation, density per bar (large with many stems)."
             },
             viewOf: {
                 type: "array",
-                description: "Project only. Mixer channels to draw every requested view for, one image per channel and view: 'mix' or unit labels (tracks, group buses, aux returns; rendered as stems automatically). Default: the mix (spectrogram and loudness also show the stems).",
+                description: "Project only. Mixer channels to draw every view for, one image per channel and view: 'mix' or unit labels (tracks, buses, aux returns). Default: the mix (spectrogram and loudness also show the stems).",
                 items: {type: "string"},
                 minItems: 1,
                 maxItems: MaxViewTargets
             },
             views: {
                 type: "array",
-                description: `Images to return (default ['spectrogram'] for the project, none for 'sound', where each variation gets its own; at most ${MaxSoundImages} images per sound call). Pass [] for numbers only.`,
+                description: `Images, pick the one that answers your question (default ['spectrogram'] for the project, none for 'sound' and 'swap', where each variation gets its own; at most ${MaxSoundImages} images per call; [] for numbers only): ${views.map(({summary}) => summary).join("; ")}.`,
                 items: {type: "string", enum: views.map(({key}) => key)},
                 maxItems: views.length
             }
@@ -371,9 +359,10 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
         ? (source: Project, unit: string, sound: SoundSpec, warnings: Array<string>) =>
             MixVariations.build(sandbox.host, sandbox.env(), source, unit, sound, warnings)
         : undefined)
+    const buildMuted = deps.buildMuted ?? MixVariations.buildMuted
     const listenSwap = async (swap: MixSwap, {bars: requestedBars, stems: listedStems, viewOf, relate, band, fields}: ProjectListen,
                               viewStems: ReadonlyArray<string>, viewKeys: ReadonlyArray<string>): Promise<AgentToolResult> => {
-        if (!isDefined(buildVariation)) {return AgentToolResult.failure("'swap' is not available here")}
+        if (!isDefined(buildVariation) && swap.variations.some(({kind}) => kind === "sound")) {return AgentToolResult.failure("'swap' is not available here")}
         const source = project()
         const planned = tryCatch(() => resolveSpan(source, requestedBars))
         if (planned.status === "failure") {return AgentToolResult.failure(ListenTool.describeError(planned.error))}
@@ -388,17 +377,23 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
             : stemCount(source) * seconds <= ListenTool.StemBudgetSeconds ? "all" : focusStems
         const overlay = ListenTool.overlayChannels(viewOf, relate)
         const overlaid = overlay.length === 1 && overlay[0] === ListenTool.MixTarget ? [swap.unit, ListenTool.MixTarget] : overlay
-        const variations = [{label: MixVariations.CurrentLabel, sound: undefined}, ...swap.variations]
+        const variations: ReadonlyArray<Optional<MixVariation>> = [undefined, ...swap.variations]
         const notes: Array<string> = []
         type Rendered = {
-            label: string, render: Optional<AgentRender>, error: Optional<string>, seconds: number, setup: ReadonlyArray<string>
+            label: string, muted: boolean, render: Optional<AgentRender>, error: Optional<string>, seconds: number, setup: ReadonlyArray<string>
         }
+        const buildOf = (variation: MixVariation, setup: Array<string>): Promise<Project> => variation.kind === "mute"
+            ? Promise.resolve().then(() => buildMuted(source, swap.unit))
+            : isDefined(buildVariation) ? buildVariation(source, swap.unit, variation.sound, setup)
+                : Promise.reject(new Error("'swap' is not available here"))
         const rendered: Array<Rendered> = []
-        for (const {label, sound} of variations) {
+        for (const variation of variations) {
+            const label = variation?.label ?? MixVariations.CurrentLabel
+            const muted = variation?.kind === "mute"
             const setup: Array<string> = []
-            const built = isDefined(sound) ? await Promises.tryCatch(buildVariation(source, swap.unit, sound, setup)) : undefined
+            const built = isDefined(variation) ? await Promises.tryCatch(buildOf(variation, setup)) : undefined
             if (built?.status === "rejected") {
-                rendered.push({label, render: undefined, error: `Setup failed: ${ListenTool.describeError(built.error)}`, seconds: 0, setup})
+                rendered.push({label, muted, render: undefined, error: `Setup failed: ${ListenTool.describeError(built.error)}`, seconds: 0, setup})
                 continue
             }
             const target = built?.status === "resolved" ? built.value : source
@@ -407,8 +402,8 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
             if (target !== source) {target.terminate()}
             const elapsed = (performance.now() - started) / 1000
             rendered.push(result.status === "resolved"
-                ? {label, render: result.value, error: undefined, seconds: elapsed, setup}
-                : {label, render: undefined, error: `Render failed: ${ListenTool.describeError(result.error)}`, seconds: elapsed, setup})
+                ? {label, muted, render: result.value, error: undefined, seconds: elapsed, setup}
+                : {label, muted, render: undefined, error: `Render failed: ${ListenTool.describeError(result.error)}`, seconds: elapsed, setup})
         }
         const unitLower = swap.unit.toLowerCase()
         const wantsDescriptors = (fields?.includes("descriptors") ?? false)
@@ -442,28 +437,33 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
             }, undefined)
         const pickKeys = (value: Optional<JsonValue>, keys: ReadonlyArray<string>): Optional<JsonObject> =>
             CodexJson.isJsonObject(value) ? Object.fromEntries(Object.entries(value).filter(([key]) => keys.includes(key))) : undefined
+        const currentAnalysis = measured.find(entry => entry.label === MixVariations.CurrentLabel)?.analysis
+        const currentMixLufs = finite(CodexJson.isJsonObject(currentAnalysis?.mix) ? currentAnalysis.mix.lufs : undefined)
         const currentSeconds = rendered.find(entry => entry.label === MixVariations.CurrentLabel && isDefined(entry.render))?.seconds
         const images: Array<string> = []
         const requested = viewsOf(viewKeys)
         if (requested.length > 0 && !supportsImages()) {notes.push("The current model does not accept images; views were skipped.")}
         const summaries: Array<JsonValue> = []
-        for (const {label, render: result, error, seconds: elapsed, analysis, sound, setup} of measured) {
+        for (const {label, muted, render: result, error, seconds: elapsed, analysis, sound, setup} of measured) {
             if (!isDefined(result) || !isDefined(analysis)) {
                 summaries.push({label, error: error ?? "analysis failed", ...(setup.length > 0 ? {warnings: [...setup]} : {})})
                 continue
             }
             const lufs = unitLufsOf(analysis)
-            const gain = isDefined(lufs) && isDefined(reference) ? Math.round((reference - lufs) * 10) / 10 : null
+            const mixLufs = finite(CodexJson.isJsonObject(analysis.mix) ? analysis.mix.lufs : undefined)
+            const gain = muted
+                ? isDefined(mixLufs) && isDefined(currentMixLufs) ? Math.round((currentMixLufs - mixLufs) * 10) / 10 : null
+                : isDefined(lufs) && isDefined(reference) ? Math.round((reference - lufs) * 10) / 10 : null
             const unitStem = unitStemOf(analysis)
             const masking = (Array.isArray(analysis.masking) ? analysis.masking : []).filter(entry => JSON.stringify(entry).toLowerCase().includes(`"${unitLower}"`))
             const dynamics = (result.dynamics ?? []).filter(reading => reading.unit === "Master" || reading.unit.toLowerCase() === unitLower)
                 .map(({unit, device, grAvgDb, grMaxDb, reducingShare}) => ({unit, device, grAvgDb, grMaxDb, reducingShare}))
             const indices: Array<int> = []
             if (requested.length > 0 && supportsImages() && isDefined(gain)) {
-                const matched = MixVariations.matchUnit(result, swap.unit, 10 ** (gain / 20))
+                const matched = muted ? MixVariations.matchMix(result, 10 ** (gain / 20)) : MixVariations.matchUnit(result, swap.unit, 10 ** (gain / 20))
                 for (const view of requested) {
                     const image = await Promises.tryCatch(view.render({
-                        render: matched, notes: [], compact: false, title: `${label} (${gain.toFixed(1)} dB)`,
+                        render: matched, notes: [], compact: false, title: `${label} (${muted ? "mix " : ""}${gain.toFixed(1)} dB)`,
                         ...(view.multiChannel === true ? {channels: overlaid, band} : {})
                     }))
                     if (image.status === "resolved") {
@@ -475,14 +475,18 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
                 }
             }
             const deviceErrors = result.warnings.filter(warning => warning.toLowerCase().startsWith(`${unitLower}:`))
+            const density = pickKeys(analysis.density, ["overall", "flags", "note"])
+            const densityDelta = label === MixVariations.CurrentLabel ? undefined : MixDensity.delta(currentAnalysis?.density, analysis.density)
             summaries.push({
-                label, gainToMatchDb: gain, renderSeconds: Math.round(elapsed * 100) / 100,
+                label, ...(muted ? {muted: true, mixGainToMatchDb: gain} : {gainToMatchDb: gain}), renderSeconds: Math.round(elapsed * 100) / 100,
                 ...(label !== MixVariations.CurrentLabel && isDefined(currentSeconds) && currentSeconds > 0
                     ? {renderVsCurrent: Math.round(elapsed / currentSeconds * 100) / 100} : {}),
                 mix: pickKeys(analysis.mix, ["lufs", "truePeakDbtp", "crestDb", "lra", "lufsPerBar", "rmsPerBar", "lowRmsPerBar", "spectrumRegionsDb"]) ?? null,
                 unit: isDefined(unitStem) ? unitStem : null,
                 ...(isDefined(sound) ? {sound} : {}),
                 masking,
+                ...(isDefined(density) ? {density} : {}),
+                ...(isDefined(densityDelta) ? {densityDelta} : {}),
                 ...(isDefined(analysis.relations) ? {relations: analysis.relations} : {}),
                 ...(isDefined(analysis.loudnessDiagnosis) ? {loudnessDiagnosis: analysis.loudnessDiagnosis} : {}),
                 ...(dynamics.length > 0 ? {dynamics} : {}),
@@ -493,11 +497,12 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
         }
         const payload: JsonObject = {
             range: {bars: {from: bars.from, to: bars.to}, seconds: Math.round(seconds * 100) / 100},
-            swap: {unit: swap.unit, note: `'${MixVariations.CurrentLabel}' is the project as it is; gainToMatchDb is the gain on '${swap.unit}' that brings its own stem to its loudness in '${MixVariations.CurrentLabel}' (mix numbers are as rendered, views draw the unit matched inside the mix); 'sound' holds its descriptors when 'fields' asks for descriptors; renderSeconds is the offline render's wall time (renderVsCurrent above 1 = the swapped device costs more CPU)`},
+            swap: {unit: swap.unit, note: `'${MixVariations.CurrentLabel}' is the project as it is; gainToMatchDb is the gain on '${swap.unit}' that brings its own stem to its loudness in '${MixVariations.CurrentLabel}' (mix numbers are as rendered, views draw the unit matched inside the mix); 'sound' holds its descriptors when 'fields' asks for descriptors; renderSeconds is the offline render's wall time (renderVsCurrent above 1 = the swapped device costs more CPU)`
+                    + (swap.variations.some(({kind}) => kind === "mute") ? `; a muted variation is the mix without '${swap.unit}', its mixGainToMatchDb brings that mix to the loudness of '${MixVariations.CurrentLabel}' (views drawn matched), densityDelta is its change in density` : "")},
             variations: summaries,
             ...(notes.length > 0 ? {notes} : {})
         }
-        return AgentToolResult.withImages(AgentToolResult.json(ListenFields.withPitchNote(ListenFields.applyVariations(payload, fields))), images)
+        return AgentToolResult.withImages(AgentToolResult.json(ListenFields.withLegends(ListenFields.applyVariations(payload, fields))), images)
     }
     const listenProject = async (listened: ProjectListen, focus: Optional<ListenFocus>, viewKeys: ReadonlyArray<string>,
                                  detail: ListenDetail): Promise<AgentToolResult> => {
@@ -547,8 +552,11 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
         const notes: Array<string> = [...budgetNote, ...describeNote]
         const compared = isDefined(reference) ? await compareReference(result, reference) : undefined
         if (isDefined(compared) && compared.isFailure()) {notes.push(compared.failureReason())}
+        const density = analysed.status === "success" ? analysed.value.density : undefined
+        const partial: JsonObject = Array.isArray(effectiveStems) && CodexJson.isJsonObject(density) && !isDefined(density.note)
+            ? {density: {...density, note: "over the rendered stems only; omit 'stems' for all"}} : {}
         const analysis: JsonValue = analysed.status === "success"
-            ? {...analysed.value, ...(isDefined(compared) && compared.isSuccess() ? {reference: compared.result()} : {})}
+            ? {...analysed.value, ...partial, ...(isDefined(compared) && compared.isSuccess() ? {reference: compared.result()} : {})}
             : {error: ListenTool.describeError(analysed.error)}
         const images: Array<string> = []
         const renderedViews: Array<string> = []
@@ -598,7 +606,7 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
             }} : {}),
             analysis, views: renderedViews, ...(notes.length > 0 ? {notes} : {})
         }
-        return AgentToolResult.withImages(AgentToolResult.json(ListenFields.withPitchNote(ListenFields.apply(payload, fields))), images)
+        return AgentToolResult.withImages(AgentToolResult.json(ListenFields.withLegends(ListenFields.apply(payload, fields))), images)
     }
     const listen = ({source, focus, views: viewKeys, detail}: ListenArguments): Promise<AgentToolResult> => {
         if (source.kind === "sound") {
@@ -611,7 +619,7 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
     }
     return {
         name: ListenTool.Name,
-        description: ListenTool.describe(views),
+        description: ListenTool.Description,
         inputSchema: ListenTool.inputSchema(views),
         concurrent: ListenTool.usesSound,
         execute: (args: JsonObject): Promise<AgentToolResult> => ListenTool.parseArguments(args, views.map(({key}) => key)).match({

@@ -1,14 +1,17 @@
 import {asInstanceOf, Attempt, Attempts, Class, int, isDefined, Optional, panic, UUID} from "@opendaw/lib-std"
-import {AudioUnitBox, WclapInstrumentBox} from "@opendaw/studio-boxes"
+import {AudioSinkDeviceBox, AudioUnitBox, WclapInstrumentBox} from "@opendaw/studio-boxes"
 import {InstrumentFactories, ProjectSkeleton} from "@opendaw/studio-adapters"
 import {ApiImpl, InstrumentAudioUnit, ProjectImpl, ScriptHostProtocol, StockInstrumentKey} from "@opendaw/studio-scripting"
 import {Project, ProjectEnv} from "@opendaw/studio-core"
 import type {JsonObject, JsonValue} from "@opendaw/studio-codex"
 import type {AgentRender} from "@/agent/listen/AgentRender"
+import {AgentRenderer} from "@/agent/listen/AgentRenderer"
 import {AuditionSandbox} from "./AuditionSandbox"
 import {AuditionSpec, SoundSpec} from "./AuditionSpec"
 
-export type MixVariation = { readonly label: string, readonly sound: SoundSpec }
+export type MixVariation =
+    | { readonly kind: "sound", readonly label: string, readonly sound: SoundSpec }
+    | { readonly kind: "mute", readonly label: string }
 
 export type MixSwap = { readonly unit: string, readonly variations: ReadonlyArray<MixVariation> }
 
@@ -25,23 +28,21 @@ export namespace MixVariations {
     export const Schema: JsonObject = {
         type: "object",
         additionalProperties: false,
-        description: "Project only. A/B inside the real arrangement: renders the requested bars once as they are ('current') and once per"
-            + " variation, each a copy of the project where only this unit's instrument changes (the live project is never touched),"
-            + " matched on the unit's own stem loudness, with the same stems and numbers (descriptors of the unit with fields ['descriptors']). A variation with 'device' swaps the instrument (stock key,"
-            + " 'wclap:<clapId>' or 'preset:<uuid>' from browse; notes, effects, sends and automation of other devices stay),"
-            + " without it 'preset', 'code' and 'params' apply to the unit's current instrument.",
+        description: "Project only. A/B inside the real arrangement: the bars render once as they are ('current') and once per variation,"
+            + " each a copy of the project where only this unit changes, with the same stems and numbers (the unit's descriptors with"
+            + " fields ['descriptors']). 'device' swaps the instrument (stock key, 'wclap:<clapId>' or 'preset:<uuid>'; notes, effects,"
+            + " sends and automation stay), else 'preset', 'code' and 'params' change the current one; matched on the unit's stem loudness"
+            + " (gainToMatchDb). {label, mute: true} is the removal test: the mix without the unit (any unit; its sends and sinks removed,"
+            + " sidechains it drives keep ducking), matched on mix loudness (mixGainToMatchDb), with densityDelta.",
         properties: {
-            unit: {type: "string", description: "Label of the instrument unit to vary (as inspect_project lists it)"},
+            unit: {type: "string", description: "Unit label as inspect_project lists it (an instrument unit unless every variation mutes)"},
             variations: {
                 type: "array", minItems: 1, maxItems: MaxVariations,
                 items: {
                     type: "object", additionalProperties: false,
                     properties: {
-                        label: {type: "string", description: "Short unique name"},
-                        device: {type: "string", description: "Instrument to swap in: stock key, wclap:<clapId> or preset:<uuid>"},
-                        preset: {type: "string", description: "Preset uuid (stock or user; for a WebCLAP one of its own preset names)"},
-                        code: {type: "string", description: "Apparat code"},
-                        params: AuditionSpec.paramsSchema("Instrument")
+                        label: {type: "string"}, device: {type: "string"}, preset: {type: "string"}, code: {type: "string"},
+                        params: AuditionSpec.ShortParamsSchema, mute: {type: "boolean"}
                     },
                     required: ["label"]
                 }
@@ -65,13 +66,21 @@ export namespace MixVariations {
             if (name === CurrentLabel || parsed.some(variation => variation.label === name)) {
                 return Attempts.err(`Variation label '${name}' is taken ('${CurrentLabel}' is the project as it is)`)
             }
+            const {mute} = entry
+            if (isDefined(mute) && typeof mute !== "boolean") {return Attempts.err(`'swap.variations[${index}].mute' must be true or false`)}
             const sound = AuditionSpec.parseSound(entry, `swap.variations[${index}]`)
             if (sound.isFailure()) {return Attempts.err(sound.failureReason())}
             const {device, preset, code, params} = sound.result()
-            if (!isDefined(device) && !isDefined(preset) && !isDefined(code) && params.length === 0) {
-                return Attempts.err(`Variation '${name}' changes nothing: give a device, preset, code or params`)
+            const changes = isDefined(device) || isDefined(preset) || isDefined(code) || params.length > 0
+            if (mute === true) {
+                if (changes) {return Attempts.err(`Variation '${name}' mutes the unit; device, preset, code and params belong in a variation of their own`)}
+                parsed.push({kind: "mute", label: name})
+                continue
             }
-            parsed.push({label: name, sound: sound.result()})
+            if (!changes) {
+                return Attempts.err(`Variation '${name}' changes nothing: give a device, preset, code or params, or mute: true`)
+            }
+            parsed.push({kind: "sound", label: name, sound: sound.result()})
         }
         return Attempts.ok({unit: unit.trim(), variations: parsed})
     }
@@ -145,7 +154,34 @@ export namespace MixVariations {
         return Project.fromSkeleton(env, skeleton)
     }
 
+    /** The live project's copy without one unit: muted, its aux sends deleted and its audio sinks disabled. */
+    export const buildMuted = (source: Project, unitLabel: string): Project => {
+        const copy = source.copy()
+        const units = AgentRenderer.stemLabels(copy)
+        const entry = units.find(({label}) => label.toLowerCase() === unitLabel.trim().toLowerCase())
+        if (!isDefined(entry)) {
+            copy.terminate()
+            return panic(`'${unitLabel}' is no unit. Units: ${units.map(({label}) => label).join(", ")}`)
+        }
+        const {unit} = entry
+        const {boxGraph} = copy
+        boxGraph.beginTransaction()
+        unit.box.mute.setValue(true)
+        unit.auxSends.adapters().forEach(send => send.box.delete())
+        unit.audioEffects.ifSome(effects => effects.adapters().forEach(({box}) => {
+            if (box instanceof AudioSinkDeviceBox) {box.enabled.setValue(false)}
+        }))
+        boxGraph.endTransaction()
+        return copy
+    }
+
     export const renderSeconds = (variations: int, seconds: number): number => (variations + 1) * seconds
+
+    /** The whole render (mix and stems) scaled by `factor`. */
+    export const matchMix = (render: AgentRender, factor: number): AgentRender => {
+        const scale = (channels: ReadonlyArray<Float32Array>) => channels.map(channel => channel.map(sample => sample * factor))
+        return {...render, mix: scale(render.mix), stems: render.stems.map(stem => ({...stem, channels: scale(stem.channels)}))}
+    }
 
     /** The render with one unit's stem scaled by `factor`, also inside the mix (past a master limiter only approximately). */
     export const matchUnit = (render: AgentRender, unit: string, factor: number): AgentRender => {
