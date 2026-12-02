@@ -257,3 +257,23 @@ when it carries those readings; the code-cell image hint is gone (Codex instruct
 
 Open: calibrate the thresholds on real stems (the melodic house project, a sparse techno loop, a ballad); the perc vs
 melodic split relies on a dominant-peak pitch, so congas or tuned toms can read as melodic.
+
+## 5. Re-test 2026-12-02: neutral prompt, after round 4 (prompt rewrite, density, mute swap, 4A fixes)
+
+Prompt: "make a 16-bar melodic house drop at 124 bpm. release quality, something people would actually want to
+dance to." (no feature list). Claude, Opus 5.5 high, agent/v3 28d4b75ef.
+
+Result: ~16 min, 192 calls, $7.83, -10.4 LUFS / -1.2 dBTP, ~4 real errors (2x TS "condition always true",
+1 listen option enum, 1 inspect_project before the Lead unit existed). Renders 5.7-13 s; slowest call a swap
+with mute variations on the pad, 91 s.
+- It stated a core idea ("a rolling, hummable pluck hook over an off-beat bass and a pumping kick; everything
+  else supports the hook") and named references itself (Lane 8, Ben Boehmer).
+- Melodic parts: pluck hook, pad (cut below 180 Hz, kept out of the hook's register), bass (off-beats, off the
+  kick), one lead that only enters in bars 10-15 in the pluck's gaps. Drums from library samples, congas
+  answering the pluck in bars 1-8.
+- Arrangement by entries and exits: bars 9-16 drop the congas, bring in ride, open hat and lead, pad opens;
+  fills where kick and bass drop out on beat 4 of bars 8 and 16.
+- It used density (12 requests) and the removal test: congas and an extra pad voice cluttered bars 9-16 and
+  were cut there. It noticed the conga copying the pluck's 3-3-2 rhythm and rewrote it to answer in the gaps.
+- Its own limitation: bars 10-16 still stack six elements.
+- Final report now starts with the core idea instead of a feature checklist.
