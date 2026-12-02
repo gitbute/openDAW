@@ -9,14 +9,15 @@ export namespace ClaudeSubagents {
 
     const Research = "Research from the artist to comparable artists to the exact genre name, then into producer forums, "
         + "tutorials and track breakdowns: how the parts are written (rhythm, register, phrasing, which parts play when) "
-        + "and how the sounds are built (oscillators, filters, envelopes, modulation, processing). Open the sources. "
-        + "Stop when the angle you were given is concrete: a few good sources beat many searches. Report facts with "
-        + "their sources, including how sparse or dense the arrangements are."
+        + "and how the sounds are built (oscillators, filters, envelopes, modulation, layering, processing). Open the "
+        + "sources and research until the angle you were given is concrete enough to build from. Report facts with "
+        + "their sources, including how many elements and layers the drops use and how loud the releases are."
 
     const SoundDesign = "Name the traits the brief asks for (envelopes, filter and pitch movement, modulation, "
         + "character), compare candidates from the palette and browse (WebCLAP plugins first, then community scripts, "
         + "stock devices and presets) side by side with listen 'sound', confirm the winner in the mix with 'swap', and "
-        + "report the measurements against the traits. Shape one sound for its role and register, not a full-range layer."
+        + "report the measurements against the traits. Shape the sound for its role and register; a lead or chord sound "
+        + "may be a layered stack as big as the genre makes it, as long as the layers fuse into one sound."
 
     const PartWriting = "Write the part to its brief: role, register, rhythm, pitch movement and relation to the "
         + "harmony in the chord track. Leave space for the other parts: rests, a register of its own, answers in the "
