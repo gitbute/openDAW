@@ -1,11 +1,14 @@
 import {describe, expect, it} from "vitest"
-import {isDefined, Option, Terminable, UUID} from "@opendaw/lib-std"
+import {asInstanceOf, isDefined, Option, Terminable, UUID} from "@opendaw/lib-std"
 import {PPQN} from "@opendaw/lib-dsp"
-import {AudioBusFactory, InstrumentFactories, ProjectSkeleton} from "@opendaw/studio-adapters"
+import {AudioBusFactory, Euclid, InstrumentFactories, ProjectSkeleton} from "@opendaw/studio-adapters"
 import {
+    AudioUnitBox,
     AuxSendBox,
     CompressorDeviceBox,
+    EuclidDeviceBox,
     MarkerBox,
+    PitchDeviceBox,
     SignatureEventBox,
     WclapDeviceBox,
     WclapParameterBox,
@@ -275,5 +278,51 @@ describe("inspect_notes", () => {
         expect((await tool.execute({unit: "Bass", bars: {from: 3, to: 2}})).ok).toBe(false)
         expect((await tool.execute({unit: "Bass", format: "piano"})).ok).toBe(false)
         expect(textOf(await tool.execute({unit: "Reverb"}))).toBe("Reverb: no note regions")
+    })
+
+    it("includes the hits a Euclid MIDI effect generates, with the engine's chance", async () => {
+        const {project, leadTrack, createInspectNotesTool} = await setup()
+        const {EuclidHits} = await import("./EuclidHits")
+        const unit = asInstanceOf(leadTrack.tracks.targetVertex.unwrap().box, AudioUnitBox)
+        project.editing.modify(() => {
+            const euclid = EuclidDeviceBox.create(project.boxGraph, UUID.generate(), box => {
+                box.label.setValue("Euclid")
+                box.host.refer(unit.midiEffects)
+            })
+            Euclid.createLane(project.boxGraph, euclid, 36)
+            const hat = Euclid.createLane(project.boxGraph, euclid, 42)
+            hat.chance.setValue(0.5)
+            Euclid.rhythmOf(hat, 0).pulses.setValue(16)
+            const muted = Euclid.createLane(project.boxGraph, euclid, 50)
+            Euclid.rhythmOf(muted, 0).mute.setValue(true)
+            PitchDeviceBox.create(project.boxGraph, UUID.generate(), box => {
+                box.label.setValue("Pitch")
+                box.index.setValue(1)
+                box.host.refer(unit.midiEffects)
+            })
+        })
+        const tool = createInspectNotesTool(() => project)
+        const lines = textOf(await tool.execute({unit: "Lead", bars: {from: 2, to: 2}})).split("\n")
+        const hats = Array.from({length: 16}, (_, step) => EuclidHits.unitHash(42, 16 + step) < 0.5 ? "5" : ".").join("")
+        expect(hats).not.toBe("5555555555555555")
+        expect(hats).not.toBe("................")
+        expect(lines.slice(1)).toEqual([
+            "bar 2:",
+            `F#2/42  ${hats}`,
+            "C2/36   5...5...5...5...",
+            `(Lead · Euclid: ${4 + [...hats].filter(symbol => symbol === "5").length} generated hits of pattern 1 included (chance as the engine plays it))`,
+            "(Lead · MIDI effects after Euclid are not applied to its hits: Pitch)"
+        ])
+        expect(textOf(await tool.execute({unit: "Lead"})).split("\n")[0]).toContain("Lead · bars 1-5")
+    })
+
+    it("computes Euclid's chance hash exactly like device-euclid", async () => {
+        const {EuclidHits} = await import("./EuclidHits")
+        expect(EuclidHits.unitHash(36, 0)).toBeCloseTo(0.616934, 6)
+        expect(EuclidHits.unitHash(36, 1)).toBeCloseTo(0.5231793, 6)
+        expect(EuclidHits.unitHash(42, 7)).toBeCloseTo(0.21356285, 6)
+        expect(EuclidHits.unitHash(60, 123)).toBeCloseTo(0.28419387, 6)
+        expect(EuclidHits.unitHash(127, 99999)).toBeCloseTo(0.9098274, 6)
+        expect(EuclidHits.unitHash(0, -1)).toBeCloseTo(0.17358452, 6)
     })
 })

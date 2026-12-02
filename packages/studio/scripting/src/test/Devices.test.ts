@@ -218,6 +218,23 @@ describe("Devices", () => {
         expect(nested.audioUnit).toBe(bass)
     })
 
+    it("takes a Playfield pad or its instrument as a sidechain source", () => {
+        const {project} = createFixture()
+        const drums = project.addInstrumentUnit("Playfield", {label: "Drums"})
+        const kickPad = drums.instrument.addPad("OpenDrumKick", {label: "Kick"}, {note: 36})
+        drums.instrument.addPad("OpenDrumHat", {}, {note: 42})
+        const bass = project.addInstrumentUnit("Nano", {label: "Bass"})
+        const compressor = bass.addAudioEffect("Compressor", {sideChain: kickPad})
+        expect(compressor.sideChain).toBe(kickPad)
+        compressor.sideChain = kickPad.instrument
+        expect(compressor.sideChain).toBe(kickPad.instrument)
+        const ducker = bass.addAudioEffect("Werkstatt")
+        ducker.code = "// @sidechain key\nclass Processor { process() {} }"
+        ducker.sideChain = kickPad
+        expect(ducker.sidechain("key").source).toBe(kickPad)
+        expect(impl(project).validate()).toBeUndefined()
+    })
+
     it("routes sources into the '// @sidechain' inputs of Werkstatt and Apparat code", () => {
         const {project} = createFixture()
         const kick = project.addInstrumentUnit("Vaporisateur", {label: "Kick"})

@@ -1,5 +1,5 @@
-import {describe, expect, it} from "vitest"
-import {isDefined, Option, Terminable, UUID} from "@opendaw/lib-std"
+import {afterEach, describe, expect, it, vi} from "vitest"
+import {Errors, isDefined, Option, Terminable, UUID} from "@opendaw/lib-std"
 import {PPQN} from "@opendaw/lib-dsp"
 import {AudioBusFactory, ExportConfiguration, InstrumentFactories, ProjectSkeleton} from "@opendaw/studio-adapters"
 import {AudioSinkDeviceBox, AuxSendBox, CompressorDeviceBox, WclapDeviceBox} from "@opendaw/studio-boxes"
@@ -61,6 +61,7 @@ const {AgentRenderer} = await import("./AgentRenderer")
 const {ListenTool} = await import("./ListenTool")
 
 describe("AgentRenderer", () => {
+    afterEach(() => vi.useRealTimers())
     it("renders mix and disambiguated stems in one pass over exactly the requested bars", async () => {
         const project = await createProject()
         const captured: Array<Captured> = []
@@ -228,6 +229,36 @@ describe("AgentRenderer", () => {
         expect(readings.map(({unit, device}) => `${unit} ${device}`)).toEqual(["Master ZL Limiter #1", "Keys ZL Compressor #1"])
         expect(readings[0]).toMatchObject({grAvgDb: -3, grMaxDb: -6, reducingShare: 0.5, grPerBar: [-6, 0], staticGainDb: 0})
         expect(render.reductions?.map(({kind}) => kind)).toEqual(["Limiter", "Compressor"])
+        project.terminate()
+    })
+    it("fails with a clear message when the engine never finishes (a sample that never loads)", async () => {
+        const project = await createProject()
+        vi.useFakeTimers()
+        const signals: Array<AbortSignal> = []
+        const hanging: AgentRenderEngine = (_source, _configuration, _start, _frames, _rate, abort) => {
+            if (isDefined(abort)) {signals.push(abort)}
+            return new Promise(() => {})
+        }
+        const rendering = AgentRenderer.render(project, {bars: {from: 1, to: 4}}, undefined, {engine: hanging})
+        const outcome = rendering.then(() => "resolved", (error: unknown) => error)
+        await vi.advanceTimersByTimeAsync(107_000)
+        expect(signals).toHaveLength(1)
+        expect(signals[0].aborted).toBe(false)
+        await vi.advanceTimersByTimeAsync(1_000)
+        vi.useRealTimers()
+        const error = await outcome
+        expect(error).toBeInstanceOf(Error)
+        expect((error as Error).message).toMatch(/^render did not finish within 108 s: a sample or plugin did not load; /)
+        expect(signals[0].aborted, "the engine is told to stop").toBe(true)
+        project.terminate()
+    })
+    it("stops a hanging render when the caller aborts", async () => {
+        const project = await createProject()
+        const controller = new AbortController()
+        const hanging: AgentRenderEngine = () => new Promise(() => {})
+        const rendering = AgentRenderer.render(project, {bars: {from: 1, to: 1}}, controller.signal, {engine: hanging})
+        controller.abort()
+        await expect(rendering).rejects.toSatisfy(Errors.isAbort)
         project.terminate()
     })
 })

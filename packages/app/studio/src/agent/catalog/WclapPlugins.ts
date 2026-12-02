@@ -77,10 +77,20 @@ export namespace WclapPlugins {
     export const MaxChanged = 10
 
     // the parameters off the plugin's default, as "path=text" (plugin units without a text)
-    export const changed = (box: PluginBox, views: ReadonlyMap<number, ParameterView> = new Map()): ReadonlyArray<string> =>
-        parameters(box, views).filter(({path, value, default: defaultValue}) => value !== defaultValue
+    export const changed = (box: PluginBox, views: ReadonlyMap<number, ParameterView> = new Map()): ReadonlyArray<string> => {
+        const entries = entriesOf(box)
+        return parameters(box, views).filter(({path, value, default: defaultValue}, index) => value !== defaultValue
+            && !sameStep(views.get(entries[index].id), entries[index].value, entries[index].defaultValue)
             && (typeof path !== "string" || !isPlaceholder(path)))
             .map(({path, value, text}) => `${String(path)}=${typeof text === "string" ? text : String(value)}`)
+    }
+
+    const nearest = (steps: ParameterView["steps"], value: number): string => steps.reduce((best, step) =>
+        Math.abs(step.value - value) < Math.abs(best.value - value) ? step : best).text
+
+    // a stepped value a little off its step's value is its default still (Surge XT reports 0.005 for "All FX")
+    const sameStep = (view: Optional<ParameterView>, value: number, defaultValue: number): boolean =>
+        isDefined(view) && view.steps.length > 0 && nearest(view.steps, value) === nearest(view.steps, defaultValue)
 
     // what run_script reports for a plugin it created: counts and how to look parameters up, never the full list
     export const summary = (box: PluginBox, status: Optional<PluginStatus>, views: ReadonlyMap<number, ParameterView> = new Map()): JsonObject => {

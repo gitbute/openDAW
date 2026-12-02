@@ -28,6 +28,10 @@ export namespace ScriptMixdown {
         return audio
     }
 
+    export const seconds = (project: Project, {range}: MixdownRequest): number => isDefined(range)
+        ? project.tempoMap.intervalToSeconds(range.from, range.to) + range.tail
+        : project.tempoMap.intervalToSeconds(0, project.lastRegionAction()) + 30
+
     // Renders on a throwaway project the caller owns and terminates.
     export const render = async (project: Project, {sampleRate, units, range}: MixdownRequest,
                                  progress: DefaultObservableValue<number>, abortSignal?: AbortSignal): Promise<AudioData> => {

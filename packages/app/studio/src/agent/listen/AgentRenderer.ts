@@ -18,6 +18,7 @@ import {InspectUnits} from "@/agent/inspect/InspectUnits"
 import {DeviceLoad} from "./DeviceLoad"
 import {DynamicsMeter} from "./DynamicsMeter"
 import {WclapDynamics} from "./WclapDynamics"
+import {RenderDeadline} from "./RenderDeadline"
 
 // the devices whose meters to record, and where the recordings go after the render
 export type BroadcastRequest = { readonly devices: ReadonlyArray<string>, readonly onRecorded: Procedure<ReadonlyArray<RecordedBroadcast>> }
@@ -117,6 +118,7 @@ export namespace AgentRenderer {
         const engine = options?.engine ?? offlineEngine
         const span = resolveSpan(project, request, sampleRate)
         const {bars, startPpqn, endPpqn, totalFrames} = span
+        const deadline = RenderDeadline.seconds(totalFrames / sampleRate)
         const master = project.rootBoxAdapter.audioUnits.adapters().find(unit => unit.isOutput)
         if (!isDefined(master)) {return panic("The project has no output unit")}
         const candidates = stemLabels(project)
@@ -157,8 +159,8 @@ export namespace AgentRenderer {
                 if (box instanceof WclapDeviceBox) {box.enabled.setValue(false)}
             }))
             boxGraph.endTransaction()
-            const rendered = await Promises.tryCatch(
-                engine(copy, configuration, startPpqn, totalFrames, sampleRate, abortSignal, onMessage, onLoad, broadcasts))
+            const rendered = await Promises.tryCatch(RenderDeadline.run(deadline, abortSignal, signal =>
+                engine(copy, configuration, startPpqn, totalFrames, sampleRate, signal, onMessage, onLoad, broadcasts)))
             copy.terminate()
             return rendered
         }

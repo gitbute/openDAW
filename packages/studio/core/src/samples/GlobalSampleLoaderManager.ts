@@ -120,9 +120,10 @@ export class GlobalSampleLoaderManager implements SampleLoaderManager, SamplePro
         }
         const pending = this.#pending.opt(uuid)
         if (pending.nonEmpty()) {
-            pending.unwrap().promise.then(() => {
-                this.#cache.opt(uuid).ifSome(cached => this.#apply(loader, cached))
-            })
+            pending.unwrap().promise.then(() => this.#cache.opt(uuid).match({
+                some: cached => this.#apply(loader, cached),
+                none: () => this.#load(loader)
+            }))
             return
         }
         const fetch = (): Promise<void> => this.#fetchFromApi(loader)

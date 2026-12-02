@@ -118,6 +118,27 @@ describe("GlobalSampleLoaderManager when the cache write fails", () => {
         subscription.terminate()
     })
 
+    it("settles a loader created while an evicted loader's load was pending and then failed", async () => {
+        const {promise: gate, resolve: open} = Promise.withResolvers<void>()
+        const fetch = vi.fn(async (): Promise<[AudioData, SampleMetaData]> => {
+            if (fetch.mock.calls.length === 1) {
+                await gate
+                throw new TypeError("Failed to fetch")
+            }
+            return [audio(), meta]
+        })
+        const manager = new GlobalSampleLoaderManager({fetch})
+        const uuid = UUID.generate()
+        const subscription = manager.register(uuid)
+        const first = settled(manager, uuid)
+        subscription.terminate()
+        const second = settled(manager, uuid)
+        open()
+        expect((await first).type).toBe("error")
+        expect((await second).type).toBe("loaded")
+        expect(fetch).toHaveBeenCalledTimes(2)
+    })
+
     it("still fails when the fetch itself fails, and keeps the original error as cause", async () => {
         const error = new TypeError("Failed to fetch")
         const manager = new GlobalSampleLoaderManager({fetch: async () => {throw error}})

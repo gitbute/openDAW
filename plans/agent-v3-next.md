@@ -157,3 +157,52 @@ ws://127.0.0.1:8790 or the hosted relay), text-only tools `get_api {part}`, `run
 `begin_task {title}` / `end_task` (one undo step via `editing.checkpoint()`, 120 s idle), `get_context`.
 Borrow: the focus rule, "dialogs wait for a person, pass values directly". Skip their "do not compose" rules.
 Optional later (M-L): route unknown relay tools to our toolbox (relay is text only, no images).
+
+## Round 4A status (branch `agent/v3-round4a`, 2026-12-01)
+
+1. Late sample loader (section 1, cause 2): fixed. `GlobalSampleLoaderManager.#load` pending branch loads the loader
+   again when the cache is still empty after the pending load settled (failed, or evicted). Test
+   `GlobalSampleLoaderManager.storage.test.ts` (register, getOrCreate A, terminate, getOrCreate B: A errors, B
+   loads); it timed out before the fix.
+2. Bounded renders (cause 3): fixed. `OfflineEngineRenderer.waitForLoading(abortSignal)`, `renderFrames`, the
+   section render and `render` race every await (loading poll, play, step) against the signal. New
+   `agent/listen/RenderDeadline`: 60 s + 6x the audio length, then "render did not finish within N s: a sample or
+   plugin did not load; ..." and the engine's signal aborts. Used by `AgentRenderer.render` (listen, audition 'sound',
+   probe, each render copy) and the headless `renderMixdown` (`script/ScriptMixdowns`, which also terminates the
+   throwaway project). `AgentScriptWorkerClient` takes an `onStop` hook run when it stops the worker (timeout,
+   dispose); `AgentScriptStudio` aborts the running mixdowns there. Tests: `AgentRenderer.test.ts` (never resolving
+   engine + fake timers, caller abort), `ScriptMixdowns.test.ts`, `AgentScriptWorkerClient.test.ts` (fake Worker).
+   Not covered: run_script post-steps (settlePlugins is already bounded), OpfsWorker folder locks (d).
+3. Euclid: (a) `EuclidEffect.grooveOf/setGroove(pattern, groove)` like Surgeon (test in `Grooves.test.ts`).
+   (b) inspect_notes includes the generated hits (`agent/inspect/EuclidHits.ts`), computed from lanes and rhythms the
+   way device-euclid's `collect` places them (current pattern, mute/solo, bursts, fade, gate, length period, the
+   engine's chance hash ported with BigInt and checked against Rust values, the pattern's groove warp). Chosen over
+   an offline MIDI render: no such path exists, the computation is short and exact. A remark line names the pattern
+   and says when pattern automation or MIDI effects after Euclid are not followed. Without regions on a unit with
+   Euclid the default span is the project length. Tests in `Inspect.test.ts`. (c) `EuclidLane.chance` doc: a
+   fraction 0-1, unlike a note's chance in percent; no semantic change.
+4. `openDAW.add` result: it already returned the instrument with a typed `.audioUnit`; the gap was an id held in a
+   `string` (a loop over ids), which fell to the `AnyDevice` overload. New overloads: `add(id: string, project)` gives
+   `AnyInstrument`, `add(id: string, unit)` gives an effect. The doc says plainly that add returns the device, not a
+   unit, with a loop example. Existing callers (`(await add(...)).audioUnit`) unchanged. Tests: `MonacoTypes.test.ts`
+   (loop type-checks; `.instrument` on the result is a type error naming AnyInstrument), `Additions.test.ts`.
+5. Playfield pad as sidechain source: `SideChainSource` includes `PlayfieldPad` (pads are labelled outputs of the
+   Playfield and the cell box accepts sidechain pointers, so only the type was missing); documented with the
+   kick-pad example. Tests: `Devices.test.ts` (compressor and Werkstatt @sidechain on a pad), `MonacoTypes.test.ts`.
+6. Surge XT "FX Chain Bypass = All FX": not a bypass and not set by us. Surge reports value 0.005 for the default
+   step "All FX" (every effect plays; "All FX Off" is the bypass), the preset's real value; our run_script card listed
+   it as changed because 0.005 != 0. Fixed in `WclapPlugins.changed`: a stepped value on its default's step is not
+   changed (test in `WclapPlugins.test.ts`). inspect_project calls `changed` without steps and still shows it as
+   `FX Chain Bypass=0.005` (no text).
+7. "reading 'groups'": reproduced from the trace (16:34:48, `for (const id of [3 VCSL preset ids]) { const u = await
+   openDAW.add(id as any, project) as any; u.instrument.groups ... }`): `u` is the Sampler, `u.instrument` undefined.
+   The presets load fine; the cause is item 4 (now typed, so the same code without casts fails at type-check with
+   "Property 'instrument' does not exist on type 'AnyInstrument'"). Test in `Additions.test.ts` (three Sampler
+   presets from string ids, groups and zones read through the instrument, unit through `.audioUnit`).
+
+Prompt lines recommended (AgentInstructions not edited):
+- "openDAW.add(id, project) returns the instrument, not a unit: its unit is `.audioUnit` (also for ids in a list)."
+- "A Playfield pad is a sidechain source: `compressor.sideChain = kickPad` ducks under the kick only."
+- "Euclid: `setGroove(pattern, groove)` per pattern; lane chance is 0-1 (note chance 0-100); inspect_notes shows its hits."
+- "A render that does not finish in 60 s + 6x its length fails with 'render did not finish': a sample or plugin did
+  not load; check inspect_project, render fewer bars/stems, or ask the user to reload."

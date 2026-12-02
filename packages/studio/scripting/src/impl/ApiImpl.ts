@@ -92,6 +92,8 @@ export class ApiImpl implements Api {
     add(id: `soundfont:${string}`, target: Project, index?: int): Promise<Soundfont>
     add(id: `preset:${string}`, target: Project, index?: int): Promise<AnyInstrument>
     add(id: `preset:${string}`, target: AnyAudioUnit, index?: int): Promise<AnyAudioEffect | AnyMIDIEffect>
+    add(id: string, target: Project, index?: int): Promise<AnyInstrument>
+    add(id: string, target: AnyAudioUnit, index?: int): Promise<AnyAudioEffect | AnyMIDIEffect>
     add(id: string, target: Project | AnyAudioUnit, index?: int): Promise<AnyDevice>
     async add(id: string, target: Project | AnyAudioUnit, index?: int): Promise<AnyDevice> {
         const text = Guard.string(id, "id").trim()
