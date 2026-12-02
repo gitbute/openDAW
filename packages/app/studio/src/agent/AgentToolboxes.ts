@@ -20,9 +20,7 @@ import type {AgentBackend} from "@/codex/AgentBackend"
 export namespace AgentToolboxes {
     export const instructionsWith = (backend: AgentBackend, palette: string): string => `${agentInstructions(backend)}
 
-DEVICE PALETTE (everything installable, by slot)
-Stock devices by key: device_reference({device: "<Key>"}) for parameters. wclap: and community: ids: add with
-await openDAW.add(id, project) (instrument) or await openDAW.add(id, unit, index?) (effect); device_reference({device: id}) for a card.
+DEVICE PALETTE (stock keys, wclap: and community: ids, by slot; details via device_reference, more via browse)
 ${palette}
 also: presets, soundfonts, samples and Tubular DX7 cartridges (browse)`
 

@@ -1,4 +1,3 @@
-import {CodeCellImageHint} from "@/agent/CodeCellImages"
 import {Attempt, Attempts, int, isDefined, Option, Optional, Provider} from "@opendaw/lib-std"
 import {LoopableRegion, PPQN, ppqn} from "@opendaw/lib-dsp"
 import {NoteNames} from "@/agent/NoteNames"
@@ -223,7 +222,7 @@ export const createInspectNotesTool = (project: Provider<Project>, renderPianoRo
         "tenths, - = sustained, . = rest); identical consecutive bars are merged. format 'list' prints one note per " +
         "line: bar.beat.tick pitch(name) length-in-ticks velocity (960 ticks per quarter). " +
         "bars is 1-based and inclusive; without it all bars with note regions are shown (max 32). " +
-        "image=true attaches a piano-roll picture when available. " + CodeCellImageHint,
+        "image=true attaches a piano-roll picture when available.",
     inputSchema: {
         type: "object",
         properties: {

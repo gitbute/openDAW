@@ -453,7 +453,7 @@ describe("run_script tool", () => {
     it("declares a strict schema", () => {
         const tool = createRunScriptTool(new AgentScriptRunner(createLive().environment()))
         expect(tool.name).toBe("run_script")
-        expect(tool.description.length).toBeLessThan(900)
+        expect(tool.description.length).toBeLessThan(1500)
         expect(tool.inputSchema).toMatchObject({type: "object", required: ["code", "apply"], additionalProperties: false})
     })
 

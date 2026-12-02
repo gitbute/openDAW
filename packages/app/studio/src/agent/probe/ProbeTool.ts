@@ -2,7 +2,6 @@ import {Attempt, Attempts, isDefined, Optional, Provider, tryCatch} from "@opend
 import {Promises} from "@opendaw/lib-runtime"
 import type {AgentTool, JsonObject, JsonValue} from "@opendaw/studio-codex"
 import {AgentToolResult} from "@opendaw/studio-codex"
-import {CodeCellImageHint} from "@/agent/CodeCellImages"
 import {AuditionSandbox} from "@/agent/audition/AuditionSandbox"
 import {AuditionSpec, EffectSpec} from "@/agent/audition/AuditionSpec"
 import {SoundSource, SoundSourceDeps} from "@/agent/audition/SoundSource"
@@ -42,7 +41,7 @@ export namespace ProbeTool {
         "Use it before trusting a chain on a part: how hard a saturator really distorts and whether it is odd or even, what a compressor or limiter",
         "does (threshold, ratio, attack, release, ceiling), a filter or EQ's real curve, a reverb's decay or a delay's echo spacing.",
         `Up to ${MaxVariations} variations (effects overrides by index) are measured side by side; 'views' adds one plot per test.`,
-        "Takes about as long as a short listen; runs in parallel with other tools and never touches the project.", CodeCellImageHint
+        "Takes about as long as a short listen; runs in parallel with other tools and never touches the project."
     ].join(" ")
 
     const testsSchema = (description: string): JsonObject => ({

@@ -60,7 +60,11 @@ const DeviceLimits: Readonly<Record<string, string>> = {
         + " optionally after the Werkstatt example 'DSP Soft Clipper' (oversampled, ceiling in dB) for extra loudness."
 }
 
-const RedundantRange = /\s*\((?:-?[\d.]+|-inf)\s+to\s+(?:-?[\d.]+|inf)(?:,\s*default [^)]*)?\)/
+const PaletteBrief = 80
+// hosts and hardware outputs the producer never picks from the palette
+const PaletteHidden: ReadonlyArray<string> = ["MIDIOutput", "Tape", "Wclap", "WclapMidi"]
+
+const RedundantRange =/\s*\((?:-?[\d.]+|-inf)\s+to\s+(?:-?[\d.]+|inf)(?:,\s*default [^)]*)?\)/
 const RedundantDefault = /\s*\(default [^)(]*\)$/
 
 type PathGroup = {
@@ -113,11 +117,16 @@ export class DeviceCatalog {
         return this.#manual(key).flatMap(ManualSummary.of).unwrapOrElse(() => shorten(summary))
     }
 
+    brief(entry: DeviceEntry): string {
+        const intro = this.describe(entry).split(" Uses: ")[0]
+        return intro.length > PaletteBrief ? `${intro.slice(0, PaletteBrief - 3)}...` : intro
+    }
+
     palette(extra: Func<DeviceCategory, ReadonlyArray<string>> = () => []): string {
         return Registries.map(([category]) => [`${category}:`, ...this.#entries
-            .filter(entry => entry.category === category)
+            .filter(entry => entry.category === category && !PaletteHidden.includes(entry.key))
             .map(entry => {
-                const description = this.describe(entry)
+                const description = this.brief(entry)
                 return description.length > 0 ? `  ${entry.key}: ${description}` : `  ${entry.key}`
             }), ...extra(category)].join("\n"))
             .join("\n")

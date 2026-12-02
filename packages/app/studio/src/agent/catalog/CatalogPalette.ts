@@ -10,7 +10,7 @@ export type Palette = { readonly text: string, readonly complete: boolean }
 
 // the instructions' device palette: stock devices plus every WebCLAP plugin and community device script
 export namespace CatalogPalette {
-    export const MaxDescription = 110
+    export const MaxDescription = 70
     export const Timeout = TimeSpan.seconds(12)
 
     const Hosts: Readonly<Record<string, string>> = {apparat: "Apparat", werkstatt: "Werkstatt", spielwerk: "Spielwerk"}
@@ -35,8 +35,8 @@ export namespace CatalogPalette {
 
     export const scriptLine = ({slug, name, description, tags, target}: CommunityScript): string => {
         const about = sentence(description)
-        return `  community:${slug} ${name} (${Hosts[target]})${about.length > 0 ? `: ${about}` : ""}` +
-            (tags.length > 0 ? ` [${tags.join(", ")}]` : "")
+        const tagged = about.length > 0 ? about : tags.join(", ")
+        return `  community:${slug} ${name} (${Hosts[target]})${tagged.length > 0 ? `: ${tagged}` : ""}`
     }
 
     export const render = (stock: DeviceCatalog, wclaps: ReadonlyArray<WclapSource>,

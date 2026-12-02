@@ -10,6 +10,10 @@ const Description = [
     "apply=true commits all edits as ONE undo step, only if the script completes without throwing",
     "and the project did not change meanwhile. apply=false is a dry run: nothing reaches the live project.",
     "openDAW.addSample samples the applied project does not use are discarded.",
+    "Catalogue ids (stock:, preset:, wclap:, community:, soundfont:): await openDAW.add(id, project) for an instrument,",
+    "await openDAW.add(id, unit, index?) for an effect. A WebCLAP loads in the same script after await device.ready():",
+    "parameters by path ('Module/Name') or id, param.text and steps, await param.setText('-18 dB'), await device.loadPreset(name).",
+    "openDAW.findAudioEffect(unit, 'Compressor') returns a typed effect; device.userCode is a script device's own code.",
     "'notices': renames, solo/mute left on. 'plugins': counts per new WebCLAP (device_reference search lists).",
     "openDAW.add is typed by id. No openInStudio() needed. Docs: api_reference."
 ].join(" ")

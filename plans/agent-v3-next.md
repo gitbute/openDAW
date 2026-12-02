@@ -130,6 +130,28 @@ Bugs and gaps the agent reported (plus trace):
   `preset:` ids (likely a Sampler/VCSL preset path).
 - WebCLAP texts read before `await device.ready()` (agent recovered; error message already says so).
 
+## 4. Prompt rewrite (2026-12-01, on agent/v3)
+
+Based on an audit of what the Claude backend sends (about 70k characters fixed context: instructions 19 %,
+palette 35 %, tool definitions 47 %; listen alone 20k) and research (Anthropic context engineering and tool
+writing guides, Claude prompting best practices, music agents: LivePilot critics, Libretto texture metrics,
+ComposerX/CoComposer; arrangement rules in plans/research-arrangement.md):
+- Instructions 13,012 -> 6,125 characters (Claude), 13,392 -> 6,955 (Codex). TOOLS section (5.1k, almost all
+  restating tool descriptions) cut to three lines of boundaries; WebCLAP/add workflow, findAudioEffect and
+  userCode moved into the run_script description.
+- New ARRANGEMENT section (core idea in one sentence, part budget, 3-4 elements, one foreground, roles,
+  register and rhythm slots, contrast instead of layers, "where it fits" = instead of, removal test with swap
+  mute). SCOPE no longer says "full-energy"; "build signature sounds as far as the idea deserves (layers...)"
+  removed. Research gets a stop rule. Final report starts with the core idea.
+- Palette: stock entries without "Uses:" lists (brief <= 80 chars), host entries hidden (MIDIOutput, Tape,
+  Wclap, WclapMidi), plugin and script lines <= 70 chars, community tags only when there is no description,
+  header without the add syntax (now in run_script). Estimated ~24k -> ~12k.
+- Codex code-cell image hint removed from probe and inspect_notes (and from listen in round 4B); the Codex
+  instructions keep it once. Claude gets no image hint.
+- Claude subagents get their role's method (research with stop rule and density facts; sound design: traits,
+  candidates, 'sound', 'swap', one role and register; part writing: brief, space for other parts).
+- Still open: listen definition dedupe (round 4B), measuring the palette in the browser.
+
 Upstream MCP (#553), for reference: relay `scripts/mcp/relay.mjs` (stdio MCP, studio joins on
 ws://127.0.0.1:8790 or the hosted relay), text-only tools `get_api {part}`, `run_script {code}` (JS),
 `begin_task {title}` / `end_task` (one undo step via `editing.checkpoint()`, 120 s idle), `get_context`.

@@ -223,7 +223,7 @@ describe("probe schema and arguments", () => {
         const tool = createTool([])
         expect(() => validateCodexToolboxes([{namespace: "daw", description: "test", tools: [tool]}])).not.toThrow()
         expect(tool.concurrent).toBe(true)
-        expect(tool.description).toContain("image(line)")
+        expect(tool.description).not.toContain("image(line)")
     })
     it("fills defaults and merges variation effects by index", () => {
         const parsed = ProbeTool.parseArguments({
