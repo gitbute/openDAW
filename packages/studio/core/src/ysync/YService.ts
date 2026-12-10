@@ -11,16 +11,14 @@ import {WebsocketProvider} from "y-websocket"
 // https://inspector.yjs.dev/
 
 export namespace YService {
-    const USE_LOCAL_SERVER = false
-    const LOCAL_SERVER_URL = "wss://localhost:1234"
-    const ONLINE_SERVER_URL = "wss://live.opendaw.studio"
-    const serverUrl = USE_LOCAL_SERVER ? LOCAL_SERVER_URL : ONLINE_SERVER_URL
+    export const OnlineServerUrl = "wss://live.opendaw.studio"
 
     export type RoomResult = { project: Project, provider: WebsocketProvider }
 
     export const getOrCreateRoom = async (optProject: Option<Project>,
                                           env: ProjectEnv,
-                                          roomName: string): Promise<RoomResult> => {
+                                          roomName: string,
+                                          serverUrl: string = OnlineServerUrl): Promise<RoomResult> => {
         if (roomName === "signaling") {return panic("Invalid room name: signaling")}
         const doc = new Y.Doc()
         const provider: WebsocketProvider = new WebsocketProvider(serverUrl, roomName, doc)

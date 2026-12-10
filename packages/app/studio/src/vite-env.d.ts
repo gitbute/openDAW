@@ -7,6 +7,7 @@ declare module "*.sass?inline" {
 
 interface ImportMetaEnv {
     readonly BUILD_UUID: string
+    readonly LOCAL_LIVE_ROOM: boolean
     readonly VITE_WCLAP_ORIGIN?: string
 }
 

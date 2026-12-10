@@ -1,6 +1,7 @@
 import {readdirSync, readFileSync, statSync, writeFileSync} from "fs"
 import {extname, resolve} from "path"
-import {defineConfig} from "vite"
+import {spawn} from "child_process"
+import {defineConfig, Plugin} from "vite"
 import crossOriginIsolation from "vite-plugin-cross-origin-isolation"
 import viteCompression from "vite-plugin-compression"
 import {claudeAgentPlugin} from "@opendaw/studio-claude/vite"
@@ -25,7 +26,8 @@ export default defineConfig(({command}) => {
     return {
         base,
         define: {
-            "import.meta.env.BUILD_UUID": JSON.stringify(uuid)
+            "import.meta.env.BUILD_UUID": JSON.stringify(uuid),
+            "import.meta.env.LOCAL_LIVE_ROOM": JSON.stringify(command === "serve" && certsExist)
         },
         resolve: {
             alias: {
@@ -79,6 +81,12 @@ export default defineConfig(({command}) => {
             },
             proxy: {
                 "/manuals": {target: `${certsExist ? "https" : "http"}://localhost:8081`, secure: false},
+                "/live-room": {
+                    target: `wss://127.0.0.1:${LiveRoomPort}`,
+                    ws: true,
+                    secure: false,
+                    rewrite: path => path.replace(/^\/live-room/, "") || "/"
+                },
                 "/codex-app-server": {
                     target: "ws://127.0.0.1:4500",
                     ws: true,
@@ -106,6 +114,7 @@ export default defineConfig(({command}) => {
         },
         plugins: [
             claudeAgentPlugin(),
+            liveRoomServer(certsExist),
             crossOriginIsolation(),
             viteCompression({
                 algorithm: "brotliCompress",
@@ -201,6 +210,25 @@ export default defineConfig(({command}) => {
                 }
             }
         ]
+    }
+})
+
+const LiveRoomPort = 1234
+
+// Runs packages/server/yjs-server (room sync + WebRTC signaling) on loopback; the dev server proxies /live-room to it
+const liveRoomServer = (certsExist: boolean): Plugin => ({
+    name: "live-room-server",
+    apply: "serve",
+    configureServer(server) {
+        if (!certsExist) {return}
+        const child = spawn(process.execPath, ["server.js"], {
+            cwd: resolve(__dirname, "../../server/yjs-server"),
+            env: {...process.env, NODE_ENV: "development", HOST: "127.0.0.1", PORT: String(LiveRoomPort)},
+            stdio: ["ignore", "ignore", "inherit"]
+        })
+        child.on("exit", code => {if (code !== null && code !== 0) {console.warn(`live-room-server exited (${code})`)}})
+        server.httpServer?.on("close", () => child.kill())
+        process.on("exit", () => child.kill())
     }
 })
 

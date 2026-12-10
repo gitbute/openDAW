@@ -15,7 +15,10 @@ import {RoomSignaling} from "@/service/RoomSignaling"
 import {Events} from "@opendaw/lib-dom"
 import {removeAwarenessStates} from "y-protocols/awareness"
 
-const LiveServerUrl = "wss://live.opendaw.studio"
+// the dev server hosts its own room server under /live-room when it serves over HTTPS
+const LiveServerUrl: string = import.meta.env.LOCAL_LIVE_ROOM
+    ? `wss://${window.location.host}/live-room`
+    : YService.OnlineServerUrl
 
 const classifyConnectError = (error: unknown): RoomResultStatus => {
     if (Errors.isAbort(error)) {return "abort"}
@@ -44,7 +47,7 @@ export const connectRoom = async (service: StudioService, prefillRoomName?: Opti
     const sourceCover = sourceProfile.flatMap(profile => profile.cover)
     const sourceCoverId = sourceProfile.mapOr(profile => profile.coverId, "")
     const {status, value: roomResult, error} = await Promises.tryCatch(
-        YService.getOrCreateRoom(sourceProfile.map(profile => profile.project), service, roomName))
+        YService.getOrCreateRoom(sourceProfile.map(profile => profile.project), service, roomName, LiveServerUrl))
     if (status === "resolved") {
         reportRoomResult(sessionId, "success")
         const heartbeat = startRoomDurationHeartbeat(sessionId)
