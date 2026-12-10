@@ -117,7 +117,7 @@ export default defineConfig(({command}) => {
             }
         },
         plugins: [
-            claudeAgentPlugin(),
+            claudeAgentPlugin({allowPrivateNetwork: certsExist}),
             liveRoomServer(certsExist),
             crossOriginIsolation(),
             viteCompression({

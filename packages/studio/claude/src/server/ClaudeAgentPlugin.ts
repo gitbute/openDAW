@@ -8,8 +8,17 @@ import {ClaudeAgentHub, ClaudeAgentHubOptions} from "./ClaudeAgentHub"
 
 const MaxPayload = 64 * 1024 * 1024
 
+export type ClaudeAgentPluginOptions = ClaudeAgentHubOptions & {
+    readonly allowPrivateNetwork?: boolean
+}
+
 const isLoopback = (address: string): boolean =>
     address === "127.0.0.1" || address === "::1" || address === "::ffff:127.0.0.1"
+
+const isPrivateNetwork = (address: string): boolean => {
+    const ipv4 = address.replace(/^::ffff:/, "")
+    return /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ipv4) || /^f[cd]|^fe80:/i.test(address)
+}
 
 const isSameOrigin = (request: IncomingMessage): boolean => {
     const {origin, host} = request.headers
@@ -19,7 +28,7 @@ const isSameOrigin = (request: IncomingMessage): boolean => {
 }
 
 // Dev server only: hosts the Claude Agent SDK sessions behind a same-origin WebSocket.
-export const claudeAgentPlugin = (options: ClaudeAgentHubOptions = {}): Plugin => ({
+export const claudeAgentPlugin = (options: ClaudeAgentPluginOptions = {}): Plugin => ({
     name: "opendaw-claude-agent",
     apply: "serve",
     configureServer(server) {
@@ -29,7 +38,9 @@ export const claudeAgentPlugin = (options: ClaudeAgentHubOptions = {}): Plugin =
         const sockets = new WebSocketServer({noServer: true, maxPayload: MaxPayload})
         httpServer.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
             if ((request.url ?? "").split("?")[0] !== CLAUDE_AGENT_PATH) {return}
-            if (!isLoopback(request.socket.remoteAddress ?? "") || !isSameOrigin(request)) {
+            const address = request.socket.remoteAddress ?? ""
+            const allowed = isLoopback(address) || (options.allowPrivateNetwork === true && isPrivateNetwork(address))
+            if (!allowed || !isSameOrigin(request)) {
                 socket.destroy()
                 return
             }
