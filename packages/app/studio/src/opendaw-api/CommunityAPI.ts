@@ -3,11 +3,12 @@ import {network, Promises} from "@opendaw/lib-runtime"
 import {ScriptPreamble} from "@opendaw/studio-scripting"
 import {HttpStatus, retryTransient} from "./HttpRetry"
 import {OpenDAWHeaders} from "./OpenDAWHeaders"
+import {OpenDAWHosts} from "./OpenDAWHosts"
 import {CommunityIndex, CommunityScript, CommunityScriptIndex, CommunityScriptTarget} from "./CommunityIndex"
 import {WclapIndex} from "./WclapIndex"
 
 export class CommunityAPI {
-    static readonly FileRoot = "https://assets.opendaw.studio/community"
+    static readonly FileRoot = `${OpenDAWHosts.Assets}/community`
     static readonly ScriptsIndexFile = `${CommunityAPI.FileRoot}/scripts/index.json`
     static readonly WclapsIndexFile = `${CommunityAPI.FileRoot}/wclaps/index.json`
 

@@ -6,6 +6,7 @@ import {Browser} from "@opendaw/lib-dom"
 import {InstrumentFactories} from "@opendaw/studio-adapters"
 import {EffectFactories, PresetMeta} from "@opendaw/studio-core"
 import {OpenDAWHeaders} from "./OpenDAWHeaders"
+import {OpenDAWHosts} from "./OpenDAWHosts"
 import {CommunityIndex, PresetDevices} from "./CommunityIndex"
 
 const Devices: PresetDevices = {
@@ -15,7 +16,7 @@ const Devices: PresetDevices = {
 }
 
 export class OpenPresetAPI {
-    static readonly FileRoot = "https://assets.opendaw.studio/community"
+    static readonly FileRoot = `${OpenDAWHosts.Assets}/community`
 
     @Lazy
     static get(): OpenPresetAPI {return new OpenPresetAPI()}

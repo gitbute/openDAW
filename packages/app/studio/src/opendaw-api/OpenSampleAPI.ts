@@ -15,6 +15,7 @@ import {Sample, SampleMetaData} from "@opendaw/studio-adapters"
 import {SampleAPI} from "@opendaw/studio-core"
 import {AccessKey} from "./AccessKey"
 import {base64Credentials, OpenDAWHeaders} from "./OpenDAWHeaders"
+import {OpenDAWHosts} from "./OpenDAWHosts"
 import {SampleIndex} from "./SampleIndex"
 import {fetchIndex} from "./IndexFetch"
 import {z} from "zod"
@@ -24,8 +25,8 @@ const SampleError = z.object({error: z.string()})
 
 // Standard openDAW samples (considered to be non-removable)
 export class OpenSampleAPI implements SampleAPI {
-    static readonly ApiRoot = "https://api.opendaw.studio/samples"
-    static readonly FileRoot = "https://assets.opendaw.studio/samples"
+    static readonly ApiRoot = `${OpenDAWHosts.Api}/samples`
+    static readonly FileRoot = `${OpenDAWHosts.Assets}/samples`
     static readonly IndexFile = `${OpenSampleAPI.FileRoot}/index.json`
 
     @Lazy

@@ -2,11 +2,12 @@ import {Lazy, Option, Progress} from "@opendaw/lib-std"
 import {network, Promises} from "@opendaw/lib-runtime"
 import {HttpStatus, retryTransient} from "./HttpRetry"
 import {OpenDAWHeaders} from "./OpenDAWHeaders"
+import {OpenDAWHosts} from "./OpenDAWHosts"
 import {WclapIndex, WclapIndexEntry} from "./WclapIndex"
 
 // openDAW-hosted bundles at `<FileRoot>/<uuid>.wclap`, gzip without .gz (the host would send Content-Encoding)
 export class OpenWclapAPI {
-    static readonly FileRoot = "https://assets.opendaw.studio/wclaps"
+    static readonly FileRoot = `${OpenDAWHosts.Assets}/wclaps`
     static readonly IndexFile = `${OpenWclapAPI.FileRoot}/index.json`
 
     @Lazy

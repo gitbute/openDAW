@@ -1,7 +1,7 @@
 import {readdirSync, readFileSync, statSync, writeFileSync} from "fs"
 import {extname, resolve} from "path"
 import {spawn} from "child_process"
-import {defineConfig, Plugin} from "vite"
+import {defineConfig, Plugin, ProxyOptions} from "vite"
 import crossOriginIsolation from "vite-plugin-cross-origin-isolation"
 import viteCompression from "vite-plugin-compression"
 import {claudeAgentPlugin} from "@opendaw/studio-claude/vite"
@@ -27,7 +27,7 @@ export default defineConfig(({command}) => {
         base,
         define: {
             "import.meta.env.BUILD_UUID": JSON.stringify(uuid),
-            "import.meta.env.LOCAL_LIVE_ROOM": JSON.stringify(command === "serve" && certsExist)
+            "import.meta.env.SELF_HOSTED": JSON.stringify(command === "serve" && certsExist)
         },
         resolve: {
             alias: {
@@ -85,8 +85,12 @@ export default defineConfig(({command}) => {
                     target: `wss://127.0.0.1:${LiveRoomPort}`,
                     ws: true,
                     secure: false,
-                    rewrite: path => path.replace(/^\/live-room/, "") || "/"
+                    rewrite: path => path.replace(/^\/live-room/, "") || "/",
+                    // the room server only accepts the official origins, it is reachable through this proxy only
+                    configure: proxy => proxy.on("proxyReqWs", proxyRequest => proxyRequest.removeHeader("origin"))
                 },
+                "/opendaw-assets": hostProxy("assets.opendaw.studio", "/opendaw-assets"),
+                "/opendaw-api": hostProxy("api.opendaw.studio", "/opendaw-api"),
                 "/codex-app-server": {
                     target: "ws://127.0.0.1:4500",
                     ws: true,
@@ -214,6 +218,18 @@ export default defineConfig(({command}) => {
 })
 
 const LiveRoomPort = 1234
+
+const hostProxy = (host: string, prefix: string): ProxyOptions => ({
+    target: `https://${host}`,
+    changeOrigin: true,
+    rewrite: path => path.slice(prefix.length) || "/",
+    configure: proxy => {
+        proxy.on("proxyReq", proxyRequest => proxyRequest.removeHeader("origin"))
+        // connection-specific headers are illegal in the HTTP/2 response of the dev server
+        proxy.on("proxyRes", proxyResponse => ["connection", "keep-alive", "transfer-encoding", "upgrade",
+            "proxy-connection"].forEach(name => delete proxyResponse.headers[name]))
+    }
+})
 
 // Runs packages/server/yjs-server (room sync + WebRTC signaling) on loopback; the dev server proxies /live-room to it
 const liveRoomServer = (certsExist: boolean): Plugin => ({

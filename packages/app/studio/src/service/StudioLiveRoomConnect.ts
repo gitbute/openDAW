@@ -15,8 +15,8 @@ import {RoomSignaling} from "@/service/RoomSignaling"
 import {Events} from "@opendaw/lib-dom"
 import {removeAwarenessStates} from "y-protocols/awareness"
 
-// the dev server hosts its own room server under /live-room when it serves over HTTPS
-const LiveServerUrl: string = import.meta.env.LOCAL_LIVE_ROOM
+// a self-hosted dev server runs its own room server under /live-room
+const LiveServerUrl: string = import.meta.env.SELF_HOSTED
     ? `wss://${window.location.host}/live-room`
     : YService.OnlineServerUrl
 
