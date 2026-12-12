@@ -69,7 +69,7 @@ also: presets, soundfonts, samples and Tubular DX7 cartridges (browse)`
                 createRunScriptTool(runnerFor(service)),
                 concurrent(createInspectNotesTool(() => project, pianoRoll(project))),
                 createListenTool({project: () => project, analyze: ListenAnalysis.analyze, supportsImages: () => true, sandbox, loadReference}),
-                createHearTool({project: () => project}),
+                createHearTool({project: () => project, loadReference}),
                 createProbeTool({...sandbox, supportsImages: () => true}),
                 ...CatalogToolbox.create(service).tools.map(concurrent)
             ]

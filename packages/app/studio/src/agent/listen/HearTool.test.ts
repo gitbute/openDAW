@@ -5,7 +5,7 @@ import {validateCodexToolboxes} from "@opendaw/studio-codex"
 import type {AgentToolResult, JsonObject} from "@opendaw/studio-codex"
 import type {SignatureEvent} from "@opendaw/studio-adapters"
 import type {Project} from "@opendaw/studio-core"
-import type {AgentRender, AgentRenderRequest} from "./AgentRender"
+import {AgentRender, type AgentRenderRequest} from "./AgentRender"
 import {BarRange, RenderTimeline} from "./RenderTimeline"
 import type {HearToolDeps} from "./HearTool"
 
@@ -125,5 +125,109 @@ describe("hear tool", () => {
         expect(requests).toEqual([])
         const [first] = result.content
         expect(first.type === "inputText" ? first.text : "").toContain(`more than ${HearTool.MaxSeconds} s`)
+    })
+
+    it("validates the new options before rendering", () => {
+        expect(HearTool.parseArguments({stems: ["Bass"], without: ["Lead"]}).failureReason()).toMatch(/do not combine/)
+        expect(HearTool.parseArguments({beats: {start: -1, length: 2}}).failureReason()).toMatch(/'beats'/)
+        expect(HearTool.parseArguments({preRoll: 9}).failureReason()).toMatch(/'preRoll'/)
+        expect(HearTool.parseArguments({reference: "track.wav"}).failureReason()).toMatch(/sample:<uuid>/)
+        expect(HearTool.parseArguments({referenceAt: 3}).failureReason()).toMatch(/needs a 'reference'/)
+        expect(HearTool.parseArguments({}).result()).toEqual({
+            bars: undefined, beats: undefined, stems: [], without: [], preRoll: HearTool.DefaultPreRoll, reference: undefined, referenceAt: 0
+        })
+    })
+
+    // each bar holds its own number / 10, so the heard bars show where the clip was cut
+    const barRender = (request: AgentRenderRequest): AgentRender => {
+        const render = fakeRender(request)
+        const from = render.bars.from
+        const value = (frame: number) => 0.1 * (from + render.barStartFrames.filter(start => start <= frame).length - 1)
+        const channel = Float32Array.from({length: AgentRender.frameCount(render)}, (_value, frame) => value(frame))
+        return {...render, mix: [channel, channel]}
+    }
+
+    it("renders a pre-roll bar before the range and cuts it off", async () => {
+        requests.length = 0
+        const deps = createDeps({render: async (_project: Project, request: AgentRenderRequest) => {
+            requests.push(request)
+            return barRender(request)
+        }})
+        const result = await createHearTool(deps).execute({bars: {from: 3, to: 4}})
+        expect(requests[0].bars).toEqual({from: 2, to: 4})
+        expect(payloadOf(result)).toMatchObject({bars: {from: 3, to: 4}, seconds: 4, preRollBars: 1})
+        const audio = decodedAudio(result)
+        expect(audio.numberOfFrames).toBe(4 * 24_000)
+        expect(audio.frames[0][24_000]).toBeCloseTo(0.3, 3)
+        expect(audio.frames[0][72_000]).toBeCloseTo(0.4, 3)
+        requests.length = 0
+        await createHearTool(deps).execute({bars: {from: 3, to: 4}, preRoll: 0})
+        await createHearTool(deps).execute({bars: {from: 1, to: 2}})
+        expect(requests.map(request => request.bars)).toEqual([{from: 3, to: 4}, {from: 1, to: 2}])
+    })
+
+    it("cuts a window of quarter notes out of the bars", async () => {
+        const deps = createDeps({render: async (_project: Project, request: AgentRenderRequest) => barRender(request)})
+        const result = await createHearTool(deps).execute({bars: {from: 2, to: 3}, beats: {start: 3, length: 2}})
+        expect(payloadOf(result)).toMatchObject({beats: {start: 3, length: 2}, seconds: 1})
+        const audio = decodedAudio(result)
+        expect(audio.numberOfFrames).toBe(24_000)
+        expect(audio.frames[0][6_000]).toBeCloseTo(0.2, 3)
+        expect(audio.frames[0][18_000]).toBeCloseTo(0.3, 3)
+        const past = await createHearTool(deps).execute({bars: {from: 2, to: 3}, beats: {start: 6, length: 4}})
+        expect(past.ok).toBe(false)
+    })
+
+    it("renders the mix without units from a copy it terminates afterwards", async () => {
+        const removed: Array<ReadonlyArray<string>> = []
+        let terminated = 0
+        const copy = {terminate: () => terminated++} as unknown as Project
+        const targets: Array<Project> = []
+        const deps = createDeps({
+            buildWithout: (_source: Project, units: ReadonlyArray<string>) => {
+                removed.push(units)
+                return copy
+            },
+            render: async (target: Project, request: AgentRenderRequest) => {
+                targets.push(target)
+                return fakeRender(request)
+            }
+        })
+        const result = await createHearTool(deps).execute({bars: {from: 1, to: 1}, without: ["Lead", "Pad"]})
+        expect(removed).toEqual([["Lead", "Pad"]])
+        expect(targets).toEqual([copy])
+        expect(terminated).toBe(1)
+        expect(payloadOf(result).heard).toEqual({mixWithout: ["Lead", "Pad"]})
+        const failing = await createHearTool(createDeps({buildWithout: () => {throw new Error("'Nope' is no unit")}}))
+            .execute({without: ["Nope"]})
+        expect(failing.ok).toBe(false)
+    })
+
+    it("adds a reference clip of the same length, both at the loudness of the quieter one", async () => {
+        const sine = (amplitude: number, sampleRate: number, seconds: number) => Float32Array.from({length: Math.round(sampleRate * seconds)},
+            (_value, index) => amplitude * Math.sin(2 * Math.PI * 1000 * index / sampleRate))
+        const deps = createDeps({
+            render: async (_project: Project, request: AgentRenderRequest) => {
+                const render = fakeRender(request)
+                const channel = sine(0.5, SampleRate, AgentRender.frameCount(render) / SampleRate)
+                return {...render, mix: [channel, channel]}
+            },
+            loadReference: async (uuid: string) => {
+                expect(uuid).toBe("0b5fc2a3-36f2-4c55-9d0a-7f1e2a4b5c6d")
+                const channel = sine(0.1, 44_100, 10)
+                return {name: "Ref", channels: [channel, channel], sampleRate: 44_100}
+            }
+        })
+        const result = await createHearTool(deps).execute({bars: {from: 1, to: 1}, reference: "sample:0b5fc2a3-36f2-4c55-9d0a-7f1e2a4b5c6d", referenceAt: 5})
+        expect(result.ok).toBe(true)
+        expect(result.content.filter(item => item.type === "inputAudio")).toHaveLength(2)
+        const clips = payloadOf(result).clips as ReadonlyArray<JsonObject>
+        expect(clips.map(clip => [clip.audio, clip.label])).toEqual([[0, "project"], [1, "Ref"]])
+        expect(clips[0].gainDb).toBeCloseTo(-14, 0)
+        expect(clips[1]).toMatchObject({gainDb: 0, at: 5})
+        const past = await createHearTool(deps).execute({bars: {from: 1, to: 1}, reference: "0b5fc2a3-36f2-4c55-9d0a-7f1e2a4b5c6d", referenceAt: 30})
+        expect(past.ok).toBe(false)
+        const unavailable = await createHearTool(createDeps()).execute({reference: "0b5fc2a3-36f2-4c55-9d0a-7f1e2a4b5c6d"})
+        expect(unavailable.ok).toBe(false)
     })
 })

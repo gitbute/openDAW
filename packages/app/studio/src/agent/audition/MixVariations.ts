@@ -155,22 +155,29 @@ export namespace MixVariations {
     }
 
     /** The live project's copy without one unit: muted, its aux sends deleted and its audio sinks disabled. */
-    export const buildMuted = (source: Project, unitLabel: string): Project => {
+    export const buildMuted = (source: Project, unitLabel: string): Project => buildWithout(source, [unitLabel])
+
+    /** The live project's copy without these units, each removed as in buildMuted. */
+    export const buildWithout = (source: Project, unitLabels: ReadonlyArray<string>): Project => {
         const copy = source.copy()
         const units = AgentRenderer.stemLabels(copy)
-        const entry = units.find(({label}) => label.toLowerCase() === unitLabel.trim().toLowerCase())
-        if (!isDefined(entry)) {
+        const entries = unitLabels.map(unitLabel => units.find(({label}) => label.toLowerCase() === unitLabel.trim().toLowerCase()))
+        const unknown = unitLabels.filter((_label, index) => !isDefined(entries[index]))
+        if (unknown.length > 0) {
             copy.terminate()
-            return panic(`'${unitLabel}' is no unit. Units: ${units.map(({label}) => label).join(", ")}`)
+            return panic(`'${unknown.join("', '")}' ${unknown.length === 1 ? "is no unit" : "are no units"}. Units: ${units.map(({label}) => label).join(", ")}`)
         }
-        const {unit} = entry
         const {boxGraph} = copy
         boxGraph.beginTransaction()
-        unit.box.mute.setValue(true)
-        unit.auxSends.adapters().forEach(send => send.box.delete())
-        unit.audioEffects.ifSome(effects => effects.adapters().forEach(({box}) => {
-            if (box instanceof AudioSinkDeviceBox) {box.enabled.setValue(false)}
-        }))
+        entries.forEach(entry => {
+            if (!isDefined(entry)) {return}
+            const {unit} = entry
+            unit.box.mute.setValue(true)
+            unit.auxSends.adapters().forEach(send => send.box.delete())
+            unit.audioEffects.ifSome(effects => effects.adapters().forEach(({box}) => {
+                if (box instanceof AudioSinkDeviceBox) {box.enabled.setValue(false)}
+            }))
+        })
         boxGraph.endTransaction()
         return copy
     }

@@ -83,9 +83,10 @@ more, so it is not built. Instead the clips are sent as what the model hears any
    `hear` is a property only audio models see: `AgentTool.requiresFor` hides input properties from models without
    the input (`CodexContentGate.schemaFor`, used for Codex threads and the Claude backend), so the listen
    definition for other models stays as it was.
-3. `hear` options: `without` (the mix without units, `MixVariations.buildMuted`), beat-level `from`/`length`,
-   `mono`, pre-roll trimmed from the clip, `reference` (an imported sample cut to the same length and
-   loudness-matched).
+3. `hear` options (built): `without` (the mix without units, `MixVariations.buildWithout`, not with `stems`),
+   `beats: {start, length}` in quarter notes inside `bars`, `preRoll` (default 1 bar rendered before the range and
+   cut off), `reference` + `referenceAt` (an imported sample cut to the clip's length, both clips loudness-matched to
+   the quieter one, gains in `clips`). `mono` was dropped: the model hears mono anyway.
 4. Dropped audio files in the chat as user input (`localAudio`), next to images in `CodexImageInput`.
 5. Format and budget (measured above): 24 kHz mono WAV from `AudioClip` (downmix, windowed-sinc resampler),
    a budget in seconds read from the WAV header, the hearing limits in the descriptions. Opus is not needed.
