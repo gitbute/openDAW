@@ -5,6 +5,7 @@ import type {StudioService} from "@/service/StudioService"
 import {agentInstructions} from "@/agent/AgentInstructions"
 import {BarClock, createInspectNotesTool, createInspectProjectTool, PianoRollRenderer} from "@/agent/inspect"
 import {createListenTool} from "@/agent/listen/ListenTool"
+import {createHearTool} from "@/agent/listen/HearTool"
 import {renderPianoRollPng} from "@/agent/listen/PianoRollView"
 import {ListenAnalysis} from "@/agent/analysis/ListenAnalysis"
 import type {ReferenceAudio} from "@/agent/analysis/ReferenceCompare"
@@ -68,6 +69,7 @@ also: presets, soundfonts, samples and Tubular DX7 cartridges (browse)`
                 createRunScriptTool(runnerFor(service)),
                 concurrent(createInspectNotesTool(() => project, pianoRoll(project))),
                 createListenTool({project: () => project, analyze: ListenAnalysis.analyze, supportsImages: () => true, sandbox, loadReference}),
+                createHearTool({project: () => project}),
                 createProbeTool({...sandbox, supportsImages: () => true}),
                 ...CatalogToolbox.create(service).tools.map(concurrent)
             ]

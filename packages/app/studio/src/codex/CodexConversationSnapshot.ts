@@ -30,6 +30,7 @@ export namespace CodexConversationSnapshot {
     export const MaxText = 8000
     export const MaxMessage = 20000
     export const ImageNote = "[image]"
+    export const AudioNote = "[audio]"
     export const TrimmedNotice = "Earlier messages were trimmed."
 
     const trimText = (text: string, limit: number): string =>
@@ -42,6 +43,7 @@ export namespace CodexConversationSnapshot {
         if (Array.isArray(value)) {return value.map(element => compact(element))}
         if (!isJsonObject(value)) {return value}
         if (value.type === "inputImage") {return {type: "inputText", text: ImageNote}}
+        if (value.type === "inputAudio") {return {type: "inputText", text: AudioNote}}
         return Object.fromEntries(Object.entries(value).map(([key, field]) => [key, compact(field)]))
     }
 

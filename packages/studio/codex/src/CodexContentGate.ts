@@ -1,9 +1,19 @@
-import type {AgentToolContent} from "./AgentTool"
+import type {AgentTool, AgentToolContent} from "./AgentTool"
 import type {CodexInputModality} from "./types"
 
 export namespace CodexContentGate {
     const omissionNote = (count: number, noun: string, modality: CodexInputModality): string =>
         `[${count} ${noun} attachment${count === 1 ? "" : "s"} omitted: the active model does not accept ${modality} input]`
+
+    export const missing = (tool: AgentTool, modalities: ReadonlyArray<CodexInputModality>): ReadonlyArray<CodexInputModality> =>
+        (tool.requires ?? []).filter(modality => !modalities.includes(modality))
+
+    export const fits = (tool: AgentTool, modalities: ReadonlyArray<CodexInputModality>): boolean =>
+        missing(tool, modalities).length === 0
+
+    export const unfitMessage = (tool: AgentTool, modalities: ReadonlyArray<CodexInputModality>, model: string): string =>
+        `'${tool.name}' needs ${missing(tool, modalities).join(" and ")} input, which the active model ${model} does not accept. `
+        + "It was not run; continue without it, or tell the user it needs a model that accepts that input."
 
     export const apply = (content: ReadonlyArray<AgentToolContent>,
                           modalities: ReadonlyArray<CodexInputModality>): ReadonlyArray<AgentToolContent> => {

@@ -2,6 +2,7 @@ import {describe, expect, it, vi} from "vitest"
 import type {Optional} from "@opendaw/lib-std"
 import {AgentToolResult} from "./AgentTool"
 import type {AgentTool, AgentToolbox} from "./AgentTool"
+import {CodexJson} from "./CodexJson"
 import {CodexRpcClient} from "./CodexRpcClient"
 import {CodexSession} from "./CodexSession"
 import type {CodexTransport} from "./CodexTransport"
@@ -216,6 +217,34 @@ const deferred = <T>() => {
 }
 
 const pngDataUrl = "data:image/png;base64,iVBORw0KGgo="
+
+const modelEntry = (model: string, isDefault: boolean, inputModalities: ReadonlyArray<string>): JsonObject => ({
+    id: model, model, displayName: model, description: `${model} model`, hidden: false,
+    supportedReasoningEfforts: [{reasoningEffort: "high", description: "High"}], defaultReasoningEffort: "high",
+    isDefault, inputModalities: [...inputModalities]
+})
+
+// answers model/list with these models, everything else as installServer does
+const withModels = (transport: FakeTransport, models: ReadonlyArray<JsonObject>): void => {
+    const fallback = transport.onSend
+    transport.onSend = message => {
+        if (isRequest(message) && message.method === "model/list") {
+            transport.emit(response(message, {data: [...models], nextCursor: null}))
+        } else {
+            fallback?.(message)
+        }
+    }
+}
+
+// namespace.tool names the last thread/start offered
+const offeredTools = (transport: FakeTransport): ReadonlyArray<string> => {
+    const {params} = requestWithMethod(transport, "thread/start")
+    if (!CodexJson.isJsonObject(params) || !Array.isArray(params.dynamicTools)) {return []}
+    return params.dynamicTools.flatMap(namespace => CodexJson.isJsonObject(namespace) && Array.isArray(namespace.tools)
+        ? namespace.tools.flatMap(tool => CodexJson.isJsonObject(tool) && typeof tool.name === "string"
+            ? [`${namespace.name}.${tool.name}`] : [])
+        : [])
+}
 
 describe("CodexSession", () => {
     it("dispatches tool calls to the tool matching namespace and name", async () => {
@@ -520,7 +549,7 @@ describe("CodexSession", () => {
             transport.emit(toolCall(61, "daw", "render"))
             await tick()
             expect(replyTo(transport, 61)).toMatchObject({
-                result: {contentItems: [{type: "inputText"}, {type: "inputImage"}, {type: "inputAudio"}]}
+                result: {contentItems: [{type: "inputText"}, {type: "inputImage"}, {type: "inputAudio"}, {type: "inputText"}]}
             })
             await session.listModels()
             await session.startThread({model: "another-model"})
@@ -1099,4 +1128,81 @@ describe("CodexSession", () => {
             await session.disconnect()
         }
     })
+
+    it("offers tools that need audio only to threads started on a model that accepts audio", async () => {
+        const transport = new FakeTransport()
+        installServer(transport)
+        withModels(transport, [modelEntry("hearing", true, ["text", "image", "audio"]), modelEntry("deaf", false, ["text", "image"])])
+        const hear: AgentTool = {...agentTool("hear", async () => AgentToolResult.text("heard")), requires: ["audio"]}
+        const session = new CodexSession({
+            rpc: new CodexRpcClient(transport),
+            toolboxes: [toolbox("daw", [agentTool("inspect", async () => AgentToolResult.text("ok")), hear])]
+        })
+        try {
+            await session.connect()
+            await session.listModels()
+            await session.startThread({model: "deaf"})
+            expect(offeredTools(transport)).toEqual(["daw.inspect"])
+            await session.closeThread()
+            await session.startThread({model: "hearing"})
+            expect(offeredTools(transport)).toEqual(["daw.inspect", "daw.hear"])
+            await session.closeThread()
+            await session.startThread()
+            expect(offeredTools(transport)).toEqual(["daw.inspect", "daw.hear"])
+            expect(session.dynamicTools.flatMap(namespace => namespace.tools.map(tool => tool.name))).toEqual(["inspect", "hear"])
+        } finally {
+            await session.disconnect()
+        }
+    })
+
+    it("refuses a tool the active model cannot take without running it, and charges heard audio to the thread", async () => {
+        const transport = new FakeTransport()
+        installServer(transport)
+        withModels(transport, [modelEntry("hearing", true, ["text", "image", "audio"]), modelEntry("deaf", false, ["text", "image"])])
+        const runs: Array<string> = []
+        const hear: AgentTool = {
+            ...agentTool("hear", async () => {
+                runs.push("hear")
+                return AgentToolResult.withAudio(AgentToolResult.text("heard"), ["data:audio/wav;base64,AAAA"])
+            }),
+            requires: ["audio"]
+        }
+        const session = new CodexSession({rpc: new CodexRpcClient(transport), toolboxes: [toolbox("daw", [hear])]})
+        try {
+            await session.connect()
+            await session.listModels()
+            await session.startThread({model: "hearing"})
+            transport.emit(toolCall(81, "daw", "hear"))
+            await tick()
+            expect(replyTo(transport, 81)).toEqual({
+                id: 81,
+                result: {
+                    success: true,
+                    contentItems: [
+                        {type: "inputText", text: "heard"},
+                        {type: "inputAudio", audioUrl: "data:audio/wav;base64,AAAA"},
+                        {type: "inputText", text: "[audio budget: 0.0 of 60.0 MiB used in this conversation, 60.0 MiB left]"}
+                    ]
+                }
+            })
+            await session.startTurn("Switch to the model without audio.", {model: "deaf"})
+            transport.emit(toolCall(82, "daw", "hear"))
+            await tick()
+            expect(replyTo(transport, 82)).toEqual({
+                id: 82,
+                result: {
+                    success: false,
+                    contentItems: [{
+                        type: "inputText",
+                        text: "'hear' needs audio input, which the active model deaf does not accept. "
+                            + "It was not run; continue without it, or tell the user it needs a model that accepts that input."
+                    }]
+                }
+            })
+            expect(runs).toEqual(["hear"])
+        } finally {
+            await session.disconnect()
+        }
+    })
 })
+

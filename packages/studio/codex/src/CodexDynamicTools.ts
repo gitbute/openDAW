@@ -1,9 +1,12 @@
+import {isDefined, Optional} from "@opendaw/lib-std"
 import type {AgentTool, AgentToolbox} from "./AgentTool"
+import {CodexContentGate} from "./CodexContentGate"
 import {CodexJson} from "./CodexJson"
 import type {
     CodexDynamicFunctionTool,
     CodexDynamicNamespace,
-    CodexDynamicTool
+    CodexDynamicTool,
+    CodexInputModality
 } from "./types"
 
 const schemaTypes = new Set(["object", "array", "string", "number", "integer", "boolean", "null"])
@@ -118,11 +121,21 @@ export const projectDynamicTools = (toolboxes: ReadonlyArray<AgentToolbox>): Rea
 
 export class CodexDynamicTools {
     readonly tools: ReadonlyArray<CodexDynamicTool>
+    readonly #toolboxes: ReadonlyArray<AgentToolbox>
 
     constructor(toolboxes: ReadonlyArray<AgentToolbox>) {
         this.tools = Object.freeze(projectDynamicTools(toolboxes).map(namespace => Object.freeze({
             ...namespace,
             tools: Object.freeze(namespace.tools.slice())
         })))
+        this.#toolboxes = toolboxes
+    }
+
+    // all tools while the model's inputs are unknown
+    toolsFor(modalities: Optional<ReadonlyArray<CodexInputModality>>): ReadonlyArray<CodexDynamicTool> {
+        if (!isDefined(modalities)) {return this.tools}
+        return this.#toolboxes.map(toolbox => projectNamespace({
+            ...toolbox, tools: toolbox.tools.filter(tool => CodexContentGate.fits(tool, modalities))
+        }))
     }
 }

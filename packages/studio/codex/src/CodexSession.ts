@@ -1,7 +1,8 @@
 import {isDefined, Nullable, Optional, tryCatch} from "@opendaw/lib-std"
-import {AgentToolResult, type AgentToolbox} from "./AgentTool"
+import {AgentToolResult, type AgentTool, type AgentToolbox} from "./AgentTool"
 import {AgentToolQueue} from "./AgentToolQueue"
 import {CodexAccount} from "./CodexAccount"
+import {CodexAudioBudget} from "./CodexAudioBudget"
 import {
     CODEX_MODEL_CACHE_DIAGNOSTIC,
     normalizeCodexErrorMessage
@@ -195,6 +196,7 @@ export class CodexSession {
     readonly #listeners: Set<(event: CodexSessionEvent) => void>
     readonly #reasoningSummaryTextByKey: Map<string, string>
     readonly #toolQueue: AgentToolQueue
+    readonly #audioBudget = new CodexAudioBudget()
     #knownModels: ReadonlyArray<CodexModel> = []
     #activeModel: Optional<string>
     #threadId: Optional<string>
@@ -296,7 +298,7 @@ export class CodexSession {
             sandbox: "read-only",
             serviceName: this.#serviceName,
             developerInstructions: this.#developerInstructions,
-            dynamicTools: this.#dynamicTools.tools,
+            dynamicTools: this.#dynamicTools.toolsFor(this.#modelInfo(options.model)?.inputModalities),
             ...(isDefined(options.model) ? {model: options.model} : {})
         }
         const info = threadInfo(await this.#rpc.request("thread/start", params), "thread/start response")
@@ -410,18 +412,28 @@ export class CodexSession {
         return this.#toolQueue.isConcurrent(this.#toolQueue.find(namespace, tool), args)
     }
 
-    #activeModelInfo(): Optional<CodexModel> {
-        const active = this.#activeModel
-        return isDefined(active)
-            ? this.#knownModels.find(model => model.model === active || model.id === active)
+    #modelInfo(name: Optional<string>): Optional<CodexModel> {
+        return isDefined(name)
+            ? this.#knownModels.find(model => model.model === name || model.id === name)
             : this.#knownModels.find(model => model.isDefault)
     }
 
-    #gate(result: AgentToolResult): AgentToolResult {
+    #activeModelInfo(): Optional<CodexModel> {return this.#modelInfo(this.#activeModel)}
+
+    #gate(result: AgentToolResult, threadId: Optional<string>): AgentToolResult {
         const model = this.#activeModelInfo()
-        if (!isDefined(model)) {return result}
-        const content = CodexContentGate.apply(result.content, model.inputModalities)
+        const gated = isDefined(model) ? CodexContentGate.apply(result.content, model.inputModalities) : result.content
+        const content = isDefined(threadId) ? this.#audioBudget.charge(threadId, gated) : gated
         return content === result.content ? result : {ok: result.ok, content}
+    }
+
+    async #runTool(agentTool: Optional<AgentTool>, namespace: string, tool: string, args: JsonObject): Promise<AgentToolResult> {
+        if (!isDefined(agentTool)) {return AgentToolResult.failure(`Unknown tool '${namespace}.${tool}'`)}
+        const model = this.#activeModelInfo()
+        if (isDefined(model) && !CodexContentGate.fits(agentTool, model.inputModalities)) {
+            return AgentToolResult.failure(CodexContentGate.unfitMessage(agentTool, model.inputModalities, model.displayName))
+        }
+        return AgentToolQueue.run(agentTool, args)
     }
 
     async #executeToolCall(request: RpcRequest): Promise<RpcServerRequestResult> {
@@ -454,9 +466,7 @@ export class CodexSession {
             payload: argumentsValue
         })
         const agentTool = this.#toolQueue.find(namespace, tool)
-        const result: AgentToolResult = this.#gate(isDefined(agentTool)
-            ? await AgentToolQueue.run(agentTool, argumentsValue)
-            : AgentToolResult.failure(`Unknown tool '${namespace}.${tool}'`))
+        const result: AgentToolResult = this.#gate(await this.#runTool(agentTool, namespace, tool, argumentsValue), threadId ?? this.#threadId)
         emitCodexTrace(this.#traceSink, {
             layer: "tool",
             phase: "tool-complete",

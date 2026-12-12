@@ -45,6 +45,17 @@ describe("CodexConversationSnapshot", () => {
         expect(JSON.stringify(activity).length).toBeLessThan(CodexConversationSnapshot.MaxText + 500)
     })
 
+    it("keeps heard audio out of the snapshot", () => {
+        const audioUrl = `data:audio/wav;base64,${"A".repeat(4000)}`
+        const snapshot = CodexConversationSnapshot.create("thread-1", [
+            {type: "activity", itemId: "h", turnId: "t", kind: "dynamicToolCall", label: "Hearing", status: "completed",
+                item: {type: "dynamicToolCall", id: "h", contentItems: [{type: "inputText", text: "{}"}, {type: "inputAudio", audioUrl}]}}
+        ])
+        const [activity] = snapshot.entries
+        expect(activity).toMatchObject({item: {contentItems: [{type: "inputText", text: "{}"}, {type: "inputText", text: "[audio]"}]}})
+        expect(JSON.stringify(snapshot)).not.toContain("data:audio")
+    })
+
     it("caps the number of entries with a trimmed notice", () => {
         const entries: Array<CodexConversationEntry> = Array.from({length: CodexConversationSnapshot.MaxEntries + 10},
             (_, index) => ({type: "user", id: `user-${index}`, text: `${index}`}))

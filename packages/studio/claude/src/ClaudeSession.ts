@@ -1,9 +1,10 @@
 import {isDefined, Nullable, Optional, tryCatch} from "@opendaw/lib-std"
-import {AgentToolQueue, AgentToolResult, CodexJson, emitCodexTrace} from "@opendaw/studio-codex"
+import {AgentToolQueue, AgentToolResult, CodexContentGate, CodexJson, emitCodexTrace} from "@opendaw/studio-codex"
 import type {
     AgentToolbox,
     AgentToolContent,
     CodexAccountState,
+    CodexInputModality,
     CodexInitializeResponse,
     CodexLogin,
     CodexModel,
@@ -41,6 +42,8 @@ type PendingRequest = {readonly resolve: (value: JsonValue) => void, readonly re
 
 export const ClaudeLoginHint =
     "Claude uses this machine's Claude Code login: run `claude` in a terminal and /login (or set ANTHROPIC_API_KEY), then restart the dev server."
+
+const InputModalities: ReadonlyArray<CodexInputModality> = ["text", "image"]
 
 const missingAccount: CodexAccountState = {
     account: null, exists: false, accountType: null, authMode: null, email: null, planType: null, requiresOpenaiAuth: false
@@ -125,7 +128,7 @@ export class ClaudeSession {
             id: value, model: value, displayName, description, hidden: value === "default", isDefault,
             supportedReasoningEfforts: efforts.map(reasoningEffort => ({reasoningEffort, description: ""})),
             defaultReasoningEffort: efforts.includes("high") ? "high" : efforts.at(-1) ?? "",
-            inputModalities: ["text", "image"]
+            inputModalities: InputModalities
         }))
     }
 
@@ -192,7 +195,8 @@ export class ClaudeSession {
 
     #config(): ClaudeThreadConfig {
         const tools: ReadonlyArray<ClaudeToolSpec> = this.#queue.toolboxes.flatMap(({namespace, tools}) =>
-            tools.map(({name, description, inputSchema}) => ({namespace, name, description, inputSchema})))
+            tools.filter(tool => CodexContentGate.fits(tool, InputModalities))
+                .map(({name, description, inputSchema}) => ({namespace, name, description, inputSchema})))
         return {model: this.#model, effort: null, instructions: this.#instructions, tools}
     }
 
