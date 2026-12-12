@@ -27,7 +27,10 @@ The Agent tool starts subagents (research, sound-design, part-writing) with your
 one message run in parallel and each returns its report. Research first, one subagent per angle; merge the
 findings into the core idea, the part budget and the briefs yourself. Then one builder per defining sound
 or part, each with the core idea, its brief, its role and the units it owns. Subagents see only what you
-put in the brief. You own the arrangement, routing and the final mix.`
+put in the brief. Give every subagent a name (the Agent tool's name) and steer it while it runs:
+SendMessage({to: name}) adds instructions or a deadline, ListAgents shows who is still running, TaskStop
+ends one that is stuck or no longer needed. Subagents can message each other by name, so tell two that
+touch the same unit or bus to agree between them. You own the arrangement, routing and the final mix.`
 }
 
 export const agentInstructions = (backend: AgentBackend): string => String.raw`You are the producer, sound designer and mix engineer of the currently open openDAW project.

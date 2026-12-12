@@ -18,8 +18,10 @@ export type ClaudeQueryFactory = (params: {prompt: AsyncIterable<SDKUserMessage>
 
 export type CallToolResult = Awaited<ReturnType<SdkMcpToolDefinition["handler"]>>
 
-export const SubagentToolNames: ReadonlyArray<string> = ["WebSearch", "WebFetch"]
-export const BuiltinToolNames: ReadonlyArray<string> = ["WebSearch", "WebFetch", "Agent"]
+// subagents message each other by name, e.g. to settle a unit two of them touch
+export const SubagentToolNames: ReadonlyArray<string> = ["WebSearch", "WebFetch", "SendMessage"]
+// the lead also starts, lists, steers and stops its subagents
+export const BuiltinToolNames: ReadonlyArray<string> = ["WebSearch", "WebFetch", "Agent", "SendMessage", "ListAgents", "TaskStop"]
 
 const DefaultModelName = "Claude Opus 5.5"
 

@@ -150,12 +150,15 @@ describe("Claude tool relay", () => {
         const [{options}] = queries.captured
         expect(options).toMatchObject({
             sessionId: "thread-1", model: "claude-haiku-5-5", systemPrompt: "Be a producer.", settingSources: [],
-            tools: ["WebSearch", "WebFetch", "Agent"], permissionMode: "dontAsk", strictMcpConfig: true,
+            tools: ["WebSearch", "WebFetch", "Agent", "SendMessage", "ListAgents", "TaskStop"],
+            permissionMode: "dontAsk", strictMcpConfig: true,
             includePartialMessages: true
         })
         expect(options.allowedTools).toContain("mcp__daw")
         expect(Object.keys(options.mcpServers ?? {})).toEqual(["daw"])
         expect(options.agents?.["sound-design"]?.tools).toContain("mcp__daw__inspect")
+        expect(options.agents?.["sound-design"]?.tools).toContain("SendMessage")
+        expect(options.agents?.["sound-design"]?.tools).not.toContain("Agent")
     })
 
     it("relays a tool call to the tab and converts text and images", async () => {
