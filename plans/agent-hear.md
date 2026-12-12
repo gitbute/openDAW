@@ -23,6 +23,24 @@ Pitfall seen while gathering feedback: a fork of the same thread on `gpt-6.2-sol
 by an "omitted" note and concluded it had never heard anything. Audio is meaningful only for the model that
 receives it.
 
+## What the model hears (measured 2026-12-12, user turns through the Codex app-server)
+
+| Test | Result |
+|---|---|
+| 75 min of 24 kbps Opus (10.9 MiB of files) | rejected: "The combined audio input is too large" (badRequest, before inference) |
+| 15 min, 16 kHz mono / 48 kHz stereo source | both accepted |
+| 22 min / 25 min / 30 min | accepted / rejected / rejected |
+| 500 Hz tone left, right, both | "I can't tell the left and right channels apart" |
+| 3 kHz, 14 kHz, 9 kHz, silence | 3 kHz; 14 kHz heard as silence; 9 kHz "faint ~7 kHz" |
+| A4 then E5 sine (Ogg Opus) | "D5, A5": interval right, absolute pitch a fourth off |
+
+So the API decodes every input to about 24 kHz mono, 16-bit (64 MiB = 23.3 min), whatever the file's
+format, rate or channels. The limit counts that decoded duration: compression (Opus) would not let the model hear
+more, so it is not built. Instead the clips are sent as what the model hears anyway, 24 kHz mono 16-bit WAV
+(48 KB/s, a quarter of 48 kHz stereo: smaller messages and session files), and the budget counts seconds:
+20 of the about 23 minutes per conversation. The tools tell the model what it cannot hear (stereo, air above about
+11 kHz, absolute pitch), so it checks those with `listen` and `inspect_notes`.
+
 ## Astra's feedback on the tool (asked in an ephemeral fork of the spike thread)
 
 - By ear: timbre, rhythm and phrasing very good; balance and harshness useful; pitch and key limited on distorted
@@ -46,14 +64,14 @@ receives it.
   - A call to a tool the *active* model does not fit fails before it runs, with a message that tells the model
     to continue without it.
   - The Claude backend (text and image) never offers tools that require audio.
-- `CodexAudioBudget` (one per session, counted per thread): decoded bytes of every `inputAudio` that is sent.
-  Each audio result gets a `[audio budget: X of 60 MiB used ..., Y MiB left]` line. Audio that would exceed the
-  limit is dropped with a note that says why and what to do. 60 MiB leaves headroom below the API's 64 MiB for audio
-  the user attaches.
+- `CodexAudioBudget` (one per session, counted per thread): seconds of every `inputAudio` that is sent (from the
+  WAV header; other formats estimated at 128 kbps). Each audio result gets a
+  `[audio budget: X of 20.0 min heard ..., Y min left]` line. Audio that would exceed the limit is dropped with a
+  note that says why and what to do. (Part 1 counted 60 MiB of bytes; the measurements replaced that.)
 - `hear` (`agent/listen/HearTool.ts`, `requires: ["audio"]`): `bars` (default: the arrangement), `stems` (unit
   labels summed, each with its effects and sends, without the master's devices; flags a unit that also reaches
-  another requested one). 48 kHz 16-bit stereo WAV, at most 60 s per call (8 bars at 128 BPM = 15 s = 2.9 MB).
-  Reports bars, seconds, tail, bpm, format and notes (warnings, silent stems). The description carries the
+  another requested one). 24 kHz mono 16-bit WAV from `AudioClip`, at most 60 s per call (8 bars at 128 BPM =
+  15 s = 720 KB). Reports bars, seconds, tail, bpm, LUFS and true peak (of the stereo render), format and notes. The description carries the
   usage guidance and the code-cell `audio(line)` instruction, so only models that get the tool read it.
 - Conversation snapshots store `[audio]` instead of the data URL.
 
@@ -66,8 +84,8 @@ receives it.
    `mono`, pre-roll trimmed from the clip, `reference` (an imported sample cut to the same length and
    loudness-matched).
 4. Dropped audio files in the chat as user input (`localAudio`), next to images in `CodexImageInput`.
-5. A cheaper format once it is known whether the API's 64 MiB counts file bytes or PCM: if file bytes, Opus in
-   Ogg via WebCodecs (about 10x smaller).
+5. Format and budget (measured above): 24 kHz mono WAV from `AudioClip` (downmix, windowed-sinc resampler),
+   a budget in seconds read from the WAV header, the hearing limits in the descriptions. Opus is not needed.
 
 ## Known limits
 

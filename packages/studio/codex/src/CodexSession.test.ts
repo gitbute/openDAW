@@ -1181,7 +1181,7 @@ describe("CodexSession", () => {
                     contentItems: [
                         {type: "inputText", text: "heard"},
                         {type: "inputAudio", audioUrl: "data:audio/wav;base64,AAAA"},
-                        {type: "inputText", text: "[audio budget: 0.0 of 60.0 MiB used in this conversation, 60.0 MiB left]"}
+                        {type: "inputText", text: "[audio budget: 0.0 of 20.0 min heard in this conversation, 20.0 min left]"}
                     ]
                 }
             })

@@ -1,12 +1,13 @@
 import {Attempt, Attempts, isDefined, Optional, Provider, tryCatch} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
-import {WavFile} from "@opendaw/lib-dsp"
+import {AudioMetrics} from "@opendaw/lib-dsp"
 import type {AgentTool, JsonObject} from "@opendaw/studio-codex"
 import {AgentToolResult, CodexJson} from "@opendaw/studio-codex"
 import type {Project} from "@opendaw/studio-core"
 import {AgentRender, AgentRenderRequest, AgentRenderStem} from "./AgentRender"
 import {AgentRenderer} from "./AgentRenderer"
 import {BarRange, RenderSpan} from "./RenderTimeline"
+import {AudioClip} from "./AudioClip"
 
 export type HearToolDeps = {
     readonly project: Provider<Project>
@@ -22,17 +23,13 @@ export type HearRequest = {
 export namespace HearTool {
     export const Name = "hear"
     export const MaxSeconds = 60
-    export const BitDepth = 16
-    const ChunkBytes = 0x8000
 
-    export const description = "Hear the project: renders bars of the mix, or of chosen units alone, and attaches the audio (WAV). "
+    export const description = "Hear the project: renders bars of the mix, or of chosen units alone, and attaches the audio. "
         + "Use it to judge what numbers miss: timbre, groove, phrasing, coherence, perceived balance, harshness, transitions. "
         + "Hear what is there before substantial edits and the result before you call it done; use listen to measure "
         + "(loudness, peaks, spectrum, low end, stereo, masking), images to locate a problem. Hear short excerpts (4-8 bars) "
         + `while iterating, at most ${MaxSeconds} s per call; every result reports the conversation's remaining audio budget. `
-        + "Say what you heard apart from what you measured or read. From a code cell the result is one string: the JSON, "
-        + "then one data:audio URL per line. Call audio(line) for each line that starts with \"data:audio\" and text(line) "
-        + "for the rest; never pass the whole result to text(), otherwise you hear nothing."
+        + "Say what you heard apart from what you measured or read. " + AudioClip.Hearing + " " + AudioClip.CodeCell
 
     export const inputSchema: JsonObject = {
         type: "object",
@@ -69,14 +66,6 @@ export namespace HearTool {
         return Attempts.ok({bars: range, stems: labels.filter((label, index) => labels.indexOf(label) === index)})
     }
 
-    export const base64 = (bytes: Uint8Array): string => {
-        const chunks: Array<string> = []
-        for (let offset = 0; offset < bytes.length; offset += ChunkBytes) {
-            chunks.push(String.fromCharCode(...bytes.subarray(offset, offset + ChunkBytes)))
-        }
-        return btoa(chunks.join(""))
-    }
-
     export const sum = (stems: ReadonlyArray<AgentRenderStem>, frames: number): ReadonlyArray<Float32Array> => {
         const channels = Math.max(1, ...stems.map(stem => stem.channels.length))
         const summed = Array.from({length: channels}, () => new Float32Array(frames))
@@ -95,14 +84,9 @@ export namespace HearTool {
             : [])
     }
 
-    export const wavDataUrl = (channels: ReadonlyArray<Float32Array>, sampleRate: number): string => {
-        const wav = WavFile.encodeInts16({
-            sampleRate,
-            length: channels[0]?.length ?? 0,
-            numberOfChannels: channels.length,
-            getChannelData: (channel: number) => channels[channel]
-        })
-        return `data:audio/wav;base64,${base64(new Uint8Array(wav))}`
+    export const loudnessOf = (channels: ReadonlyArray<Float32Array>, sampleRate: number): JsonObject => {
+        const {integratedLufs, truePeakDbtp, silent} = AudioMetrics.loudness(channels, sampleRate)
+        return silent ? {silent: true} : {lufs: Math.round(integratedLufs * 10) / 10, truePeakDbtp: Math.round(truePeakDbtp * 10) / 10}
     }
 
     export const run = async (deps: HearToolDeps, {bars, stems}: HearRequest): Promise<AgentToolResult> => {
@@ -130,10 +114,11 @@ export namespace HearTool {
             seconds: Math.round(frames / result.sampleRate * 100) / 100,
             tailSeconds: Math.round(result.tailSeconds * 100) / 100,
             bpm: result.bpm,
-            format: {container: "wav", sampleRate: result.sampleRate, channels: channels.length, bitDepth: BitDepth},
+            ...loudnessOf(channels, result.sampleRate),
+            format: AudioClip.format,
             ...(notes.length > 0 ? {notes} : {})
         }
-        return AgentToolResult.withAudio(AgentToolResult.json(payload), [wavDataUrl(channels, result.sampleRate)])
+        return AgentToolResult.withAudio(AgentToolResult.json(payload), [AudioClip.encode(channels, result.sampleRate)])
     }
 }
 

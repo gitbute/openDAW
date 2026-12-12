@@ -19,7 +19,7 @@ const {createHearTool, HearTool} = await import("./HearTool")
 const events: ReadonlyArray<SignatureEvent> = [{index: -1, accumulatedPpqn: 0, accumulatedBars: 0, nominator: 4, denominator: 4}]
 const tempoMap = new ConstantTempoMap(new DefaultObservableValue(120))
 const fakeProject = {} as unknown as Project
-const SampleRate = 1000
+const SampleRate = 48_000
 
 const fakeRender = (request: AgentRenderRequest): AgentRender => {
     const span = RenderTimeline.span(events, tempoMap, request.bars ?? {from: 1, to: 4}, SampleRate, 0)
@@ -32,7 +32,7 @@ const fakeRender = (request: AgentRenderRequest): AgentRender => {
     ]
     const requested = request.stems
     return {
-        sampleRate: SampleRate, mix: [constant(0.75), constant(-0.75)], bars: span.bars,
+        sampleRate: SampleRate, mix: [constant(0.75), constant(0.25)], bars: span.bars,
         stems: Array.isArray(requested) ? stems.filter(stem => requested.includes(stem.label)) : [],
         startSeconds: span.startSeconds, durationSeconds: span.totalFrames / SampleRate, tailSeconds: 0,
         barStartFrames: span.barStartFrames, stepSeconds: span.stepSeconds, bpm: span.bpm, signature: span.signature,
@@ -85,20 +85,21 @@ describe("hear tool", () => {
         }
     })
 
-    it("renders the mix as a 16-bit WAV and reports range and format", async () => {
+    it("renders the mix as the 24 kHz mono WAV the model hears and reports range, loudness and format", async () => {
         requests.length = 0
         const result = await createHearTool(createDeps()).execute({bars: {from: 1, to: 2}})
         expect(result.ok).toBe(true)
         expect(requests).toEqual([{bars: {from: 1, to: 2}, stems: "none"}])
         expect(payloadOf(result)).toMatchObject({
             heard: "mix", bars: {from: 1, to: 2}, seconds: 4, bpm: 120,
-            format: {container: "wav", sampleRate: SampleRate, channels: 2, bitDepth: 16}
+            format: {container: "wav", sampleRate: 24_000, channels: 1, bitDepth: 16}
         })
+        expect(payloadOf(result).lufs).toBeTypeOf("number")
         const audio = decodedAudio(result)
-        expect(audio.sampleRate).toBe(SampleRate)
-        expect(audio.numberOfFrames).toBe(4 * SampleRate)
-        expect(audio.frames[0][100]).toBeCloseTo(0.75, 3)
-        expect(audio.frames[1][100]).toBeCloseTo(-0.75, 3)
+        expect(audio.sampleRate).toBe(24_000)
+        expect(audio.numberOfChannels).toBe(1)
+        expect(audio.numberOfFrames).toBe(4 * 24_000)
+        expect(audio.frames[0][48_000]).toBeCloseTo(0.5, 3)
     })
 
     it("sums the requested stems and flags a stem that reaches another requested one", async () => {
@@ -109,8 +110,7 @@ describe("hear tool", () => {
         expect(payload.heard).toEqual(["Bass", "Lead", "Bus"])
         expect(JSON.stringify(payload.notes)).toContain("'Bass' also reaches Bus")
         const audio = decodedAudio(result)
-        expect(audio.frames[0][10]).toBeCloseTo(0.625, 3)
-        expect(audio.frames[1][10]).toBeCloseTo(1, 3)
+        expect(audio.frames[0][12_000]).toBeCloseTo(0.8125, 3)
     })
 
     it("reports silent stems", async () => {
@@ -125,10 +125,5 @@ describe("hear tool", () => {
         expect(requests).toEqual([])
         const [first] = result.content
         expect(first.type === "inputText" ? first.text : "").toContain(`more than ${HearTool.MaxSeconds} s`)
-    })
-
-    it("encodes base64 across chunk boundaries like btoa", () => {
-        const bytes = Uint8Array.from({length: 70_000}, (_value, index) => (index * 7) % 256)
-        expect(HearTool.base64(bytes)).toBe(Buffer.from(bytes).toString("base64"))
     })
 })
