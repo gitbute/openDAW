@@ -259,7 +259,7 @@ const liveRoomServer = (certsExist: boolean): Plugin => ({
 
 const AgentRelayPort = 8791
 
-// Runs packages/server/agent-relay (MCP for outside agents, a token per tab) on loopback; the dev server proxies /agent to it
+// Runs packages/server/agent-relay: tabs reach it through the /agent proxy, agents over plain HTTP on the LAN
 const agentRelayServer = (certsExist: boolean): Plugin => ({
     name: "agent-relay-server",
     apply: "serve",
@@ -267,7 +267,7 @@ const agentRelayServer = (certsExist: boolean): Plugin => ({
         if (!certsExist) {return}
         const child = spawn(process.execPath, ["server.js"], {
             cwd: resolve(__dirname, "../../server/agent-relay"),
-            env: {...process.env, NODE_ENV: "development", PORT: String(AgentRelayPort)},
+            env: {...process.env, NODE_ENV: "development", HOST: "0.0.0.0", PORT: String(AgentRelayPort)},
             stdio: ["ignore", "ignore", "inherit"]
         })
         child.on("exit", code => {if (code !== null && code !== 0) {console.warn(`agent-relay-server exited (${code})`)}})
