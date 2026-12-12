@@ -15,8 +15,18 @@ import {Wait} from "./wait"
 export namespace network {
     const limit = new Promises.Limit<Response>(4)
 
+    // until the response arrives, the body may take longer
+    export const ResponseTimeout = TimeSpan.seconds(30)
+
     export const limitFetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> =>
-        limit.add(() => fetch(input, init))
+        limit.add(() => {
+            const controller = new AbortController()
+            const timer = setTimeout(() => controller.abort(
+                new Error(`No response within ${ResponseTimeout.absSeconds()} s from ${String(input)}`)), ResponseTimeout.millis())
+            const outer = init?.signal
+            const signal = isDefined(outer) ? AbortSignal.any([outer, controller.signal]) : controller.signal
+            return fetch(input, {...init, signal}).finally(() => clearTimeout(timer))
+        })
 
     export const defaultRetry = (reason: unknown, count: int) => {
         return !isInstanceOf(reason, Errors.FileNotFound) || count <= 100
