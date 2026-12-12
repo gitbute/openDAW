@@ -1,12 +1,27 @@
 #!/usr/bin/env node
 // MCP server over stdio for an agent, the studio connects in over a WebSocket and provides tools and texts
 import {createInterface} from "node:readline"
+import {mkdirSync, readFileSync, writeFileSync} from "node:fs"
+import {homedir} from "node:os"
+import {dirname, join} from "node:path"
 import {WebSocketServer} from "ws"
 
 const port = Number(process.env.OPENDAW_MCP_PORT ?? 8790)
 const log = message => process.stderr.write(`[opendaw-mcp] ${message}\n`)
 const fallbackInstructions = "These tools reach an openDAW studio in the browser. If no tools are listed, ask the user to " +
     "connect the studio: openDAW menu > Connect Agent."
+// the last studio's instructions, for an agent that starts before the studio connects (the hosted relay keeps them per token)
+const instructionsFile = process.env.OPENDAW_MCP_INSTRUCTIONS ?? join(homedir(), ".opendaw", "mcp-instructions.txt")
+const readInstructions = () => {
+    try {return readFileSync(instructionsFile, "utf8")} catch {return null}
+}
+const rememberInstructions = instructions => {
+    if (typeof instructions !== "string") {return}
+    try {
+        mkdirSync(dirname(instructionsFile), {recursive: true})
+        writeFileSync(instructionsFile, instructions)
+    } catch (error) {log(`could not remember the instructions: ${error.message}`)}
+}
 const notConnected = "No studio connected. Ask the user to connect the studio: openDAW menu > Connect Agent."
 let studio = null
 let agent = null
@@ -64,6 +79,7 @@ server.on("connection", socket => {
         const message = JSON.parse(String(data))
         if (message.type === "agent") {
             agent = {instructions: message.instructions, tools: message.tools}
+            rememberInstructions(message.instructions)
             agentWaiters.forEach(done => done())
             agentWaiters = []
             toolsChanged()
@@ -100,7 +116,7 @@ const handle = async ({method, params}) => {
                 protocolVersion: params.protocolVersion,
                 capabilities: {tools: {listChanged: true}},
                 serverInfo: {name: "opendaw", version: "0.0.1"},
-                instructions: agent?.instructions ?? fallbackInstructions
+                instructions: agent?.instructions ?? readInstructions() ?? fallbackInstructions
             }
         case "ping":
             return {}
