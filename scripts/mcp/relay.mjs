@@ -13,6 +13,20 @@ let agent = null
 let initialized = false
 let nextId = 0
 const pending = new Map()
+// an agent that starts before the studio connects waits a moment for its tools instead of getting none
+const AgentWaitMillis = 5_000
+let agentWaiters = []
+const agentReady = () => agent !== null ? Promise.resolve() : new Promise(resolve => {
+    const timer = setTimeout(() => {
+        agentWaiters = agentWaiters.filter(waiter => waiter !== done)
+        resolve()
+    }, AgentWaitMillis)
+    const done = () => {
+        clearTimeout(timer)
+        resolve()
+    }
+    agentWaiters.push(done)
+})
 const send = message => process.stdout.write(`${JSON.stringify(message)}\n`)
 // the studio sends content (text, data URL images and audio) or, before content existed, text
 const dataOf = url => {
@@ -50,6 +64,8 @@ server.on("connection", socket => {
         const message = JSON.parse(String(data))
         if (message.type === "agent") {
             agent = {instructions: message.instructions, tools: message.tools}
+            agentWaiters.forEach(done => done())
+            agentWaiters = []
             toolsChanged()
         } else if (message.type === "tool-result") {
             const resolve = pending.get(message.id)
@@ -78,6 +94,7 @@ const callTool = ({name, arguments: args}) => new Promise(resolve => {
 const handle = async ({method, params}) => {
     switch (method) {
         case "initialize":
+            await agentReady()
             initialized = true
             return {
                 protocolVersion: params.protocolVersion,
@@ -88,6 +105,7 @@ const handle = async ({method, params}) => {
         case "ping":
             return {}
         case "tools/list":
+            await agentReady()
             return {tools: agent?.tools ?? []}
         case "tools/call":
             return callTool(params)
