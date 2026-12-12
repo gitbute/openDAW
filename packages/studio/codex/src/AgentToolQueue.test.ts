@@ -1,4 +1,4 @@
-import {describe, expect, it} from "vitest"
+import {describe, expect, it, vi} from "vitest"
 import {AgentToolResult} from "./AgentTool"
 import type {AgentTool} from "./AgentTool"
 import {AgentToolQueue} from "./AgentToolQueue"
@@ -39,6 +39,43 @@ describe("AgentToolQueue", () => {
     it("keeps the queue alive after a failed task", async () => {
         await expect(queue.schedule(false, () => Promise.reject(new Error("boom")))).rejects.toThrow("boom")
         await expect(queue.schedule(false, async () => "next")).resolves.toBe("next")
+    })
+    // one hung render held the queue for minutes and every call behind it timed out on the agent's side
+    it("stops a call that does not finish in time from holding up the calls behind it", async () => {
+        vi.useFakeTimers()
+        const fresh = new AgentToolQueue([])
+        const order: Array<string> = []
+        const hung = fresh.schedule(false, () => new Promise<void>(() => {}))
+        const waiting = fresh.schedule(false, async () => {order.push("waiting")})
+        await vi.advanceTimersByTimeAsync(AgentToolQueue.HoldMillis - 1)
+        expect(order).toEqual([])
+        await vi.advanceTimersByTimeAsync(1)
+        await waiting
+        expect(order).toEqual(["waiting"])
+        await vi.advanceTimersByTimeAsync(0)
+        const quick = fresh.schedule(false, async () => {order.push("next")})
+        await vi.advanceTimersByTimeAsync(0)
+        await quick
+        expect(order).toEqual(["waiting", "next"])
+        expect(await Promise.race([hung.then(() => "settled"), Promise.resolve("still running")])).toBe("still running")
+        vi.useRealTimers()
+    })
+    it("measures the hold from the start of a call, not from when it was queued", async () => {
+        vi.useFakeTimers()
+        const fresh = new AgentToolQueue([])
+        const order: Array<string> = []
+        let releaseFirst: () => void = () => {}
+        fresh.schedule(false, () => new Promise<void>(resolve => {releaseFirst = resolve}))
+        fresh.schedule(false, () => new Promise<void>(() => {order.push("second started")}))
+        const third = fresh.schedule(false, async () => {order.push("third")})
+        await vi.advanceTimersByTimeAsync(AgentToolQueue.HoldMillis - 1)
+        releaseFirst()
+        await vi.advanceTimersByTimeAsync(AgentToolQueue.HoldMillis - 1)
+        expect(order).toEqual(["second started"])
+        await vi.advanceTimersByTimeAsync(1)
+        await third
+        expect(order).toEqual(["second started", "third"])
+        vi.useRealTimers()
     })
     it("turns thrown tool errors into failures", async () => {
         const broken: AgentTool = {...tool("broken"), execute: () => Promise.reject(new Error("nope"))}
