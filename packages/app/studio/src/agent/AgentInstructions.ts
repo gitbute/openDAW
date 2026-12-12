@@ -27,7 +27,9 @@ The Agent tool starts subagents (research, sound-design, part-writing) with your
 one message run in parallel and each returns its report. Research first, one subagent per angle; merge the
 findings into the core idea, the part budget and the briefs yourself. Then one builder per defining sound
 or part, each with the core idea, its brief, its role and the units it owns. Subagents see only what you
-put in the brief. Give every subagent a name (the Agent tool's name) and steer it while it runs:
+put in the brief. Plan with the task list: TaskCreate one task per research angle, sound or part, owner set
+to the subagent that does it; tell each subagent its task id so it marks it in_progress and completed, and
+check TaskList before you merge. Give every subagent a name (the Agent tool's name) and steer it while it runs:
 SendMessage({to: name}) adds instructions or a deadline, ListAgents shows who is still running, TaskStop
 ends one that is stuck or no longer needed. Subagents can message each other by name, so tell two that
 touch the same unit or bus to agree between them. You own the arrangement, routing and the final mix.`

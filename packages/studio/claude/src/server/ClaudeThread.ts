@@ -207,7 +207,7 @@ export class ClaudeThread {
             strictMcpConfig: true,
             agents: ClaudeSubagents.definitions(toolNames),
             includePartialMessages: true,
-            env: {...process.env, CLAUDE_AGENT_SDK_CLIENT_APP: "opendaw-studio"}
+            env: {...process.env, CLAUDE_AGENT_SDK_CLIENT_APP: "opendaw-studio", CLAUDE_CODE_ENABLE_TODO_TOOLS: "1"}
         }
     }
 
