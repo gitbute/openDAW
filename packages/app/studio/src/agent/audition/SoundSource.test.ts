@@ -331,6 +331,19 @@ describe("audition rendering", () => {
         expect(withoutImages.content.filter(item => item.type === "inputImage")).toHaveLength(0)
         expect(payloadOf(withoutImages).notes).toEqual(["The current model does not accept images; views were skipped."])
     })
+    it("attaches one matched-loudness clip per audible variation when asked to hear", async () => {
+        const result = await createTool([]).execute({
+            sound: {device: "Vaporisateur", params: [{path: "cutoff", value: 1000}]}, hear: true,
+            variations: [{label: "quiet"}, {label: "loud", params: [{path: "cutoff", value: 2000}]},
+                {label: "silent", device: "Apparat", code: `${ValidApparat}\nthrow 1`}]
+        })
+        const clips = result.content.filter(item => item.type === "inputAudio")
+        expect(clips).toHaveLength(2)
+        expect(variationsOf(result).map(entry => entry.audio)).toEqual([0, 1, undefined])
+        expect(JSON.stringify(payloadOf(result).notes)).toContain("24 kHz mono")
+        const unheard = await createTool([]).execute({sound: {device: "Nano"}})
+        expect(unheard.content.some(item => item.type === "inputAudio")).toBe(false)
+    })
     it("renders the variations concurrently", async () => {
         let running = 0
         let maxRunning = 0

@@ -14,6 +14,7 @@ import {ListenView, ListenViews} from "./ListenViews"
 import {ListenFocus} from "./ListenFocus"
 import {DeviceLoad} from "./DeviceLoad"
 import {ListenField, ListenFields} from "./ListenFields"
+import {AudioClip} from "./AudioClip"
 import {Band, ChannelPair, ChannelRelation, RelateRequest} from "@/agent/analysis/ChannelRelation"
 import {ReferenceAudio, ReferenceCompare} from "@/agent/analysis/ReferenceCompare"
 import {MixSwap, MixVariation, MixVariations} from "@/agent/audition/MixVariations"
@@ -53,12 +54,21 @@ export type ListenArguments = {
     readonly focus: Optional<ListenFocus>
     readonly views: ReadonlyArray<string>
     readonly detail: ListenDetail
+    readonly hear: boolean
 }
 
 export namespace ListenTool {
     export const Name = "listen"
     export const MaxBars = 64
     export const MaxSeconds = 240
+    export const HearSeconds = AudioClip.MaxSecondsPerCall
+    export const HearSchema: JsonObject = {
+        type: "boolean",
+        description: "'sound' and 'swap' only: also attach every variation's audio, loudness-matched like the views (its gain "
+            + "is in the answer), to compare them by ear before you commit one; one clip per variation in order, the "
+            + `variation's 'audio' is its clip index; at most ${HearSeconds} s of audio per call (a 'swap' of 8 bars with 2 `
+            + `variations is 3 clips). ${AudioClip.Hearing} ${AudioClip.CodeCell}`
+    }
     export const StemBudgetSeconds = 480
     export const DescribeBudgetSeconds = 240
     export const MaxSoundImages = 8
@@ -130,6 +140,7 @@ export namespace ListenTool {
             },
             reference: {type: "string", description: "Project only. 'sample:<uuid>' of a WAV the user imported (browse kind sample) to compare the mix with."},
             swap: MixVariations.Schema,
+            hear: HearSchema,
             fields: ListenFields.Schema,
             focus: ListenFocus.Schema,
             detail: {
@@ -179,6 +190,11 @@ export namespace ListenTool {
             return Attempts.err("'detail' must be 'summary' or 'full'")
         }
         const detail: ListenDetail = detailValue === "full" ? "full" : "summary"
+        if (isDefined(args.hear) && typeof args.hear !== "boolean") {return Attempts.err("'hear' must be true or false")}
+        const hear = args.hear === true
+        if (hear && !sound && !isDefined(args.swap)) {
+            return Attempts.err("'hear' is for 'sound' and 'swap' (A/B by ear); hear the project with the hear tool")
+        }
         if (sound) {
             const projectOnly = ProjectOnlyKeys.find(key => isDefined(args[key]))
             if (isDefined(projectOnly)) {return Attempts.err(`'${projectOnly}' is for the project, not for a 'sound'`)}
@@ -190,7 +206,7 @@ export namespace ListenTool {
                 return Attempts.err(`${variations} variations x ${views.length} views exceed ${MaxSoundImages} images; request fewer views or variations`)
             }
             return AuditionSpec.parseArguments(args)
-                .map((request): ListenArguments => ({source: {kind: "sound", request}, focus: focus.result(), views, detail}))
+                .map((request): ListenArguments => ({source: {kind: "sound", request}, focus: focus.result(), views, detail, hear}))
         }
         const soundOnly = SoundOnlyKeys.find(key => isDefined(args[key]))
         if (isDefined(soundOnly)) {return Attempts.err(`'${soundOnly}' needs 'sound' (listening to a sound in a sandbox)`)}
@@ -229,7 +245,7 @@ export namespace ListenTool {
                 kind: "project", bars, stems, viewOf, relate: relate.result(), band: band.result(), swap: swapped, fields: fields.result(),
                 reference: typeof reference === "string" ? reference.trim().replace(/^sample:/, "") : undefined
             },
-            focus: focus.result(), views: isDefined(swapped) && !isDefined(viewsValue) ? [] : views, detail
+            focus: focus.result(), views: isDefined(swapped) && !isDefined(viewsValue) ? [] : views, detail, hear
         }))
     }
 
@@ -361,7 +377,7 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
         : undefined)
     const buildMuted = deps.buildMuted ?? MixVariations.buildMuted
     const listenSwap = async (swap: MixSwap, {bars: requestedBars, stems: listedStems, viewOf, relate, band, fields}: ProjectListen,
-                              viewStems: ReadonlyArray<string>, viewKeys: ReadonlyArray<string>): Promise<AgentToolResult> => {
+                              viewStems: ReadonlyArray<string>, viewKeys: ReadonlyArray<string>, hear: boolean): Promise<AgentToolResult> => {
         if (!isDefined(buildVariation) && swap.variations.some(({kind}) => kind === "sound")) {return AgentToolResult.failure("'swap' is not available here")}
         const source = project()
         const planned = tryCatch(() => resolveSpan(source, requestedBars))
@@ -371,6 +387,9 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
         const renders = swap.variations.length + 1
         if (MixVariations.renderSeconds(swap.variations.length, seconds) > ListenTool.SwapBudgetSeconds) {
             return AgentToolResult.failure(`${renders} renders x ${Math.round(seconds)} s exceed ${ListenTool.SwapBudgetSeconds} s for 'swap'; pass fewer bars (the drop, 8-16 bars) or fewer variations.`)
+        }
+        if (hear && renders * seconds > ListenTool.HearSeconds) {
+            return AgentToolResult.failure(`${renders} clips x ${Math.round(seconds)} s exceed ${ListenTool.HearSeconds} s of audio for 'hear'; pass fewer bars (4-8 bars of the part in question) or fewer variations.`)
         }
         const focusStems = [swap.unit, ...viewStems].filter((label, index, array) => array.indexOf(label) === index)
         const stems: StemRequest = Array.isArray(listedStems) ? [...listedStems, ...focusStems.filter(label => !listedStems.includes(label))]
@@ -441,6 +460,7 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
         const currentMixLufs = finite(CodexJson.isJsonObject(currentAnalysis?.mix) ? currentAnalysis.mix.lufs : undefined)
         const currentSeconds = rendered.find(entry => entry.label === MixVariations.CurrentLabel && isDefined(entry.render))?.seconds
         const images: Array<string> = []
+        const clips: Array<string> = []
         const requested = viewsOf(viewKeys)
         if (requested.length > 0 && !supportsImages()) {notes.push("The current model does not accept images; views were skipped.")}
         const summaries: Array<JsonValue> = []
@@ -459,8 +479,12 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
             const dynamics = (result.dynamics ?? []).filter(reading => reading.unit === "Master" || reading.unit.toLowerCase() === unitLower)
                 .map(({unit, device, grAvgDb, grMaxDb, reducingShare}) => ({unit, device, grAvgDb, grMaxDb, reducingShare}))
             const indices: Array<int> = []
-            if (requested.length > 0 && supportsImages() && isDefined(gain)) {
-                const matched = muted ? MixVariations.matchMix(result, 10 ** (gain / 20)) : MixVariations.matchUnit(result, swap.unit, 10 ** (gain / 20))
+            const matched = isDefined(gain) && (hear || (requested.length > 0 && supportsImages()))
+                ? muted ? MixVariations.matchMix(result, 10 ** (gain / 20)) : MixVariations.matchUnit(result, swap.unit, 10 ** (gain / 20))
+                : undefined
+            const heard = matched ?? result
+            const clip = hear ? clips.push(AudioClip.encode(heard.mix, heard.sampleRate)) - 1 : undefined
+            if (requested.length > 0 && supportsImages() && isDefined(matched) && isDefined(gain)) {
                 for (const view of requested) {
                     const image = await Promises.tryCatch(view.render({
                         render: matched, notes: [], compact: false, title: `${label} (${muted ? "mix " : ""}${gain.toFixed(1)} dB)`,
@@ -492,9 +516,11 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
                 ...(dynamics.length > 0 ? {dynamics} : {}),
                 ...(deviceErrors.length > 0 ? {deviceErrors} : {}),
                 ...(setup.length > 0 ? {warnings: [...setup]} : {}),
-                ...(indices.length > 0 ? {images: indices} : {})
+                ...(indices.length > 0 ? {images: indices} : {}),
+                ...(isDefined(clip) ? {audio: clip, ...(isDefined(matched) ? {} : {audioMatched: false})} : {})
             })
         }
+        if (clips.length > 0) {notes.push(`audio: one clip per variation, matched like the views (audioMatched false = as rendered). ${AudioClip.Hearing}`)}
         const payload: JsonObject = {
             range: {bars: {from: bars.from, to: bars.to}, seconds: Math.round(seconds * 100) / 100},
             swap: {unit: swap.unit, note: `'${MixVariations.CurrentLabel}' is the project as it is; gainToMatchDb is the gain on '${swap.unit}' that brings its own stem to its loudness in '${MixVariations.CurrentLabel}' (mix numbers are as rendered, views draw the unit matched inside the mix); 'sound' holds its descriptors when 'fields' asks for descriptors; renderSeconds is the offline render's wall time (renderVsCurrent above 1 = the swapped device costs more CPU)`
@@ -502,14 +528,15 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
             variations: summaries,
             ...(notes.length > 0 ? {notes} : {})
         }
-        return AgentToolResult.withImages(AgentToolResult.json(ListenFields.withLegends(ListenFields.applyVariations(payload, fields))), images)
+        return AgentToolResult.withAudio(AgentToolResult.withImages(
+            AgentToolResult.json(ListenFields.withLegends(ListenFields.applyVariations(payload, fields))), images), clips)
     }
     const listenProject = async (listened: ProjectListen, focus: Optional<ListenFocus>, viewKeys: ReadonlyArray<string>,
-                                 detail: ListenDetail): Promise<AgentToolResult> => {
+                                 detail: ListenDetail, hear: boolean): Promise<AgentToolResult> => {
         const {bars: requestedBars, stems: listedStems, viewOf, relate, band, reference, swap, fields} = listened
         const viewStems = [...viewOf.filter(label => label.toLowerCase() !== ListenTool.MixTarget), ...ListenTool.relateStems(relate)]
             .filter((label, index, array) => array.indexOf(label) === index)
-        if (isDefined(swap)) {return listenSwap(swap, listened, viewStems, viewKeys)}
+        if (isDefined(swap)) {return listenSwap(swap, listened, viewStems, viewKeys, hear)}
         const stems: Optional<StemRequest> = viewStems.length === 0 ? listedStems
             : Array.isArray(listedStems) ? [...listedStems, ...viewStems.filter(label => !listedStems.includes(label))]
                 : listedStems === "none" ? viewStems : listedStems
@@ -608,12 +635,12 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
         }
         return AgentToolResult.withImages(AgentToolResult.json(ListenFields.withLegends(ListenFields.apply(payload, fields))), images)
     }
-    const listen = ({source, focus, views: viewKeys, detail}: ListenArguments): Promise<AgentToolResult> => {
+    const listen = ({source, focus, views: viewKeys, detail, hear}: ListenArguments): Promise<AgentToolResult> => {
         if (source.kind === "sound") {
             if (!isDefined(sandbox)) {return Promise.resolve(AgentToolResult.failure("Listening to a 'sound' is not available here"))}
-            return SoundSource.listen(sandbox, source.request, {views: viewsOf(viewKeys), focus, supportsImages: supportsImages(), detail})
+            return SoundSource.listen(sandbox, source.request, {views: viewsOf(viewKeys), focus, supportsImages: supportsImages(), detail, audio: hear})
         }
-        const next = queue.then(() => listenProject(source, focus, viewKeys, detail))
+        const next = queue.then(() => listenProject(source, focus, viewKeys, detail, hear))
         queue = next.catch(() => undefined)
         return next
     }
@@ -621,6 +648,7 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
         name: ListenTool.Name,
         description: ListenTool.Description,
         inputSchema: ListenTool.inputSchema(views),
+        requiresFor: {hear: ["audio"]},
         concurrent: ListenTool.usesSound,
         execute: (args: JsonObject): Promise<AgentToolResult> => ListenTool.parseArguments(args, views.map(({key}) => key)).match({
             err: (message: string) => Promise.resolve(AgentToolResult.failure(message)),

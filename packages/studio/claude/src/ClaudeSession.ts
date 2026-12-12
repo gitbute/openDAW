@@ -196,7 +196,8 @@ export class ClaudeSession {
     #config(): ClaudeThreadConfig {
         const tools: ReadonlyArray<ClaudeToolSpec> = this.#queue.toolboxes.flatMap(({namespace, tools}) =>
             tools.filter(tool => CodexContentGate.fits(tool, InputModalities))
-                .map(({name, description, inputSchema}) => ({namespace, name, description, inputSchema})))
+                .map(tool => ({namespace, name: tool.name, description: tool.description,
+                    inputSchema: CodexContentGate.schemaFor(tool, InputModalities)})))
         return {model: this.#model, effort: null, instructions: this.#instructions, tools}
     }
 

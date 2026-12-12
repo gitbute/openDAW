@@ -1,7 +1,7 @@
 import {describe, expect, it} from "vitest"
 import {DefaultObservableValue, isDefined, Optional} from "@opendaw/lib-std"
 import {ConstantTempoMap} from "@opendaw/lib-dsp"
-import {validateCodexToolboxes} from "@opendaw/studio-codex"
+import {CodexContentGate, validateCodexToolboxes} from "@opendaw/studio-codex"
 import type {AgentToolResult, JsonObject} from "@opendaw/studio-codex"
 import type {SignatureEvent} from "@opendaw/studio-adapters"
 import type {Project} from "@opendaw/studio-core"
@@ -73,7 +73,11 @@ describe("listen tool", () => {
         expect(count(schema, "audio effect key")).toBe(1)
         expect(ListenTool.Description).not.toContain("image(line)")
         expect(ListenTool.Description).not.toContain("centroidHz")
-        expect(ListenTool.Description.length + schema.length).toBeLessThan(14_500)
+        const tool = createListenTool(createDeps())
+        const withoutAudio = JSON.stringify(CodexContentGate.schemaFor(tool, ["text", "image"]))
+        expect(withoutAudio).not.toContain("\"hear\"")
+        expect(ListenTool.Description.length + withoutAudio.length).toBeLessThan(14_500)
+        expect(ListenTool.Description.length + schema.length).toBeLessThan(15_000)
     })
     it("adds a legend for the relations, reference and descriptors an answer carries", async () => {
         const {ListenFields} = await import("./ListenFields")
@@ -84,9 +88,9 @@ describe("listen tool", () => {
     })
     it("parses arguments with defaults", () => {
         expect(ListenTool.parseArguments({}).result())
-            .toEqual({source: {kind: "project", bars: undefined, stems: undefined, viewOf: []}, focus: undefined, views: ["spectrogram"], detail: "summary"})
+            .toEqual({source: {kind: "project", bars: undefined, stems: undefined, viewOf: []}, focus: undefined, views: ["spectrogram"], detail: "summary", hear: false})
         expect(ListenTool.parseArguments({bars: {from: 2, to: 3}, stems: ["Bass"], views: ["loudness", "loudness"]}).result())
-            .toEqual({source: {kind: "project", bars: {from: 2, to: 3}, stems: ["Bass"], viewOf: []}, focus: undefined, views: ["loudness"], detail: "summary"})
+            .toEqual({source: {kind: "project", bars: {from: 2, to: 3}, stems: ["Bass"], viewOf: []}, focus: undefined, views: ["loudness"], detail: "summary", hear: false})
         expect(ListenTool.parseArguments({focus: {from: 1, to: 1.5}}).result().focus).toEqual({kind: "seconds", from: 1, to: 1.5})
         expect(ListenTool.parseArguments({detail: "full"}).result().detail).toBe("full")
         expect(ListenTool.parseArguments({detail: "everything"}).failureReason()).toMatch(/'detail' must be/)
@@ -334,6 +338,35 @@ describe("listen tool", () => {
         const missing = await createListenTool(createDeps({loadReference: async () => {throw new Error("not found")}}))
             .execute({reference: uuid, views: []})
         expect(payloadOf(missing).notes).toEqual([`Reference sample:${uuid} could not be loaded: not found`])
+    })
+    it("offers 'hear' only to models with audio input and refuses it for the plain project or too much audio", () => {
+        const tool = createListenTool(createDeps())
+        expect(tool.requiresFor).toEqual({hear: ["audio"]})
+        expect(JSON.stringify(tool.inputSchema)).toContain("\"hear\"")
+        expect(ListenTool.parseArguments({hear: true}).failureReason()).toMatch(/'hear' is for 'sound' and 'swap'/)
+        expect(ListenTool.parseArguments({hear: "yes"}).failureReason()).toMatch(/true or false/)
+        expect(ListenTool.parseArguments({swap: {unit: "Bass", variations: [{label: "b", device: "Nano"}]}, hear: true}).result().hear).toBe(true)
+    })
+    it("attaches one loudness-matched clip per swap variation when asked to hear", async () => {
+        const variationProject = {terminate: () => {}} as unknown as Project
+        const tool = createListenTool(createDeps({
+            buildVariation: async () => variationProject,
+            buildMuted: () => variationProject,
+            analyze: (): JsonObject => ({mix: {lufs: -10}, stems: [{label: "Bass", lufs: -12}]})
+        }))
+        const swap = {unit: "Bass", variations: [{label: "nano", device: "Nano"}, {label: "without", mute: true}]}
+        const result = await tool.execute({bars: {from: 1, to: 2}, swap, hear: true})
+        expect(result.ok).toBe(true)
+        const clips = result.content.filter(item => item.type === "inputAudio")
+        expect(clips).toHaveLength(3)
+        expect(clips.every(item => item.type === "inputAudio" && item.audioUrl.startsWith("data:audio/wav;base64,"))).toBe(true)
+        expect((payloadOf(result).variations as ReadonlyArray<JsonObject>).map(entry => entry.audio)).toEqual([0, 1, 2])
+        const silent = await tool.execute({bars: {from: 1, to: 2}, swap})
+        expect(silent.content.some(item => item.type === "inputAudio")).toBe(false)
+        const long = await tool.execute({bars: {from: 1, to: 24}, swap, hear: true})
+        expect(long.ok).toBe(false)
+        const [first] = long.content
+        expect(first.type === "inputText" ? first.text : "").toContain(`exceed ${ListenTool.HearSeconds} s of audio`)
     })
     it("swaps one unit in copies of the project, loudness-matched, and never renders the live one changed", async () => {
         const built: Array<string> = []

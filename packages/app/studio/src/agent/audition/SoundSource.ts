@@ -13,6 +13,7 @@ import {ListenFields} from "@/agent/listen/ListenFields"
 import {SoundDescriptors} from "@/agent/analysis/SoundDescriptors"
 import {ListenAnalysis, ListenDetail} from "@/agent/analysis/ListenAnalysis"
 import type {SoundNote} from "@/agent/analysis/SoundTarget"
+import {AudioClip} from "@/agent/listen/AudioClip"
 import {AuditionSandbox} from "./AuditionSandbox"
 import {AuditionNote, AuditionRequest, AuditionSpec, AuditionVariation} from "./AuditionSpec"
 
@@ -28,6 +29,8 @@ export type SoundListenOptions = {
     readonly focus: Optional<ListenFocus>
     readonly supportsImages: boolean
     readonly detail?: ListenDetail
+    // attach each variation's audio at matched loudness
+    readonly audio?: boolean
 }
 
 export type AuditionOutcome = {
@@ -223,7 +226,7 @@ export namespace SoundSource {
 
     /** Renders every variation in its own sandbox (concurrently) and returns the listen result for them. */
     export const listen = async (deps: SoundSourceDeps, request: AuditionRequest,
-                                 {views, focus, supportsImages, detail}: SoundListenOptions): Promise<AgentToolResult> => {
+                                 {views, focus, supportsImages, detail, audio}: SoundListenOptions): Promise<AgentToolResult> => {
         const startTime = performance.now()
         const outcomes = await Promise.all(request.variations.map(variation => renderVariation(deps, variation, request)))
         const renderSeconds = (performance.now() - startTime) / 1000
@@ -233,6 +236,8 @@ export namespace SoundSource {
         })
         const reference = referenceOf(measured.flatMap(entry => entry.mapOr(value => [value], [])))
         const images: Array<string> = []
+        const clips: Array<string> = []
+        const clipSeconds: Array<number> = []
         const notes: Array<string> = [...identicalNotes(request.variations, outcomes)]
         if (views.length > 0 && !supportsImages) {notes.push("The current model does not accept images; views were skipped.")}
         const variations: Array<JsonValue> = []
@@ -264,14 +269,21 @@ export namespace SoundSource {
                 ...(hints.length > 0 ? {hints} : {}),
                 renderSeconds: round(outcome.seconds, 2)
             }
-            if (views.length === 0 || !supportsImages || entry.silent) {
+            const drawn = views.length > 0 && supportsImages && !entry.silent
+            const seconds = AgentRender.frameCount(zoomed) / zoomed.sampleRate
+            const fits = clipSeconds.reduce((sum, value) => sum + value, seconds) <= AudioClip.MaxSecondsPerCall
+            if (audio === true && !entry.silent && !fits) {notes.push(`'${outcome.label}' has no audio: the clips would exceed ${AudioClip.MaxSecondsPerCall} s; hear fewer variations or a 'focus'`)}
+            const heard = audio === true && !entry.silent && fits
+            if (heard) {clipSeconds.push(seconds)}
+            if (!drawn && !heard) {
                 variations.push(summary)
                 continue
             }
             const gain = gainToMatch(entry, reference) ?? 0.0
             const matched: AgentRender = {...zoomed, mix: scale(zoomed.mix, dbToGain(gain))}
+            const clip = heard ? clips.push(AudioClip.encode(matched.mix, matched.sampleRate)) - 1 : undefined
             const indices: Array<int> = []
-            for (const view of views) {
+            for (const view of drawn ? views : []) {
                 const image = await Promises.tryCatch(view.render({
                     render: matched, notes: zoomedNotes, compact: true, title: `${outcome.label} (${gain.toFixed(1)} dB)`
                 }))
@@ -282,8 +294,9 @@ export namespace SoundSource {
                     notes.push(`View '${view.key}' of '${outcome.label}' failed: ${AuditionSandbox.describeError(image.error)}`)
                 }
             }
-            variations.push(indices.length > 0 ? {...summary, images: indices} : summary)
+            variations.push({...summary, ...(indices.length > 0 ? {images: indices} : {}), ...(isDefined(clip) ? {audio: clip} : {})})
         }
+        if (clips.length > 0) {notes.push(`audio: one clip per sounding variation at matched loudness. ${AudioClip.Hearing}`)}
         const payload: JsonObject = {
             setup: {
                 bpm: request.bpm, bars: request.bars, tailSeconds: TailSeconds,
@@ -298,6 +311,6 @@ export namespace SoundSource {
             renderSeconds: Math.round(renderSeconds * 100) / 100,
             ...(notes.length > 0 ? {notes} : {})
         }
-        return AgentToolResult.withImages(AgentToolResult.json(ListenFields.withLegends(payload)), images)
+        return AgentToolResult.withAudio(AgentToolResult.withImages(AgentToolResult.json(ListenFields.withLegends(payload)), images), clips)
     }
 }

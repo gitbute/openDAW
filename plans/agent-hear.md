@@ -77,9 +77,12 @@ more, so it is not built. Instead the clips are sent as what the model hears any
 
 ## Next parts (separate PRs)
 
-2. Audio from `listen` `sound` (sandbox audition) and `swap`: one clip per variation, loudness-matched to
-   `current` by default, with the applied gain in the result. Astra's top request: hear a sound before
-   committing it.
+2. Audio from `listen` `sound` (sandbox audition) and `swap` (built): `listen({..., hear: true})` attaches one
+   clip per variation from the same loudness-matched render the views draw (a swap variation matched on the unit's
+   stem, a mute on the mix; the gain is in the answer, `audio` is the clip index), at most 90 s of audio per call.
+   `hear` is a property only audio models see: `AgentTool.requiresFor` hides input properties from models without
+   the input (`CodexContentGate.schemaFor`, used for Codex threads and the Claude backend), so the listen
+   definition for other models stays as it was.
 3. `hear` options: `without` (the mix without units, `MixVariations.buildMuted`), beat-level `from`/`length`,
    `mono`, pre-roll trimmed from the clip, `reference` (an imported sample cut to the same length and
    loudness-matched).

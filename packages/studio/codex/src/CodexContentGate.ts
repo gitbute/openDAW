@@ -1,5 +1,6 @@
 import type {AgentTool, AgentToolContent} from "./AgentTool"
-import type {CodexInputModality} from "./types"
+import {CodexJson} from "./CodexJson"
+import type {CodexInputModality, JsonObject} from "./types"
 
 export namespace CodexContentGate {
     const omissionNote = (count: number, noun: string, modality: CodexInputModality): string =>
@@ -10,6 +11,20 @@ export namespace CodexContentGate {
 
     export const fits = (tool: AgentTool, modalities: ReadonlyArray<CodexInputModality>): boolean =>
         missing(tool, modalities).length === 0
+
+    export const schemaFor = (tool: AgentTool, modalities: ReadonlyArray<CodexInputModality>): JsonObject => {
+        const hidden = Object.entries(tool.requiresFor ?? {})
+            .filter(([, needs]) => needs.some(modality => !modalities.includes(modality)))
+            .map(([key]) => key)
+        if (hidden.length === 0) {return tool.inputSchema}
+        const {properties, required} = tool.inputSchema
+        return {
+            ...tool.inputSchema,
+            ...(CodexJson.isJsonObject(properties)
+                ? {properties: Object.fromEntries(Object.entries(properties).filter(([key]) => !hidden.includes(key)))} : {}),
+            ...(Array.isArray(required) ? {required: required.filter(key => typeof key !== "string" || !hidden.includes(key))} : {})
+        }
+    }
 
     export const unfitMessage = (tool: AgentTool, modalities: ReadonlyArray<CodexInputModality>, model: string): string =>
         `'${tool.name}' needs ${missing(tool, modalities).join(" and ")} input, which the active model ${model} does not accept. `

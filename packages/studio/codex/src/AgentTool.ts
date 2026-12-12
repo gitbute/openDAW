@@ -15,6 +15,8 @@ export interface AgentTool {
     readonly concurrent?: boolean | ((args: JsonObject) => boolean)
     // offered only to models that accept these inputs, since its results carry them
     readonly requires?: ReadonlyArray<CodexInputModality>
+    // input properties offered only to models that accept these inputs
+    readonly requiresFor?: Readonly<Record<string, ReadonlyArray<CodexInputModality>>>
     execute(args: JsonObject): Promise<AgentToolResult>
 }
 

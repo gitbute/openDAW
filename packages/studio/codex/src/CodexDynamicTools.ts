@@ -99,24 +99,24 @@ export const validateCodexToolboxes = (toolboxes: ReadonlyArray<AgentToolbox>): 
     })
 }
 
-const projectTool = (tool: AgentTool): CodexDynamicFunctionTool => ({
+const projectTool = (tool: AgentTool, modalities: Optional<ReadonlyArray<CodexInputModality>>): CodexDynamicFunctionTool => ({
     type: "function",
     name: tool.name,
     description: tool.description,
-    inputSchema: tool.inputSchema,
+    inputSchema: isDefined(modalities) ? CodexContentGate.schemaFor(tool, modalities) : tool.inputSchema,
     deferLoading: false
 })
 
-const projectNamespace = (namespace: AgentToolbox): CodexDynamicNamespace => ({
+const projectNamespace = (namespace: AgentToolbox, modalities?: ReadonlyArray<CodexInputModality>): CodexDynamicNamespace => ({
     type: "namespace",
     name: namespace.namespace,
     description: namespace.description,
-    tools: namespace.tools.map(projectTool)
+    tools: namespace.tools.map(tool => projectTool(tool, modalities))
 })
 
 export const projectDynamicTools = (toolboxes: ReadonlyArray<AgentToolbox>): ReadonlyArray<CodexDynamicTool> => {
     validateCodexToolboxes(toolboxes)
-    return toolboxes.map(projectNamespace)
+    return toolboxes.map(toolbox => projectNamespace(toolbox))
 }
 
 export class CodexDynamicTools {
@@ -136,6 +136,6 @@ export class CodexDynamicTools {
         if (!isDefined(modalities)) {return this.tools}
         return this.#toolboxes.map(toolbox => projectNamespace({
             ...toolbox, tools: toolbox.tools.filter(tool => CodexContentGate.fits(tool, modalities))
-        }))
+        }, modalities))
     }
 }

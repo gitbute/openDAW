@@ -1155,6 +1155,35 @@ describe("CodexSession", () => {
         }
     })
 
+    it("offers properties that need audio only to models that accept audio", async () => {
+        const transport = new FakeTransport()
+        installServer(transport)
+        withModels(transport, [modelEntry("hearing", true, ["text", "image", "audio"]), modelEntry("deaf", false, ["text", "image"])])
+        const schema: JsonObject = {
+            type: "object", additionalProperties: false, required: ["bars", "hear"],
+            properties: {bars: {type: "integer"}, hear: {type: "boolean"}}
+        }
+        const listen: AgentTool = {...agentTool("listen", async () => AgentToolResult.text("ok"), schema), requiresFor: {hear: ["audio"]}}
+        const session = new CodexSession({rpc: new CodexRpcClient(transport), toolboxes: [toolbox("daw", [listen])]})
+        const offeredSchema = (): JsonValue => {
+            const {params} = requestWithMethod(transport, "thread/start")
+            const [namespace] = CodexJson.isJsonObject(params) && Array.isArray(params.dynamicTools) ? params.dynamicTools : []
+            const [tool] = CodexJson.isJsonObject(namespace) && Array.isArray(namespace.tools) ? namespace.tools : []
+            return CodexJson.isJsonObject(tool) ? tool.inputSchema : null
+        }
+        try {
+            await session.connect()
+            await session.listModels()
+            await session.startThread({model: "deaf"})
+            expect(offeredSchema()).toEqual({type: "object", additionalProperties: false, required: ["bars"], properties: {bars: {type: "integer"}}})
+            await session.closeThread()
+            await session.startThread({model: "hearing"})
+            expect(offeredSchema()).toEqual(schema)
+        } finally {
+            await session.disconnect()
+        }
+    })
+
     it("refuses a tool the active model cannot take without running it, and charges heard audio to the thread", async () => {
         const transport = new FakeTransport()
         installServer(transport)

@@ -5,6 +5,7 @@ export namespace AudioClip {
     // the model's audio input decodes everything to 24 kHz mono (measured), so clips are sent as that
     export const SampleRate = 24_000
     export const BitDepth = 16
+    export const MaxSecondsPerCall = 90
     export const Hearing = "You hear a 24 kHz mono downmix: no stereo image, nothing above about 11 kHz, and absolute pitch "
         + "and key by ear are unreliable (intervals hold). Check stereo, air, sub and notes with listen and inspect_notes."
     export const CodeCell = "From a code cell the result is one string: the JSON, then one data:audio URL per line. Call "
