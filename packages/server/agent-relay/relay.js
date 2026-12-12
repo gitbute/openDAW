@@ -5,6 +5,28 @@ import {RateLimit} from "./rate-limit.js"
 
 const StudioPath = "/agent/studio"
 const McpPath = "/agent/mcp"
+// the studio sends content (text, data URL images and audio) or, before content existed, text
+const dataOf = url => {
+    const comma = typeof url === "string" ? url.indexOf(",") : -1
+    const head = comma < 0 ? "" : url.slice(0, comma)
+    return head.startsWith("data:") && head.endsWith(";base64") ? {mimeType: head.slice(5, -7), data: url.slice(comma + 1)} : null
+}
+const blockOf = item => {
+    if (item?.type === "inputImage") {
+        const image = dataOf(item.imageUrl)
+        return image === null ? null : {type: "image", ...image}
+    }
+    if (item?.type === "inputAudio") {
+        const audio = dataOf(item.audioUrl)
+        return audio === null ? null : {type: "audio", ...audio}
+    }
+    return {type: "text", text: String(item?.text ?? "")}
+}
+const contentOf = message => Array.isArray(message.content)
+    ? message.content.map(blockOf).filter(block => block !== null)
+    : [{type: "text", text: String(message.text ?? "")}]
+const textResult = (text, isError) => ({content: [{type: "text", text}], isError})
+
 const ReplacedCode = 4000
 const fallbackInstructions = "These tools reach an openDAW studio in the browser. If no tools are listed or the studio is not " +
     "connected, ask the user to open openDAW and connect the agent: openDAW menu > Connect Agent. " +
@@ -31,7 +53,7 @@ export const createRelay = ({
     const closeStudio = (studio, code, reason) => {
         studio.pending.forEach(({resolve, timer}) => {
             clearTimeout(timer)
-            resolve({text: "The studio disconnected.", isError: true})
+            resolve(textResult("The studio disconnected.", true))
         })
         studio.pending.clear()
         studio.socket.close(code, reason)
@@ -86,7 +108,7 @@ export const createRelay = ({
                 if (call === undefined) {return}
                 studio.pending.delete(message.id)
                 clearTimeout(call.timer)
-                call.resolve({text: String(message.text), isError: message.isError === true})
+                call.resolve({content: contentOf(message), isError: message.isError === true})
             }
         })
         socket.on("close", () => {
@@ -95,7 +117,7 @@ export const createRelay = ({
             if (studios.get(studio.hash) === studio) {studios.delete(studio.hash)}
             studio.pending.forEach(({resolve, timer}) => {
                 clearTimeout(timer)
-                resolve({text: "The studio disconnected.", isError: true})
+                resolve(textResult("The studio disconnected.", true))
             })
             studio.pending.clear()
             log("studio disconnected")
@@ -104,17 +126,17 @@ export const createRelay = ({
     const callStudio = (hash, name, args) => new Promise(resolve => {
         const studio = studios.get(hash)
         if (studio === undefined) {
-            resolve({text: notConnected, isError: true})
+            resolve(textResult(notConnected, true))
             return
         }
         if (studio.pending.size >= maxPending) {
-            resolve({text: "Too many calls at once, wait for the running ones.", isError: true})
+            resolve(textResult("Too many calls at once, wait for the running ones.", true))
             return
         }
         const id = ++nextId
         const timer = setTimeout(() => {
             studio.pending.delete(id)
-            resolve({text: "The studio did not answer in time.", isError: true})
+            resolve(textResult("The studio did not answer in time.", true))
         }, callTimeout)
         studio.pending.set(id, {resolve, timer})
         studio.socket.send(JSON.stringify({id, kind: "tool", name, arguments: args ?? {}}))
@@ -133,8 +155,7 @@ export const createRelay = ({
             case "tools/list":
                 return {tools: tokens.tools(hash)}
             case "tools/call": {
-                const {text, isError} = await callStudio(hash, params?.name, params?.arguments)
-                return {content: [{type: "text", text}], isError}
+                return callStudio(hash, params?.name, params?.arguments)
             }
             default:
                 throw {code: -32601, message: `Unknown method ${method}`}

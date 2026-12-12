@@ -14,6 +14,28 @@ let initialized = false
 let nextId = 0
 const pending = new Map()
 const send = message => process.stdout.write(`${JSON.stringify(message)}\n`)
+// the studio sends content (text, data URL images and audio) or, before content existed, text
+const dataOf = url => {
+    const comma = typeof url === "string" ? url.indexOf(",") : -1
+    const head = comma < 0 ? "" : url.slice(0, comma)
+    return head.startsWith("data:") && head.endsWith(";base64") ? {mimeType: head.slice(5, -7), data: url.slice(comma + 1)} : null
+}
+const blockOf = item => {
+    if (item?.type === "inputImage") {
+        const image = dataOf(item.imageUrl)
+        return image === null ? null : {type: "image", ...image}
+    }
+    if (item?.type === "inputAudio") {
+        const audio = dataOf(item.audioUrl)
+        return audio === null ? null : {type: "audio", ...audio}
+    }
+    return {type: "text", text: String(item?.text ?? "")}
+}
+const contentOf = message => Array.isArray(message.content)
+    ? message.content.map(blockOf).filter(block => block !== null)
+    : [{type: "text", text: String(message.text ?? "")}]
+const textResult = (text, isError) => ({content: [{type: "text", text}], isError})
+
 const toolsChanged = () => {if (initialized) {send({jsonrpc: "2.0", method: "notifications/tools/list_changed"})}}
 const server = new WebSocketServer({host: "127.0.0.1", port})
 server.on("listening", () => log(`waiting for the studio on ws://127.0.0.1:${port}`))
@@ -32,13 +54,13 @@ server.on("connection", socket => {
         } else if (message.type === "tool-result") {
             const resolve = pending.get(message.id)
             pending.delete(message.id)
-            resolve?.({text: message.text, isError: message.isError})
+            resolve?.({content: contentOf(message), isError: message.isError === true})
         }
     })
     socket.on("close", () => {
         studio = null
         agent = null
-        pending.forEach(resolve => resolve({text: "The studio disconnected.", isError: true}))
+        pending.forEach(resolve => resolve(textResult("The studio disconnected.", true)))
         pending.clear()
         toolsChanged()
         log("studio disconnected")
@@ -46,13 +68,13 @@ server.on("connection", socket => {
 })
 const callTool = ({name, arguments: args}) => new Promise(resolve => {
     if (studio === null) {
-        resolve({text: notConnected, isError: true})
+        resolve(textResult(notConnected, true))
         return
     }
     const id = ++nextId
     pending.set(id, resolve)
     studio.send(JSON.stringify({id, kind: "tool", name, arguments: args ?? {}}))
-}).then(({text, isError}) => ({content: [{type: "text", text}], isError}))
+})
 const handle = async ({method, params}) => {
     switch (method) {
         case "initialize":

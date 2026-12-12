@@ -197,7 +197,7 @@ export class StudioService implements ProjectEnv {
             sample
         }))
         this.codexAgent = new CodexAgentController({
-            createToolboxes: project => AgentToolboxes.create(this, project),
+            createToolboxes: project => AgentToolboxes.create(this, () => project),
             developerInstructions: backend => AgentToolboxes.developerInstructions(this, backend)
         })
         this.#soundfontService = new SoundfontService()

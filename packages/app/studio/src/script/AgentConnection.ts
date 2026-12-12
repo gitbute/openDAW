@@ -22,6 +22,7 @@ import {StudioScriptHost} from "@/script/StudioScriptHost"
 import {AgentTask} from "@/script/AgentTask"
 import {AgentTaskDialog} from "@/script/AgentTaskDialog"
 import {AgentTexts} from "@/script/AgentTexts"
+import {AgentMcp} from "@/agent/AgentMcp"
 
 export type AgentConnectionState = "off" | "waiting" | "connected"
 
@@ -98,9 +99,11 @@ export class AgentConnection {
     #idle: Option<number> = Option.None
     #cancelled: boolean = false
     #apiParts: Option<Promise<ReadonlyArray<string>>> = Option.None
+    readonly #mcp: AgentMcp
 
     constructor(service: StudioService) {
         this.#service = service
+        this.#mcp = new AgentMcp(service)
         this.#state = new DefaultObservableValue<AgentConnectionState>("off")
         this.#mode = new DefaultObservableValue<AgentRelayMode>(readStorage(AgentConnection.ModeKey) === "local" ? "local" : "server")
         this.#token = new MutableObservableOption<AgentToken>()
@@ -144,8 +147,9 @@ export class AgentConnection {
         const server = this.#mode.getValue() === "server"
         const socket = new WebSocket(server ? AgentConnection.ServerUrl : AgentConnection.LocalUrl)
         this.#socket = Option.wrap(socket)
-        const sendAgent = () =>
-            socket.send(JSON.stringify({type: "agent", instructions: AgentTexts.Instructions, tools: AgentTexts.Tools}))
+        const sendAgent = () => this.#mcp.agent(AgentTexts.Tools).then(
+            agent => {if (socket.readyState === WebSocket.OPEN) {socket.send(JSON.stringify({type: "agent", ...agent}))}},
+            error => console.warn("Could not send the agent tools", error))
         socket.onopen = () => {
             if (server) {
                 socket.send(JSON.stringify({type: "hello", token: this.#token.match({none: () => null, some: ({token}) => token})}))
@@ -165,8 +169,10 @@ export class AgentConnection {
                 return
             }
             if (!isToolCall(request)) {return}
-            const {text, isError} = await this.#callTool(request.name, request.arguments)
-            socket.send(JSON.stringify({type: "tool-result", id: request.id, text, isError}))
+            const result = this.#mcp.has(request.name)
+                ? await this.#callOurs(request.name, request.arguments)
+                : await this.#callTool(request.name, request.arguments)
+            socket.send(JSON.stringify({type: "tool-result", id: request.id, ...result}))
         }
         socket.onclose = () => {
             if (this.#socket.unwrapOrNull() !== socket) {return}
@@ -235,6 +241,15 @@ export class AgentConnection {
             default:
                 return failure(`Unknown tool ${name}`)
         }
+    }
+
+    async #callOurs(name: string, args: unknown): Promise<AgentMcp.Result> {
+        if (this.#cancelled) {return AgentMcp.failure(AgentConnection.CancelledMessage)}
+        if (this.#task.isEmpty()) {this.#beginTask(AgentConnection.ReadingTitle)}
+        this.#countCall()
+        const result = await this.#mcp.call(name, args)
+        this.#touch()
+        return result
     }
 
     #beginTask(title: string): void {
