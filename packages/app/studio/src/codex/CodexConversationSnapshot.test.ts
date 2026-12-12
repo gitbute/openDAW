@@ -75,6 +75,15 @@ describe("CodexConversationSnapshot", () => {
         expect(decoded.entries).toEqual([])
     })
 
+    it("keeps the labels of attached audio files and rejects malformed ones", () => {
+        const entry: CodexConversationEntry = {type: "user", id: "user-1", text: "like this", audio: ["song.mp3 · 1:35"]}
+        const snapshot = CodexConversationSnapshot.create(null, [entry])
+        expect(CodexConversationSnapshot.decode(CodexConversationSnapshot.encode(snapshot)).unwrap().entries).toEqual([entry])
+        const decoded = CodexConversationSnapshot.decode(JSON.stringify({version: 1,
+            entries: [{type: "user", id: "u", text: "", audio: [1]}]})).unwrap()
+        expect(decoded.entries).toEqual([])
+    })
+
     it("rejects foreign data and skips malformed entries", () => {
         expect(CodexConversationSnapshot.decode("nope").isEmpty()).toBe(true)
         expect(CodexConversationSnapshot.decode(JSON.stringify({version: 99, entries: []})).isEmpty()).toBe(true)

@@ -150,11 +150,16 @@ export type CodexStartThreadOptions = {
     readonly model?: string
 }
 
-export type CodexStartTurnOptions = {
+export type CodexTurnAttachments = {
+    readonly images?: ReadonlyArray<string>
+    // data:audio URLs, only for models that accept audio
+    readonly audio?: ReadonlyArray<string>
+}
+
+export type CodexStartTurnOptions = CodexTurnAttachments & {
     readonly model?: string
     readonly effort?: string
     readonly summary?: string
-    readonly images?: ReadonlyArray<string>
 }
 
 export type CodexSessionEvent =

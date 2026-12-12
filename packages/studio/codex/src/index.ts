@@ -18,6 +18,7 @@ export type {
     CodexSessionEvent,
     CodexStartThreadOptions,
     CodexStartTurnOptions,
+    CodexTurnAttachments,
     CodexSubagentInfo,
     CodexTurnItem,
     CodexThreadInfo,
@@ -44,6 +45,7 @@ export {AgentToolResult} from "./AgentTool"
 export {AgentToolQueue} from "./AgentToolQueue"
 export type {AgentTool, AgentToolbox, AgentToolContent} from "./AgentTool"
 export {CodexAccount} from "./CodexAccount"
+export {CodexAudioBudget} from "./CodexAudioBudget"
 export {CodexContentGate} from "./CodexContentGate"
 export {CodexJson} from "./CodexJson"
 export {CodexModels} from "./CodexModels"

@@ -204,4 +204,11 @@ describe("Claude tool relay", () => {
             ]
         })
     })
+
+    it("refuses audio attachments without starting a turn", async () => {
+        const {session, events} = await open(link(hub))
+        await expect(session.startTurn("hear this", {audio: ["data:audio/wav;base64,UklGRg=="]})).rejects.toThrow(/does not accept audio/)
+        expect(events.some(event => event.type === "turnStarted")).toBe(false)
+        expect(session.activeTurnId).toBeUndefined()
+    })
 })

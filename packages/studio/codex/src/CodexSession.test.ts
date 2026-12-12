@@ -237,6 +237,28 @@ const withModels = (transport: FakeTransport, models: ReadonlyArray<JsonObject>)
 }
 
 // namespace.tool names the last thread/start offered
+// a WAV data URL whose header makes it last payloadBytes / byteRate seconds
+const wavUrl = (payloadBytes: number, byteRate: number): string => {
+    const bytes = new Uint8Array(44 + payloadBytes)
+    const view = new DataView(bytes.buffer)
+    const tag = (offset: number, value: string) =>
+        Array.from(value).forEach((character, index) => view.setUint8(offset + index, character.charCodeAt(0)))
+    tag(0, "RIFF")
+    view.setUint32(4, 36 + payloadBytes, true)
+    tag(8, "WAVE")
+    tag(12, "fmt ")
+    view.setUint32(16, 16, true)
+    view.setUint16(20, 1, true)
+    view.setUint16(22, 1, true)
+    view.setUint32(24, 24_000, true)
+    view.setUint32(28, byteRate, true)
+    view.setUint16(32, 2, true)
+    view.setUint16(34, 16, true)
+    tag(36, "data")
+    view.setUint32(40, payloadBytes, true)
+    return `data:audio/wav;base64,${Buffer.from(bytes).toString("base64")}`
+}
+
 const offeredTools = (transport: FakeTransport): ReadonlyArray<string> => {
     const {params} = requestWithMethod(transport, "thread/start")
     if (!CodexJson.isJsonObject(params) || !Array.isArray(params.dynamicTools)) {return []}
@@ -631,6 +653,31 @@ describe("CodexSession", () => {
                 {type: "text", text: "Recreate this patch.", text_elements: []},
                 {type: "image", url: pngDataUrl}
             ])
+        } finally {
+            await session.disconnect()
+        }
+    })
+
+    it("sends attached audio as audio input, only on models that accept audio and within the audio budget", async () => {
+        const transport = new FakeTransport()
+        installServer(transport)
+        withModels(transport, [modelEntry("hearing", true, ["text", "image", "audio"]), modelEntry("deaf", false, ["text", "image"])])
+        const session = new CodexSession({rpc: new CodexRpcClient(transport), toolboxes: []})
+        try {
+            await session.connect()
+            await session.listModels()
+            await session.startThread({model: "hearing"})
+            const second = wavUrl(48_000, 48_000)
+            await session.startTurn("Make it sound like this.", {model: "hearing", audio: [second]})
+            expect((requestWithMethod(transport, "turn/start").params as JsonObject).input).toEqual([
+                {type: "text", text: "Make it sound like this.", text_elements: []},
+                {type: "audio", url: second}
+            ])
+            await session.steerTurn("", {audio: [second]})
+            expect((requestWithMethod(transport, "turn/steer").params as JsonObject).input).toEqual([{type: "audio", url: second}])
+            await expect(session.startTurn("Deaf.", {model: "deaf", audio: [second]})).rejects.toThrow(/does not accept audio/)
+            await expect(session.startTurn("Too much.", {model: "hearing", audio: [wavUrl(1_199, 1)]})).rejects.toThrow(/audio budget/)
+            expect(transport.sent.filter(message => isRequest(message) && message.method === "turn/start")).toHaveLength(1)
         } finally {
             await session.disconnect()
         }

@@ -105,6 +105,7 @@ export namespace CodexConversationSnapshot {
             case "user":
                 return isString(value.id)
                     && (!isDefined(value.images) || Array.isArray(value.images) && value.images.every(isString))
+                    && (!isDefined(value.audio) || Array.isArray(value.audio) && value.audio.every(isString))
             case "notice":
                 return isString(value.id)
             case "assistant":

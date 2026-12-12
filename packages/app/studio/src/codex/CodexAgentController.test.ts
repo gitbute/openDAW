@@ -8,6 +8,7 @@ import type {
     CodexStartThreadOptions,
     CodexStartTurnOptions,
     CodexThreadInfo,
+    CodexTurnAttachments,
     Unsubscribe
 } from "@opendaw/studio-codex"
 import type {Project} from "@opendaw/studio-core"
@@ -18,6 +19,7 @@ import type {CodexConversationSnapshot, CodexConversationStore} from "@/codex/Co
 import {CodexModelPreferences} from "@/codex/CodexModelPreferences"
 import {AgentBackend} from "@/codex/AgentBackend"
 import {AgentHandoff} from "@/codex/AgentHandoff"
+import type {CodexAudioInput} from "@/codex/CodexAudioInput"
 
 const accountState: CodexAccountState = {
     account: {type: "chatgpt", email: "producer@example.com", planType: "plus"},
@@ -81,6 +83,7 @@ class FakeSession implements CodexAgentSession {
     readonly events = new Set<(event: CodexSessionEvent) => void>()
     readonly startedTurns: Array<{text: string, options: CodexStartTurnOptions | undefined}> = []
     readonly steered: Array<{text: string, turnId: string | undefined}> = []
+    readonly steeredAttachments: Array<CodexTurnAttachments> = []
     steerFails = false
     readonly startedThreads: Array<CodexStartThreadOptions | undefined> = []
     readonly resumedThreads: Array<string> = []
@@ -176,9 +179,10 @@ class FakeSession implements CodexAgentSession {
         return this.activeTurnId
     }
 
-    async steerTurn(text: string, _images?: ReadonlyArray<string>, turnId?: string): Promise<string> {
+    async steerTurn(text: string, attachments: CodexTurnAttachments = {}, turnId?: string): Promise<string> {
         if (this.steerFails) {throw new Error("no active turn")}
         this.steered.push({text, turnId})
+        this.steeredAttachments.push(attachments)
         return turnId ?? "turn-1"
     }
 
@@ -797,6 +801,33 @@ describe("CodexAgentController", () => {
         expect(controller.queuedImages.getValue()).toEqual([])
         expect(session.startedTurns.at(1)).toMatchObject({text: "", options: {images: ["data:image/png;base64,BBBB"]}})
         expect(await controller.send("   ")).toBe(false)
+        controller.dispose()
+    })
+
+    it("sends attached audio with a note naming the files, only while the model accepts audio", async () => {
+        const hearing: CodexModel = {...availableModels[0], inputModalities: ["text", "image", "audio"]}
+        const {controller, session} = controllerWithSession([hearing, availableModels[1]])
+        await controller.ensureConnected()
+        expect(controller.acceptsAudio()).toBe(true)
+        const clip: CodexAudioInput.Attachment = {name: "reference.wav", seconds: 12.5, trimmed: false, url: "data:audio/wav;base64,AAAA"}
+        expect(await controller.send("Make it sound like this", [], [clip])).toBe(true)
+        await tick()
+        expect(session.startedTurns[0].options?.audio).toEqual([clip.url])
+        expect(session.startedTurns[0].options?.images).toBeUndefined()
+        expect(session.startedTurns[0].text.startsWith(
+            "Make it sound like this\n\n[The user attached an audio file, in this order: 1. reference.wav · 12.5 s.")).toBe(true)
+        expect(controller.conversation.getValue().at(0))
+            .toEqual({type: "user", id: "user-1", text: "Make it sound like this", audio: ["reference.wav · 12.5 s"]})
+        expect(await controller.send("", [], [clip])).toBe(true)
+        expect(controller.queuedAudio.getValue()).toEqual([clip])
+        expect(await controller.steerQueued()).toBe(true)
+        expect(session.steeredAttachments.at(-1)).toEqual({images: [], audio: [clip.url]})
+        expect(controller.queuedAudio.getValue()).toEqual([])
+        controller.selectedModel.wrap("model-beta")
+        expect(controller.acceptsAudio()).toBe(false)
+        expect(await controller.send("hear this", [], [clip])).toBe(false)
+        expect(controller.error.unwrapOrNull()?.message).toMatch(/does not accept audio/)
+        expect(controller.queuedMessage.isEmpty()).toBe(true)
         controller.dispose()
     })
 

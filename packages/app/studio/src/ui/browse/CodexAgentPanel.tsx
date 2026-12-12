@@ -27,6 +27,7 @@ import {MenuButton} from "@/ui/components/MenuButton"
 import {installScrollbars} from "@/ui/components/Scrollbars"
 import {Dialogs} from "@/ui/components/dialogs"
 import {CodexImageInput} from "@/codex/CodexImageInput"
+import {CodexAudioInput} from "@/codex/CodexAudioInput"
 import {AgentBackend} from "@/codex/AgentBackend"
 import {ClaudeLoginHint} from "@opendaw/studio-claude"
 
@@ -247,14 +248,18 @@ const createMessageView = (entry: CodexMessageEntry): View<CodexMessageEntry> =>
     switch (entry.type) {
         case "user": {
             const thumbs: HTMLElement = <div className="thumbs hidden"/>
+            const audioFiles: HTMLElement = <div className="audio-files hidden"/>
             const text: HTMLElement = <div className="text"/>
             let imageCount = -1
             return {
-                element: <div className="message user"><div className="bubble">{thumbs}{text}</div></div>,
+                element: <div className="message user"><div className="bubble">{thumbs}{audioFiles}{text}</div></div>,
                 update: next => {
                     if (next.type !== "user") {return}
                     text.textContent = next.text
                     text.classList.toggle("hidden", next.text.length === 0)
+                    const audio = next.audio ?? []
+                    audioFiles.replaceChildren(...audio.map(label => <div className="audio-file">{label}</div>))
+                    audioFiles.classList.toggle("hidden", audio.length === 0)
                     const images = next.images ?? []
                     if (images.length === imageCount) {return}
                     imageCount = images.length
@@ -476,6 +481,14 @@ export const CodexAgentPanel = ({lifecycle, service}: Construct) => {
         <div className="queued hidden"><span className="queued-label">Queued</span>{queuedText}{queuedSteer}{queuedCancel}</div>
     )
     const attachments: HTMLElement = <div className="attachments hidden"/>
+    const composer: HTMLElement = (
+        <div className="composer">
+            {queued}
+            {attachments}
+            <div className="input-box">{textArea}{sendButton}</div>
+            {hint}
+        </div>
+    )
     const element: HTMLElement = (
         <div className={className}>
             <header className="bar">{status}{backendButton}{modelButton}{menuButton}</header>
@@ -486,12 +499,7 @@ export const CodexAgentPanel = ({lifecycle, service}: Construct) => {
                 {errorBanner}
                 {latestButton}
             </div>
-            <div className="composer">
-                {queued}
-                {attachments}
-                <div className="input-box">{textArea}{sendButton}</div>
-                {hint}
-            </div>
+            {composer}
         </div>
     )
     const scrollMetrics = () => ({
@@ -509,7 +517,8 @@ export const CodexAgentPanel = ({lifecycle, service}: Construct) => {
     }
     const canSend = () => panelState() === "ready" && isDefined(controller.selectedModel.unwrapOrNull())
     let pendingImages: ReadonlyArray<string> = []
-    const hasInput = () => textArea.value.trim().length > 0 || pendingImages.length > 0
+    let pendingAudio: ReadonlyArray<CodexAudioInput.Attachment> = []
+    const hasInput = () => textArea.value.trim().length > 0 || pendingImages.length > 0 || pendingAudio.length > 0
     const updateComposer = () => {
         const state = panelState()
         const running = turnRunning()
@@ -524,7 +533,8 @@ export const CodexAgentPanel = ({lifecycle, service}: Construct) => {
             ` · last turn ${isDefined(costUsd) ? `$${costUsd.toFixed(3)}, ` : ""}${formatTokens(inputTokens + cacheReadTokens)} in, ${formatTokens(outputTokens)} out`
             + (isDefined(sessionCostUsd) ? ` · session $${sessionCostUsd.toFixed(2)}` : ""), "")
         hint.textContent = running ? `${label()} is working… Enter queues your message · Stop interrupts`
-            : state === "ready" ? `Enter to send · Shift+Enter for a new line · Ctrl+V pastes images${usage}` : ""
+            : state === "ready" ? `Enter to send · Shift+Enter for a new line · Ctrl+V pastes images${
+                controller.acceptsAudio() ? " · drop audio files to let it listen" : ""}${usage}` : ""
         hint.classList.toggle("working", running)
     }
     const updateGate = () => {
@@ -625,7 +635,9 @@ export const CodexAgentPanel = ({lifecycle, service}: Construct) => {
         const text = controller.queuedMessage.unwrapOrNull()
         const count = controller.queuedImages.getValue().length
         const images = count === 0 ? "" : `[${count} image${count === 1 ? "" : "s"}] `
-        queuedText.textContent = `${images}${text ?? ""}`
+        const audioCount = controller.queuedAudio.getValue().length
+        const audio = audioCount === 0 ? "" : `[${audioCount} audio file${audioCount === 1 ? "" : "s"}] `
+        queuedText.textContent = `${images}${audio}${text ?? ""}`
         queued.title = text ?? ""
         queued.classList.toggle("hidden", !isDefined(text))
     }
@@ -636,8 +648,43 @@ export const CodexAgentPanel = ({lifecycle, service}: Construct) => {
             const remove: HTMLButtonElement = <button className="remove" type="button" title="Remove image">×</button>
             remove.onclick = () => setPendingImages(pendingImages.toSpliced(index, 1))
             return <div className="attachment">{image}{remove}</div>
+        }), ...pendingAudio.map((attachment, index) => {
+            const remove: HTMLButtonElement = <button className="remove" type="button" title="Remove audio file">×</button>
+            remove.onclick = () => setPendingAudio(pendingAudio.toSpliced(index, 1))
+            return (
+                <div className="attachment audio" title={CodexAudioInput.label(attachment)}>
+                    <Icon symbol={IconSymbol.Waveform}/><span>{CodexAudioInput.label(attachment)}</span>{remove}
+                </div>
+            )
         }))
-        attachments.classList.toggle("hidden", pendingImages.length === 0)
+        attachments.classList.toggle("hidden", pendingImages.length === 0 && pendingAudio.length === 0)
+    }
+    const setPendingAudio = (audio: ReadonlyArray<CodexAudioInput.Attachment>) => {
+        pendingAudio = audio.slice(0, CodexAudioInput.MaxFiles)
+        renderAttachments()
+        updateComposer()
+    }
+    const attachAudio = async (files: ReadonlyArray<File>) => {
+        if (files.length === 0) {return}
+        if (!controller.acceptsAudio()) {
+            const listening = controller.models.getValue()
+                .filter(model => model.inputModalities.includes("audio")).map(model => model.displayName)
+            await Dialogs.info({
+                headline: "This model cannot listen",
+                message: listening.length === 0
+                    ? "None of the available models accepts audio files."
+                    : `Pick a model that accepts audio to send audio files: ${listening.join(", ")}.`
+            })
+            return
+        }
+        const room = Math.max(0, CodexAudioInput.MaxFiles - pendingAudio.length)
+        const results = await Promise.all(files.slice(0, room).map(file => Promises.tryCatch(CodexAudioInput.encode(file))))
+        const failed = results.flatMap((result, index) => result.status === "rejected" ? [files[index].name] : [])
+        if (failed.length > 0) {
+            await Dialogs.info({headline: "Could not read audio", message: `The browser could not decode ${failed.join(", ")}.`})
+        }
+        const attached = results.flatMap(result => result.status === "resolved" ? [result.value] : [])
+        if (attached.length > 0) {setPendingAudio([...pendingAudio, ...attached])}
     }
     const setPendingImages = (images: ReadonlyArray<string>) => {
         pendingImages = images.slice(0, CodexImageInput.MaxImages)
@@ -658,10 +705,11 @@ export const CodexAgentPanel = ({lifecycle, service}: Construct) => {
         }
         if (!canSend() || !hasInput()) {return}
         const text = textArea.value.trim().length === 0 ? "" : textArea.value
-        const accepted = await controller.send(text, pendingImages)
+        const accepted = await controller.send(text, pendingImages, pendingAudio)
         if (accepted) {
             textArea.value = ""
             setPendingImages([])
+            setPendingAudio([])
             autoGrow()
             scrollToLatest()
         }
@@ -685,9 +733,11 @@ export const CodexAgentPanel = ({lifecycle, service}: Construct) => {
     queuedSteer.onclick = () => void controller.steerQueued()
     queuedCancel.onclick = () => {
         const images = controller.queuedImages.getValue()
+        const audio = controller.queuedAudio.getValue()
         const text = controller.cancelQueued()
         if (!isDefined(text) || hasInput()) {return}
         setPendingImages(images)
+        setPendingAudio(audio)
         textArea.value = text
         autoGrow()
         updateComposer()
@@ -710,6 +760,7 @@ export const CodexAgentPanel = ({lifecycle, service}: Construct) => {
         controller.error.catchupAndSubscribe(updateError),
         controller.queuedMessage.catchupAndSubscribe(updateQueued),
         controller.queuedImages.subscribe(updateQueued),
+        controller.queuedAudio.subscribe(updateQueued),
         controller.conversation.catchupAndSubscribe(updateTranscript),
         Events.subscribe(transcript, "scroll", () => {
             followState.onScroll(scrollMetrics())
@@ -721,9 +772,30 @@ export const CodexAgentPanel = ({lifecycle, service}: Construct) => {
         }),
         Events.subscribe(textArea, "paste", (event: ClipboardEvent) => {
             const files = CodexImageInput.filesOf(event.clipboardData)
-            if (files.length === 0 || (event.clipboardData?.getData("text/plain") ?? "").length > 0) {return}
+            const audio = CodexAudioInput.filesOf(event.clipboardData)
+            if (files.length + audio.length === 0 || (event.clipboardData?.getData("text/plain") ?? "").length > 0) {return}
             event.preventDefault()
             void attachImages(files)
+            void attachAudio(audio)
+        }),
+        Events.subscribe(composer, "dragover", (event: DragEvent) => {
+            if (panelState() !== "ready" || !(event.dataTransfer?.types.includes("Files") ?? false)) {return}
+            event.preventDefault()
+            composer.classList.add("dragging")
+        }),
+        Events.subscribe(composer, "dragleave", (event: DragEvent) => {
+            if (event.relatedTarget instanceof Node && composer.contains(event.relatedTarget)) {return}
+            composer.classList.remove("dragging")
+        }),
+        Events.subscribe(composer, "drop", (event: DragEvent) => {
+            composer.classList.remove("dragging")
+            const images = CodexImageInput.filesOf(event.dataTransfer)
+            const audio = CodexAudioInput.filesOf(event.dataTransfer)
+            if (panelState() !== "ready" || images.length + audio.length === 0) {return}
+            event.preventDefault()
+            event.stopPropagation()
+            void attachImages(images)
+            void attachAudio(audio)
         }),
         Events.subscribe(textArea, "keydown", (event: KeyboardEvent) => {
             if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {

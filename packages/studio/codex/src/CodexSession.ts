@@ -26,6 +26,7 @@ import type {
     CodexSessionEvent,
     CodexStartThreadOptions,
     CodexStartTurnOptions,
+    CodexTurnAttachments,
     CodexSubagentInfo,
     CodexTurnItem,
     CodexThreadInfo,
@@ -337,10 +338,7 @@ export class CodexSession {
         const threadId = this.#requireThread()
         const result = await this.#rpc.request("turn/start", {
             threadId,
-            input: [
-                ...(text.length > 0 || !isDefined(options.images) ? [{type: "text", text, text_elements: []}] : []),
-                ...(options.images ?? []).map(url => ({type: "image", url}))
-            ],
+            input: this.#turnInput(threadId, text, options, options.model ?? this.#activeModel),
             ...(isDefined(options.model) ? {model: options.model} : {}),
             ...(isDefined(options.effort) ? {effort: options.effort} : {}),
             ...(isDefined(options.summary) ? {summary: options.summary} : {})
@@ -352,16 +350,14 @@ export class CodexSession {
     }
 
     // adds input to the running turn instead of waiting for it to end
-    async steerTurn(text: string, images: ReadonlyArray<string> = [], expectedTurnId: string = this.#activeTurnId ?? ""): Promise<string> {
+    async steerTurn(text: string, attachments: CodexTurnAttachments = {},
+                    expectedTurnId: string = this.#activeTurnId ?? ""): Promise<string> {
         const threadId = this.#requireThread()
         if (expectedTurnId.length === 0) {throw new Error("An active turn id is required to steer a turn")}
         const result = await this.#rpc.request("turn/steer", {
             threadId,
             expectedTurnId,
-            input: [
-                ...(text.length > 0 || images.length === 0 ? [{type: "text", text, text_elements: []}] : []),
-                ...images.map(url => ({type: "image", url}))
-            ]
+            input: this.#turnInput(threadId, text, attachments, this.#activeModel)
         })
         return stringAt(asRecord(result, "turn/steer response"), "turnId", "turn/steer response")
     }
@@ -419,6 +415,27 @@ export class CodexSession {
     }
 
     #activeModelInfo(): Optional<CodexModel> {return this.#modelInfo(this.#activeModel)}
+
+    #turnInput(threadId: string, text: string, {images = [], audio = []}: CodexTurnAttachments,
+               model: Optional<string>): ReadonlyArray<JsonObject> {
+        if (audio.length > 0) {
+            const modalities = this.#modelInfo(model)?.inputModalities
+            if (isDefined(modalities) && !modalities.includes("audio")) {
+                throw new Error(`The model ${model ?? ""} does not accept audio. Pick a model that does to send audio files.`)
+            }
+            if (!this.#audioBudget.chargeInput(threadId, audio)) {
+                const used = (this.#audioBudget.used(threadId) / 60).toFixed(1)
+                const limit = CodexAudioBudget.LimitSeconds / 60
+                throw new Error(`The audio would exceed this conversation's ${limit} min audio budget (${used} min heard). `
+                    + "Send a shorter excerpt or start a new conversation.")
+            }
+        }
+        return [
+            ...(text.length > 0 || images.length + audio.length === 0 ? [{type: "text", text, text_elements: []}] : []),
+            ...images.map(url => ({type: "image", url})),
+            ...audio.map(url => ({type: "audio", url}))
+        ]
+    }
 
     #gate(result: AgentToolResult, threadId: Optional<string>): AgentToolResult {
         const model = this.#activeModelInfo()

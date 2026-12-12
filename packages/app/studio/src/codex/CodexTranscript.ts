@@ -16,7 +16,8 @@ const jsonBlock = (value: JsonValue): string => {
 
 const userText = (entry: Extract<CodexConversationEntry, {type: "user"}>): Array<string> => {
     const count = entry.images?.length ?? 0
-    return count === 0 ? [entry.text] : [`[${count} image${count === 1 ? "" : "s"}]`, entry.text]
+    const audio = (entry.audio ?? []).map(label => `[audio: ${label}]`)
+    return [...(count === 0 ? [] : [`[${count} image${count === 1 ? "" : "s"}]`]), ...audio, entry.text]
 }
 
 const itemIdentifiers = (itemId: string, turnId: string): Array<string> => [

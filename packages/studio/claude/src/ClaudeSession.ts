@@ -11,6 +11,7 @@ import type {
     CodexSessionEvent,
     CodexStartThreadOptions,
     CodexStartTurnOptions,
+    CodexTurnAttachments,
     CodexThreadInfo,
     CodexTraceSink,
     JsonObject,
@@ -165,11 +166,11 @@ export class ClaudeSession {
 
     async startTurn(text: string, options: CodexStartTurnOptions = {}): Promise<string> {
         const threadId = this.#requireThread()
+        const content = this.#content(text, options)
         if (isDefined(options.model)) {this.#model = options.model}
         const turnId = this.#beginTurn()
         const sent = await this.#request({
-            type: "send", threadId, content: this.#content(text, options.images ?? []),
-            model: this.#model, effort: options.effort ?? null
+            type: "send", threadId, content, model: this.#model, effort: options.effort ?? null
         }).then(() => null, (error: unknown) => CodexJson.asError(error))
         if (isDefined(sent)) {
             if (this.#activeTurnId === turnId) {this.#activeTurnId = undefined}
@@ -178,10 +179,11 @@ export class ClaudeSession {
         return turnId
     }
 
-    async steerTurn(text: string, images: ReadonlyArray<string> = [], expectedTurnId: string = this.#activeTurnId ?? ""): Promise<string> {
+    async steerTurn(text: string, attachments: CodexTurnAttachments = {},
+                    expectedTurnId: string = this.#activeTurnId ?? ""): Promise<string> {
         const threadId = this.#requireThread()
         if (expectedTurnId.length === 0) {throw new Error("An active turn id is required to steer a turn")}
-        await this.#request({type: "send", threadId, content: this.#content(text, images), model: this.#model, effort: null})
+        await this.#request({type: "send", threadId, content: this.#content(text, attachments), model: this.#model, effort: null})
         return expectedTurnId
     }
 
@@ -201,7 +203,8 @@ export class ClaudeSession {
         return {model: this.#model, effort: null, instructions: this.#instructions, tools}
     }
 
-    #content(text: string, images: ReadonlyArray<string>): ReadonlyArray<ClaudeInputBlock> {
+    #content(text: string, {images = [], audio = []}: CodexTurnAttachments): ReadonlyArray<ClaudeInputBlock> {
+        if (audio.length > 0) {throw new Error("Claude does not accept audio. Pick a model that does to send audio files.")}
         const blocks: Array<ClaudeInputBlock> = images.flatMap(url => ClaudeProtocol.dataUrlImage(url).match({
             none: (): ReadonlyArray<ClaudeInputBlock> => [],
             some: ({mediaType, data}): ReadonlyArray<ClaudeInputBlock> => [{type: "image", mediaType, data}]

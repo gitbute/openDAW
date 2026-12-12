@@ -87,14 +87,21 @@ more, so it is not built. Instead the clips are sent as what the model hears any
    `beats: {start, length}` in quarter notes inside `bars`, `preRoll` (default 1 bar rendered before the range and
    cut off), `reference` + `referenceAt` (an imported sample cut to the clip's length, both clips loudness-matched to
    the quieter one, gains in `clips`). `mono` was dropped: the model hears mono anyway.
-4. Dropped audio files in the chat as user input (`localAudio`), next to images in `CodexImageInput`.
+4. Audio files in the chat (built): drop (or paste) audio files on the composer while the selected model accepts
+   audio. `CodexAudioInput` decodes them in the browser (`OfflineAudioContext` at 24 kHz), keeps the first 3 min,
+   at most 4 files, and encodes them with `AudioClip`. They go out as `{type: "audio", url}` user input
+   (`CodexTurnAttachments.audio` on `startTurn` and `steerTurn`), after the text, which gets a note naming the
+   files in order. `CodexSession` refuses audio for a model without audio input and charges it to the thread's
+   budget (`chargeInput`), refusing what would exceed it; the Claude backend refuses audio. The conversation keeps
+   only the labels ("song.mp3 · 1:35"), not the audio. A model without audio input gets a dialog naming the
+   models that can listen.
 5. Format and budget (measured above): 24 kHz mono WAV from `AudioClip` (downmix, windowed-sinc resampler),
    a budget in seconds read from the WAV header, the hearing limits in the descriptions. Opus is not needed.
 
 ## Known limits
 
 - A resumed thread starts its budget at 0 although its history may already hold audio; Codex replays it.
-- The budget counts only tool results, not audio the user attaches (not possible yet).
+- Audio the user attaches is charged when it is sent, also if the turn then fails.
 
 ## Acceptance test
 
@@ -104,3 +111,6 @@ more, so it is not built. Instead the clips are sent as what the model hears any
 3. Start on Astra, switch to Sol for a turn, ask for `hear`: the call fails with the "needs audio input" message
    and renders nothing.
 4. Claude backend: `hear` is not offered.
+5. Astra: drop a WAV on the composer: a chip with name and length appears, the hint mentions audio; send it:
+   the model describes the file (checked 2026-12-12 with a 2 s 220 Hz sine: "a steady, pure sine-wave tone at a
+   constant pitch and volume for two seconds"). On Sol, a drop opens the "This model cannot listen" dialog.

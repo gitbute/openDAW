@@ -9,6 +9,7 @@ import type {
     CodexSessionEvent,
     CodexStartThreadOptions,
     CodexStartTurnOptions,
+    CodexTurnAttachments,
     CodexThreadInfo,
     CodexTurnItem,
     CodexTraceEvent,
@@ -33,6 +34,7 @@ import {CodexConversationSnapshot, CodexConversationStore} from "./CodexConversa
 import {CodexModelPreferences} from "./CodexModelPreferences"
 import {AgentBackend, AgentBackendStore} from "./AgentBackend"
 import {AgentHandoff} from "./AgentHandoff"
+import {CodexAudioInput} from "./CodexAudioInput"
 
 export type CodexConversationEntry =
     | {
@@ -40,6 +42,8 @@ export type CodexConversationEntry =
         readonly id: string
         readonly text: string
         readonly images?: ReadonlyArray<string>
+        // labels of attached audio files, the audio itself is not kept
+        readonly audio?: ReadonlyArray<string>
     }
     | {
         readonly type: "assistant"
@@ -97,7 +101,7 @@ export type CodexAgentSession = {
     closeThread(): Promise<void>
     startTurn(text: string, options?: CodexStartTurnOptions): Promise<string>
     interruptTurn(turnId?: string): Promise<void>
-    steerTurn(text: string, images?: ReadonlyArray<string>, turnId?: string): Promise<string>
+    steerTurn(text: string, attachments?: CodexTurnAttachments, turnId?: string): Promise<string>
 }
 
 export type CodexAgentSessionFactory = (project: Project, traceSink: CodexTraceSink) => CodexAgentSession
@@ -169,6 +173,12 @@ const isActivityItem = (item: CodexTurnItem): boolean =>
 
 const isAuthenticated = (account: CodexAccountState): boolean => isDefined(account.account)
 
+const userEntry = (id: string, text: string, images: ReadonlyArray<string>,
+                   audio: ReadonlyArray<CodexAudioInput.Attachment>): CodexConversationEntry => ({
+    type: "user", id, text, ...(images.length > 0 ? {images} : {}),
+    ...(audio.length > 0 ? {audio: audio.map(attachment => CodexAudioInput.label(attachment))} : {})
+})
+
 const defaultAppServerUrl = (): string => {
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:"
     return `${protocol}//${window.location.host}/codex-app-server`
@@ -197,6 +207,7 @@ export class CodexAgentController {
     readonly loginPending = new DefaultObservableValue(false)
     readonly queuedMessage = new MutableObservableOption<string>()
     readonly queuedImages = new DefaultObservableValue<ReadonlyArray<string>>([])
+    readonly queuedAudio = new DefaultObservableValue<ReadonlyArray<CodexAudioInput.Attachment>>([])
 
     readonly #factories: Record<AgentBackend, CodexAgentSessionFactory>
     readonly #instructions: Optional<(backend: AgentBackend) => Promise<string>>
@@ -330,6 +341,7 @@ export class CodexAgentController {
     async newConversation(): Promise<void> {
         this.queuedMessage.clear()
         this.queuedImages.setValue([])
+        this.queuedAudio.setValue([])
         if (this.turnRunning.getValue()) {await this.interrupt()}
         const session = this.#session
         const threadId = session?.threadId ?? this.#lastThreadId
@@ -419,12 +431,18 @@ export class CodexAgentController {
     }
 
     // While a turn runs the message is queued and sent once the turn ends.
-    async send(text: string, images: ReadonlyArray<string> = []): Promise<boolean> {
-        if (text.trim().length === 0 && images.length === 0) {return false}
+    async send(text: string, images: ReadonlyArray<string> = [],
+               audio: ReadonlyArray<CodexAudioInput.Attachment> = []): Promise<boolean> {
+        if (text.trim().length === 0 && images.length === 0 && audio.length === 0) {return false}
+        if (audio.length > 0 && !this.acceptsAudio()) {
+            this.#setError("turn", new Error("The selected model does not accept audio. Pick one that does to send audio files."))
+            return false
+        }
         if (this.turnRunning.getValue()) {
             this.queuedMessage.wrap(this.queuedMessage.mapOr(queued =>
                 queued.length === 0 ? text : text.length === 0 ? queued : `${queued}\n\n${text}`, text))
             if (images.length > 0) {this.queuedImages.setValue([...this.queuedImages.getValue(), ...images])}
+            if (audio.length > 0) {this.queuedAudio.setValue([...this.queuedAudio.getValue(), ...audio])}
             return true
         }
         const session = this.#session
@@ -444,11 +462,11 @@ export class CodexAgentController {
         const handoffFrom = this.#lastBackend
         const prompt = isDefined(handoffFrom) && handoffFrom !== backend && this.conversation.getValue().length > 0
             ? AgentHandoff.prefix(this.conversation.getValue(), handoffFrom, text) : text
-        this.#appendConversation({type: "user", id: userId, text, ...(images.length > 0 ? {images} : {})})
+        this.#appendConversation(userEntry(userId, text, images, audio))
         const serial = ++this.#turnSerial
         this.turnRunning.setValue(true)
-        const started = await Promises.tryCatch(
-            this.#startTurn(generation, session, userId, prompt, images, model, effort))
+        const started = await Promises.tryCatch(this.#startTurn(generation, session, userId,
+            CodexAudioInput.prompt(prompt, audio), {images, audio: audio.map(attachment => attachment.url)}, model, effort))
         if (started.status === "resolved" && this.#isCurrent(generation, session)) {this.#lastBackend = backend}
         if (started.status === "rejected" && this.#isCurrent(generation, session) && serial === this.#turnSerial) {
             this.turnRunning.setValue(false)
@@ -482,11 +500,14 @@ export class CodexAgentController {
         const text = this.queuedMessage.unwrapOrNull()
         if (!isDefined(session) || !isDefined(turnId) || !isDefined(text) || !this.turnRunning.getValue()) {return false}
         const images = this.queuedImages.getValue()
+        const audio = this.queuedAudio.getValue()
         this.queuedMessage.clear()
         this.queuedImages.setValue([])
-        this.#appendConversation({type: "user", id: `user-${++this.#messageNumber}`, text, ...(images.length > 0 ? {images} : {})})
+        this.queuedAudio.setValue([])
+        this.#appendConversation(userEntry(`user-${++this.#messageNumber}`, text, images, audio))
         const generation = this.#generation
-        const steered = await Promises.tryCatch(session.steerTurn(text, images, turnId))
+        const steered = await Promises.tryCatch(session.steerTurn(CodexAudioInput.prompt(text, audio),
+            {images, audio: audio.map(attachment => attachment.url)}, turnId))
         if (steered.status === "rejected" && this.#isCurrent(generation, session)) {this.#setError("turn", steered.error)}
         return steered.status === "resolved"
     }
@@ -495,7 +516,13 @@ export class CodexAgentController {
         const text = this.queuedMessage.unwrapOrUndefined()
         this.queuedMessage.clear()
         this.queuedImages.setValue([])
+        this.queuedAudio.setValue([])
         return text
+    }
+
+    acceptsAudio(): boolean {
+        const model = this.models.getValue().find(entry => this.selectedModel.contains(entry.model))
+        return isDefined(model) && model.inputModalities.includes("audio")
     }
 
     cancelLogin(): void {this.loginPending.setValue(false)}
@@ -559,12 +586,15 @@ export class CodexAgentController {
         const text = this.queuedMessage.unwrapOrNull()
         if (!isDefined(text)) {return}
         const images = this.queuedImages.getValue()
+        const audio = this.queuedAudio.getValue()
         this.queuedMessage.clear()
         this.queuedImages.setValue([])
-        void this.send(text, images).then(accepted => {
+        this.queuedAudio.setValue([])
+        void this.send(text, images, audio).then(accepted => {
             if (accepted || !this.queuedMessage.isEmpty()) {return}
             this.queuedMessage.wrap(text)
             this.queuedImages.setValue(images)
+            this.queuedAudio.setValue(audio)
         })
     }
 
@@ -583,11 +613,13 @@ export class CodexAgentController {
     }
 
     async #startTurn(generation: number, session: CodexAgentSession, userId: string, text: string,
-                     images: ReadonlyArray<string>, model: string, effort: Nullable<string>): Promise<void> {
+                     attachments: CodexTurnAttachments, model: string, effort: Nullable<string>): Promise<void> {
         if (!isDefined(session.threadId)) {await this.#openThread(generation, session, userId, model)}
         if (!this.#isCurrent(generation, session)) {return}
         const options: CodexStartTurnOptions = {
-            model, summary: "auto", ...(isDefined(effort) ? {effort} : {}), ...(images.length > 0 ? {images} : {})
+            model, summary: "auto", ...(isDefined(effort) ? {effort} : {}),
+            ...(isDefined(attachments.images) && attachments.images.length > 0 ? {images: attachments.images} : {}),
+            ...(isDefined(attachments.audio) && attachments.audio.length > 0 ? {audio: attachments.audio} : {})
         }
         const turnId = await session.startTurn(text, options)
         if (this.#isCurrent(generation, session)) {this.activeTurnId.wrap(turnId)}
@@ -919,6 +951,7 @@ export class CodexAgentController {
     #resetConnectionState(): void {
         this.queuedMessage.clear()
         this.queuedImages.setValue([])
+        this.queuedAudio.setValue([])
         this.connectionState.setValue("disconnected")
         this.appServerUsable.setValue(false)
         this.account.setValue(emptyAccountState)
