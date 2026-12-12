@@ -12,6 +12,8 @@ const relay = createRelay({
             "https://localhost:8084", "https://localhost:8085", "https://localhost:8086", "https://localhost:8087",
             "https://localhost:8088", "https://localhost:8089"]
         : ["https://opendaw.studio", "https://dev.opendaw.studio"],
+    // a dev server on the LAN carries audio clips and long renders
+    ...(isDev ? {maxMessage: 64 * 1024 * 1024, callTimeout: 10 * 60_000} : {}),
     log: message => console.log(message)
 })
 relay.listen().then(port => console.log(`agent relay on 127.0.0.1:${port} (${isDev ? "development" : "production"})`))

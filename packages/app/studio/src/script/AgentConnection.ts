@@ -77,8 +77,11 @@ const describe = (vertex: Vertex): AgentObject =>
 
 export class AgentConnection {
     static readonly LocalUrl = "ws://127.0.0.1:8790"
-    static readonly ServerUrl = Browser.isLocalHost() ? "ws://127.0.0.1:8791/agent/studio" : "wss://live.opendaw.studio/agent/studio"
-    static readonly ServerMcpUrl = Browser.isLocalHost() ? "http://127.0.0.1:8791/agent/mcp" : "https://live.opendaw.studio/agent/mcp"
+    // a self-hosted dev server runs its own relay under /agent, reachable for every tab on the LAN
+    static readonly ServerUrl = import.meta.env.SELF_HOSTED ? `wss://${window.location.host}/agent/studio`
+        : Browser.isLocalHost() ? "ws://127.0.0.1:8791/agent/studio" : "wss://live.opendaw.studio/agent/studio"
+    static readonly ServerMcpUrl = import.meta.env.SELF_HOSTED ? `https://${window.location.host}/agent/mcp`
+        : Browser.isLocalHost() ? "http://127.0.0.1:8791/agent/mcp" : "https://live.opendaw.studio/agent/mcp"
     static readonly TokenKey = "agent-relay-token"
     static readonly ModeKey = "agent-relay-mode"
     static readonly RetryMillis = 2000

@@ -36,7 +36,7 @@ const notConnected = "No studio is connected with this token. Ask the user to op
 export const createRelay = ({
                                 host = "127.0.0.1", port = 8790, tokenFile = null, origins,
                                 tokenTtl = 30 * 24 * 60 * 60 * 1000, callTimeout = 60_000, maxPending = 8,
-                                maxBody = 1024 * 1024, helloTimeout = 10_000, now = Date.now,
+                                maxBody = 1024 * 1024, maxMessage = 4 * 1024 * 1024, helloTimeout = 10_000, now = Date.now,
                                 failureLimit = 10, failureWindow = 60_000, blockDuration = 10 * 60_000, log = () => {}
                             }) => {
     const tokens = new TokenStore({file: tokenFile, ttl: tokenTtl, now})
@@ -69,7 +69,7 @@ export const createRelay = ({
     }
     const sendToken = (socket, hash, token) =>
         socket.send(JSON.stringify({type: "token", token, expires: tokens.expires(hash)}))
-    const wss = new WebSocketServer({noServer: true, maxPayload: 4 * 1024 * 1024})
+    const wss = new WebSocketServer({noServer: true, maxPayload: maxMessage})
     wss.on("connection", socket => {
         let studio = null
         const hello = setTimeout(() => socket.close(1008, "No hello"), helloTimeout)

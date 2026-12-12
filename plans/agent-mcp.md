@@ -1,8 +1,16 @@
 # Agent v3 over MCP: our toolset through upstream's Connect Agent
 
 **Status (2026-12-12):** steps 1 to 3 built (`agent/AgentMcp.ts`, `AgentConnection`, both relays, the `mcp`
-instructions), steps 0, 4 and the acceptance test open. Decided: the local relay, not the hosted one, and not upstream
-for now.
+instructions), steps 0, 4 and the acceptance test open. Decided: the hosted relay, run by our own dev server (not
+upstream's live.opendaw.studio for now), so everyone on the LAN connects an agent to their own tab with one URL.
+
+The self-hosted dev server (`SELF_HOSTED`, certs present) starts `packages/server/agent-relay` on 127.0.0.1:8791 next
+to the room server and proxies `/agent/` to it (the origin is set to the relay's dev origin, `xfwd` keeps the client
+addresses for the rate limit). The studio then uses `wss://<page host>/agent/studio`, and the Connect Agent dialog
+shows `https://<page host>/agent/mcp` with the tab's own token. In development the relay allows 64 MB messages and
+10 min per call (clips, long renders). An MCP client trusts the dev certificate with `NODE_EXTRA_CA_CERTS` pointing to
+the mkcert root (`mkcert -CAROOT`/rootCA.pem, never the key). Tested over 10.0.0.185:8080 with a fake studio:
+token, instructions, tool list, and a result with text, image and audio blocks.
 
 Built differently from the plan below:
 - No task dialog: upstream's `begin_task`/`end_task` are not sent and our calls open no modal, as in the panel. The

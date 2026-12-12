@@ -89,6 +89,14 @@ export default defineConfig(({command}) => {
                     // the room server only accepts the official origins, it is reachable through this proxy only
                     configure: proxy => proxy.on("proxyReqWs", proxyRequest => proxyRequest.removeHeader("origin"))
                 },
+                "/agent/": {
+                    target: `http://127.0.0.1:${AgentRelayPort}`,
+                    ws: true,
+                    xfwd: true,
+                    // the relay accepts only its own studio origins, every tab on the LAN arrives through this proxy
+                    configure: proxy => proxy.on("proxyReqWs", proxyRequest =>
+                        proxyRequest.setHeader("origin", "https://localhost:8080"))
+                },
                 "/opendaw-assets": hostProxy("assets.opendaw.studio", "/opendaw-assets"),
                 "/opendaw-api": hostProxy("api.opendaw.studio", "/opendaw-api"),
                 "/codex-app-server": {
@@ -119,6 +127,7 @@ export default defineConfig(({command}) => {
         plugins: [
             claudeAgentPlugin({allowPrivateNetwork: certsExist}),
             liveRoomServer(certsExist),
+            agentRelayServer(certsExist),
             crossOriginIsolation(),
             viteCompression({
                 algorithm: "brotliCompress",
@@ -198,7 +207,7 @@ export default defineConfig(({command}) => {
                 configureServer(server) {
                     server.middlewares.use((req, res, next) => {
                         const url: string | undefined = req.url
-                        if (url !== undefined && url.startsWith("/manuals")) {return next()}
+                        if (url !== undefined && (url.startsWith("/manuals") || url.startsWith("/agent/"))) {return next()}
                         if (url !== undefined && url.indexOf(".") === -1 && !url.startsWith("/@vite/")) {
                             if (url === "/overlay-preview") {
                                 const previewPath = resolve(__dirname, "overlay-preview.html")
@@ -243,6 +252,25 @@ const liveRoomServer = (certsExist: boolean): Plugin => ({
             stdio: ["ignore", "ignore", "inherit"]
         })
         child.on("exit", code => {if (code !== null && code !== 0) {console.warn(`live-room-server exited (${code})`)}})
+        server.httpServer?.on("close", () => child.kill())
+        process.on("exit", () => child.kill())
+    }
+})
+
+const AgentRelayPort = 8791
+
+// Runs packages/server/agent-relay (MCP for outside agents, a token per tab) on loopback; the dev server proxies /agent to it
+const agentRelayServer = (certsExist: boolean): Plugin => ({
+    name: "agent-relay-server",
+    apply: "serve",
+    configureServer(server) {
+        if (!certsExist) {return}
+        const child = spawn(process.execPath, ["server.js"], {
+            cwd: resolve(__dirname, "../../server/agent-relay"),
+            env: {...process.env, NODE_ENV: "development", PORT: String(AgentRelayPort)},
+            stdio: ["ignore", "ignore", "inherit"]
+        })
+        child.on("exit", code => {if (code !== null && code !== 0) {console.warn(`agent-relay-server exited (${code})`)}})
         server.httpServer?.on("close", () => child.kill())
         process.on("exit", () => child.kill())
     }
