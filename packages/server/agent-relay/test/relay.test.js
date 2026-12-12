@@ -167,6 +167,36 @@ describe("agent relay", () => {
 })
 
 describe("agent relay limits", () => {
+    // an agent's client gave up after 60 s while its call kept a slot for the relay's timeout: eight of them
+    // locked every later call out with "Too many calls at once"
+    it("frees the slot of a call the agent stopped waiting for and tells the studio", async () => {
+        const {relay, port} = await startRelay({maxPending: 1, callTimeout: 60_000})
+        const studio = await connectStudio(port, {answer: false})
+        const cancels = []
+        studio.socket.on("message", data => {
+            const message = JSON.parse(String(data))
+            if (message.type === "cancel") {cancels.push(message.id)}
+        })
+        await wait(50)
+        const controller = new AbortController()
+        const abandoned = fetch(`http://127.0.0.1:${port}/agent/mcp`, {
+            method: "POST", signal: controller.signal,
+            headers: {"Content-Type": "application/json", "Authorization": `Bearer ${studio.token}`},
+            body: JSON.stringify({jsonrpc: "2.0", id: 1, method: "tools/call", params: {name: "run_script", arguments: {code: "hang"}}})
+        }).catch(error => error)
+        await wait(50)
+        controller.abort()
+        await abandoned
+        await wait(50)
+        assert.deepEqual(cancels, [studio.calls[0].id])
+        const next = call(port, studio.token, "next")
+        await wait(50)
+        assert.deepEqual(studio.calls.map(entry => entry.arguments.code), ["hang", "next"])
+        studio.socket.close()
+        assert.equal((await next).body.result.content[0].text, "The studio disconnected.")
+        await relay.close()
+    })
+
     it("blocks a client after too many failed attempts, valid tokens included", async () => {
         const {relay, port} = await startRelay({failureLimit: 3})
         const studio = await connectStudio(port)

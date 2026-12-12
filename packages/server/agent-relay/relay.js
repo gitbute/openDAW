@@ -122,7 +122,7 @@ export const createRelay = ({
             log("studio disconnected")
         })
     })
-    const callStudio = (hash, name, args) => new Promise(resolve => {
+    const callStudio = (hash, name, args, abandoned) => new Promise(resolve => {
         const studio = studios.get(hash)
         if (studio === undefined) {
             resolve(textResult(notConnected, true))
@@ -138,9 +138,16 @@ export const createRelay = ({
             resolve(textResult("The studio did not answer in time.", true))
         }, callTimeout)
         studio.pending.set(id, {resolve, timer})
+        // an agent that stops waiting frees its slot at once, the tab drops the call if it has not started
+        abandoned?.addEventListener("abort", () => {
+            if (!studio.pending.delete(id)) {return}
+            clearTimeout(timer)
+            resolve(textResult("The agent stopped waiting.", true))
+            if (studio.socket.readyState === studio.socket.OPEN) {studio.socket.send(JSON.stringify({type: "cancel", id}))}
+        }, {once: true})
         studio.socket.send(JSON.stringify({id, kind: "tool", name, arguments: args ?? {}}))
     })
-    const handleRpc = async (hash, {method, params}) => {
+    const handleRpc = async (hash, {method, params}, abandoned) => {
         switch (method) {
             case "initialize":
                 return {
@@ -154,7 +161,7 @@ export const createRelay = ({
             case "tools/list":
                 return {tools: tokens.tools(hash)}
             case "tools/call": {
-                return callStudio(hash, params?.name, params?.arguments)
+                return callStudio(hash, params?.name, params?.arguments, abandoned)
             }
             default:
                 throw {code: -32601, message: `Unknown method ${method}`}
@@ -207,8 +214,10 @@ export const createRelay = ({
             return respond(response, 400, {jsonrpc: "2.0", id: null, error: {code: -32600, message: "Invalid request"}})
         }
         if (message.id === undefined) {return respond(response, 202)}
+        const abandon = new AbortController()
+        response.on("close", () => {if (!response.writableFinished) {abandon.abort()}})
         try {
-            respond(response, 200, {jsonrpc: "2.0", id: message.id, result: await handleRpc(hash, message)})
+            respond(response, 200, {jsonrpc: "2.0", id: message.id, result: await handleRpc(hash, message, abandon.signal)})
         } catch (error) {
             respond(response, 200, {jsonrpc: "2.0", id: message.id, error: {code: error.code ?? -32603, message: String(error.message ?? error)}})
         }
