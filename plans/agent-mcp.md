@@ -5,8 +5,9 @@ instructions), steps 0, 4 and the acceptance test open. Decided: the local relay
 for now.
 
 Built differently from the plan below:
-- Upstream's `begin_task` and `end_task` stay in the tool list. Without them a Cancel would block the agent for good:
-  only `begin_task` clears the cancelled state. The `mcp` instructions tell the agent to use them.
+- No task dialog: upstream's `begin_task`/`end_task` are not sent and our calls open no modal, as in the panel. The
+  user keeps working while the agent works, `run_script` refuses an apply when the project changed meanwhile, every
+  applied script is its own undo step, and the agent is stopped in its client.
 - `AgentToolboxes.create` takes a project getter, so `AgentMcp` builds the toolboxes once and they always use the
   open project; without one a call answers "No project is open in the studio".
 - To test, register the relay from this checkout, not the published package (it still has text-only results):
@@ -65,9 +66,8 @@ studio tab ── packages/app/studio/src/script/AgentConnection.ts
   our toolboxes and runs it through an `AgentToolQueue`, exactly as the Codex and Claude sessions do: one call after
   another, `concurrent` tools at once.
 - **Upstream's tools** are not sent. Their code stays, so nothing in upstream's files has to be deleted.
-- **The task wrapper stays**: the first call opens upstream's task dialog (title, time, call count, Cancel) and the
-  task is one undo step. Our tools keep their own `editing.modify` per action; inside the task's checkpoint they
-  collapse into the task's single undo step. This differs from the panel, where every tool action is its own undo step.
+- **No task wrapper**: upstream's task dialog is modal and blocks the studio while the agent works. Our calls skip it;
+  every tool action is its own undo step, as in the panel.
 - **The project**: our toolboxes need the open `Project`. `AgentMcp` builds them for the project in
   `service.optProject` (as upstream's `AgentConnection` reads it), again when another project opens, and answers
   "no project open" while there is none.
@@ -122,9 +122,7 @@ the same for both.
   past about 23 minutes of audio gets a "combined audio input is too large" error from the API and the user starts a
   new one.
 - **The panel's view of the conversation**: with an outside agent the conversation lives in that client. The studio
-  shows upstream's task dialog with a call count.
-- **Several agents on one studio** (for example Claude Code subagents) share upstream's one task dialog: their calls
-  count into one dialog, one Cancel stops all of them, the whole job is one undo step. Cosmetic.
+  shows nothing while it works.
 - **Parallel subagents stay parallel.** Their thinking, research and the `concurrent` tools (`inspect_project`,
   `inspect_notes`, the catalogue) run at once. Only the tools that change or render the one project in the tab
   (`run_script`, `listen`, `hear`, `probe`) take turns, a few seconds each, as they already do in the panel: a
@@ -151,14 +149,12 @@ the same for both.
 
 1. Studio open, Connect Agent with the local relay, `claude mcp add opendaw-local -- npx -y @opendaw/mcp-relay`
    (or the copied command). Claude Code lists our tools (`inspect_project`, `listen`, `probe`, ...) and none of
-   upstream's (`get_api`, `run_script` of the scripting API, `begin_task`).
+   upstream's (`get_api`, `run_script` of the scripting API, `begin_task`, `end_task`).
 2. Claude Code: "inspect the project and show me the spectrum of the bass". It calls `inspect_project` and `listen`,
-   gets the image and describes it. The task dialog shows the calls, one undo step reverts the task.
+   gets the image and describes it. No dialog opens, the studio stays usable.
 3. Codex CLI on GPT-6.3 Astra with the same server: `hear` on 8 bars returns audio and Astra describes it (only if
    step 0 says Codex passes MCP audio through).
-4. Live Room with two members, each with their own agent: both agents edit, both tabs show both edits. Check what
-   a member's undo reverts after an agent task (upstream has per-peer undo work in `YSync`; not verified for agent
-   tasks yet).
+4. Live Room with two members, each with their own agent: both agents edit, both tabs show both edits.
 5. The panel works as before with Codex and Claude.
 
 ## Open questions

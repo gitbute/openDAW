@@ -14,8 +14,6 @@ import {AudioClip} from "@/agent/listen/AudioClip"
 // our toolset for an outside agent over upstream's MCP relay
 export class AgentMcp {
     static readonly HearsOnly = "Only if you can hear audio input (for example GPT-6.3 Astra); otherwise measure with listen."
-    // upstream's tools that stay: the task wrapper
-    static readonly UpstreamTools: ReadonlyArray<string> = ["begin_task", "end_task"]
 
     static failure(text: string): AgentMcp.Result {return {content: [{type: "inputText", text}], isError: true}}
 
@@ -50,11 +48,9 @@ export class AgentMcp {
 
     constructor(service: StudioService) {this.#service = service}
 
-    async agent(upstream: ReadonlyArray<AgentMcp.Tool>): Promise<AgentMcp.Agent> {
+    async agent(): Promise<AgentMcp.Agent> {
         const instructions = await AgentToolboxes.developerInstructions(this.#service, "mcp")
-        const ours = this.#tools().map(tool => AgentMcp.#describe(tool))
-        const kept = upstream.filter(tool => AgentMcp.UpstreamTools.includes(tool.name))
-        return {instructions, tools: [...kept, ...ours]}
+        return {instructions, tools: this.#tools().map(tool => AgentMcp.#describe(tool))}
     }
 
     has(name: string): boolean {return this.#tools().some(tool => tool.name === name)}

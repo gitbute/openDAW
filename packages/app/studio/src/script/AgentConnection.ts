@@ -147,7 +147,7 @@ export class AgentConnection {
         const server = this.#mode.getValue() === "server"
         const socket = new WebSocket(server ? AgentConnection.ServerUrl : AgentConnection.LocalUrl)
         this.#socket = Option.wrap(socket)
-        const sendAgent = () => this.#mcp.agent(AgentTexts.Tools).then(
+        const sendAgent = () => this.#mcp.agent().then(
             agent => {if (socket.readyState === WebSocket.OPEN) {socket.send(JSON.stringify({type: "agent", ...agent}))}},
             error => console.warn("Could not send the agent tools", error))
         socket.onopen = () => {
@@ -170,7 +170,7 @@ export class AgentConnection {
             }
             if (!isToolCall(request)) {return}
             const result = this.#mcp.has(request.name)
-                ? await this.#callOurs(request.name, request.arguments)
+                ? await this.#mcp.call(request.name, request.arguments)
                 : await this.#callTool(request.name, request.arguments)
             socket.send(JSON.stringify({type: "tool-result", id: request.id, ...result}))
         }
@@ -241,15 +241,6 @@ export class AgentConnection {
             default:
                 return failure(`Unknown tool ${name}`)
         }
-    }
-
-    async #callOurs(name: string, args: unknown): Promise<AgentMcp.Result> {
-        if (this.#cancelled) {return AgentMcp.failure(AgentConnection.CancelledMessage)}
-        if (this.#task.isEmpty()) {this.#beginTask(AgentConnection.ReadingTitle)}
-        this.#countCall()
-        const result = await this.#mcp.call(name, args)
-        this.#touch()
-        return result
     }
 
     #beginTask(title: string): void {

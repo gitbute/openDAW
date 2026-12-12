@@ -9,9 +9,7 @@ const Images: Record<AgentAudience, string> = {
   text() whole; call image(line) for every line that starts with "data:image" and text(line) for
   the rest, otherwise you never see the picture.`,
     claude: "",
-    mcp: String.raw`- Tasks: call begin_task with a short title before your first other tool call for a request and
-  end_task when you are done or give up. The studio shows the task and makes it one undo step. If a call
-  answers that the user cancelled, stop and report what you did so far.`
+    mcp: ""
 }
 
 const Subagents: Record<AgentAudience, string> = {

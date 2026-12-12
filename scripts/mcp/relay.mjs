@@ -6,7 +6,7 @@ import {WebSocketServer} from "ws"
 const port = Number(process.env.OPENDAW_MCP_PORT ?? 8790)
 const log = message => process.stderr.write(`[opendaw-mcp] ${message}\n`)
 const fallbackInstructions = "These tools reach an openDAW studio in the browser. If no tools are listed, ask the user to " +
-    "connect the studio: openDAW menu > Connect Agent. Call get_api with part 1 first, it starts with the rules."
+    "connect the studio: openDAW menu > Connect Agent."
 const notConnected = "No studio connected. Ask the user to connect the studio: openDAW menu > Connect Agent."
 let studio = null
 let agent = null
