@@ -28,7 +28,7 @@ const isAssetOrigin =(value: Optional<string>): value is AssetOrigin =>
 export namespace CatalogTools {
     export const browse = (sources: AssetSources): AgentTool => ({
         name: "browse",
-        description: "Find devices, presets, scripts and samples. For plugin presets use kind=preset, device=wclap:<id> and query. For fast factory drums use kind=sample, source=stock. Use reference for controls.",
+        description: "Search by musical role (kind=instrument, query=bass or brass). Mixes stock, presets, WebCLAP, scripts and soundfonts. Use id as audition device. Search a plugin bank with kind=preset and device=wclap:<id>. For drums try kind=sample, source=stock.",
         inputSchema: {
             type: "object",
             additionalProperties: false,
@@ -38,6 +38,7 @@ export namespace CatalogTools {
                 query: {type: "string", description: "Words matched against name/description/vendor/author/tags; any word matches, more matches rank first"},
                 tags: {type: "array", items: {type: "string"}, description: "Tags every result must have, e.g. [\"reverb\"]"},
                 device: {type: "string", description: "Host key or exact wclap:<id> for a plugin’s own preset library"},
+                offset: {type: "integer", minimum: 0, description: "Use nextOffset for another page of the same search"},
                 limit: {type: "integer", minimum: 1, maximum: AssetCatalog.MaxLimit, description: `Max items (default ${AssetCatalog.DefaultLimit}); prefer a query over a high limit`}
             }
         },
@@ -51,7 +52,7 @@ export namespace CatalogTools {
             const tags: Optional<JsonValue> = args.tags
             const listed = await Promises.tryCatch(AssetCatalog.browse(sources, {
                 kind: isAssetKind(kind) ? kind : undefined, source: isAssetOrigin(source) ? source : undefined,
-                query: optString(args, "query"), device: optString(args, "device"), limit: optInt(args, "limit"),
+                query: optString(args, "query"), device: optString(args, "device"), limit: optInt(args, "limit"), offset: optInt(args, "offset"),
                 tags: Array.isArray(tags) ? tags.filter((tag: JsonValue): tag is string => typeof tag === "string") : undefined
             }))
             return listed.status === "resolved"
@@ -67,7 +68,7 @@ export namespace CatalogTools {
             type: "object",
             additionalProperties: false,
             properties: {
-                topic: {type: "string", description: "guide, 1 (getting started), 9 (cookbook), production, analysis, probing, devices, symbol, Type.member or members:Type"},
+                topic: {type: "string", description: "guide, 1 (getting started), 9 (cookbook), production, reference-audio, WebCLAP, analysis, probing, devices, symbol, Type.member or members:Type"},
                 device: {type: "string", description: "Device key (Vaporisateur, Compressor, Apparat) or id (stock:, wclap:, community:, manual:)"},
                 example: {type: "string", description: "Script devices only: example name to return its code"},
                 section: {type: "string", enum: [...CardSections], description: "Stock devices: card (default), views (script devices' custom-view guide), manual, full"},
@@ -85,6 +86,7 @@ export namespace CatalogTools {
                 }
                 if (topic === "devices") {return AgentToolResult.text(listing())}
                 if (!isDefined(topic)) {return AgentToolResult.text(api.overview())}
+                if (/^w(eb)?clap$/i.test(topic)) {return AgentToolResult.text(ProductionGuides.webclap)}
                 const guide = ProductionGuides.get(topic)
                 if (guide.nonEmpty()) {return AgentToolResult.text(guide.unwrap())}
                 return api.lookup(topic).match({
@@ -96,7 +98,8 @@ export namespace CatalogTools {
                     some: text => AgentToolResult.text(text)
                 })
             }
-            const device = requested.replace(/^stock:/, "")
+            const key = requested.replace(/^stock:/, "")
+            const device = /^webclap$/i.test(key) ? "Wclap" : key
             if (cards.handles(device)) {
                 const card = await Promises.tryCatch(cards.card(device, optString(args, "search")))
                 if (card.status === "rejected") {return AgentToolResult.failure(`Cannot load '${device}': ${String(card.error)}`)}

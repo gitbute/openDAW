@@ -48,6 +48,7 @@ export type BrowseRequest = {
     readonly tags?: ReadonlyArray<string>
     readonly device?: string
     readonly limit?: int
+    readonly offset?: int
 }
 
 type Group = "stock" | "preset" | "wclap" | "script" | "soundfont" | "sample" | "cartridge"
@@ -289,28 +290,48 @@ export namespace AssetCatalog {
         const needles = tokens(request.query)
         const found = names.filter(name => matches([name], needles))
             .toSorted((left, right) => score([right], needles) - score([left], needles))
-        const items = found.slice(0, clampLimit(request.limit)).map(preset => ({device, preset}))
-        const usage = plugin.role === "instrument" ? "Use an item directly as audition sound, or as a labeled variation."
+        const offset = Math.max(0, request.offset ?? 0)
+        const items = found.slice(offset, offset + clampLimit(request.limit)).map(preset => ({device, preset}))
+        const usage = plugin.role === "instrument"
+            ? "Compare with audition({variations:items.slice(0,3).map(item=>({...item,label:item.preset})),hear:true}). " +
+                "In edit use const synth=await openDAW.add(item.device,project), unit=synth.audioUnit; await synth.loadPreset(item.preset)"
             : 'Use await plugin.loadPreset(item.preset) in edit.'
-        return {total: found.length, shown: items.length, items, usage}
+        const next = offset + items.length
+        return {total: found.length, shown: items.length, items, ...(next < found.length ? {nextOffset: next} : {}), usage}
     }
 
+    const NeedsSetup = ["Apparat", "Nano", "Sampler", "Soundfont", "Playfield", "InstrumentComposite", "Tape", "MIDIOutput"]
     const compare = (needles: ReadonlyArray<string>) => (left: Item, right: Item): int => {
         const hits = score(right.haystack, needles) - score(left.haystack, needles)
         if (hits !== 0) {return hits}
         const named = score([right.name], needles) - score([left.name], needles)
         if (named !== 0) {return named}
+        const needsSetup = Number(left.group === "stock" && NeedsSetup.includes(left.name))
+            - Number(right.group === "stock" && NeedsSetup.includes(right.name))
+        if (needsSetup !== 0) {return needsSetup}
         const group = Groups.indexOf(left.group) - Groups.indexOf(right.group)
         if (group !== 0) {return group}
         const user = Number(right.origin === "user") - Number(left.origin === "user")
         return user !== 0 ? user : left.name.localeCompare(right.name)
     }
 
+    const interleave = (items: ReadonlyArray<Item>, needles: ReadonlyArray<string>): ReadonlyArray<Item> => {
+        const ranks = new Map<string, int>()
+        return items.map(item => {
+            const hits = score(item.haystack, needles)
+            const key = hits + ":" + item.group
+            const rank = ranks.get(key) ?? 0
+            ranks.set(key, rank + 1)
+            return {item, hits, rank}
+        }).sort((left, right) => right.hits - left.hits || left.rank - right.rank).map(entry => entry.item)
+    }
+
     export const browse = async (sources: AssetSources, request: BrowseRequest): Promise<JsonObject> => {
         const {kind, source} = request
         if (kind === "preset" && isDefined(request.device) && request.device.startsWith("wclap:")) {
             if (isDefined(request.tags) && request.tags.length > 0) {throw new Error("Use query to search plugin preset names")}
-            return Promises.timeout(pluginPresets(sources, request.device, request), TimeSpan.seconds(20))
+            return Promises.timeout(pluginPresets(sources, request.device, request), TimeSpan.seconds(40),
+                `Preset lookup for ${request.device} exceeded 40s. A first download may still be running. Retry once or audition another instrument.`)
         }
         const needles = tokens(request.query)
         const limit = clampLimit(request.limit)
@@ -340,7 +361,9 @@ export namespace AssetCatalog {
             .filter(item => wanted.every(tag => item.tags.some(own => own.toLowerCase() === tag)))
             .filter(item => item.group === "cartridge" || matches(item.haystack, needles))
             .toSorted(compare(needles))
-        const shown = items.slice(0, limit)
+        const offset = Math.max(0, request.offset ?? 0)
+        const ranked = groups.length > 1 ? interleave(items, needles) : items
+        const shown = ranked.slice(offset, offset + limit)
         const counts: Record<string, int> = {}
         items.forEach(item => {counts[item.kind] = (counts[item.kind] ?? 0) + 1})
         const usage: Record<string, string> = {}
@@ -348,8 +371,10 @@ export namespace AssetCatalog {
         const compact = (json: JsonObject): JsonObject => Object.fromEntries(Object.entries(json)
             .filter(([key, value]) => !(key === "kind" && value === kind) && !(key === "source" && isDefined(source))))
         return {
-            total: items.length, shown: shown.length, counts, items: shown.map(item => compact(item.json)), usage,
-            ...(items.length > limit ? {hint: "more results: narrow with kind/source/query/tags/device or raise limit"} : {}),
+            total: items.length, shown: shown.length, counts,
+            ...(kind === "instrument" ? {audition: "Use id as device in labeled variations. For WebCLAP banks browse kind=preset with device=id."} : {}),
+            items: shown.map(item => compact(item.json)), usage,
+            ...(offset + shown.length < items.length ? {nextOffset: offset + shown.length, hint: "Narrow the query or pass nextOffset as offset"} : {}),
             ...(unavailable.length > 0 ? {unavailable: `could not load: ${unavailable.join(", ")}`} : {})
         }
     }

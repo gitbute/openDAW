@@ -42,7 +42,7 @@ export namespace HearTool {
     export const MaxPreRoll = 4
     export const DefaultPreRoll = 1
 
-    export const description = "Hear the mix after major edits and before delivery. Check stems, mute layers or compare a reference at matched loudness. "
+    export const description = "Hear the mix and solo defining stems. Mute layers or compare an imported reference at matched loudness. Check balance with analyze. "
         + `Request 4–8 bars or a gesture with beats, at most ${MaxSeconds} s. ` + AudioClip.Hearing
 
     const labelList = (description: string): JsonObject => ({type: "array", items: {type: "string"}, description})
@@ -234,6 +234,9 @@ export namespace HearTool {
             ...(preRoll > 0 ? {preRollBars: preRoll} : {}),
             bpm: full.bpm,
             ...loudnessOf(channels, cut.sampleRate),
+            ...(stems.length === 0 && without.length === 0 && !isDefined(beats) ? {
+                check: "Solo key parts with hear(stems). For balance use analyze on these bars with stems and views [spectrogram, stereo]."
+            } : {}),
             ...(isDefined(second) ? {
                 clips: clips.map(({clip, lufs, gainDb}, index) => ({
                     audio: index, label: clip.label, ...(isDefined(lufs) ? {lufs: round(lufs)} : {silent: true}), gainDb: round(gainDb),

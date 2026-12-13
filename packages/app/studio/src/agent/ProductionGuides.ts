@@ -1,31 +1,38 @@
 import {Option} from "@opendaw/lib-std"
 
 export namespace ProductionGuides {
-    const production = String.raw`For new music with a chart, genre or artist target, establish a listening reference before the first edit unless the user opts out. Use their track first. For a chart brief check current rankings for the right date and market. Distinguish editorial playlists from charts. Hear the hook and transition of at least one relevant release. Give the title, timestamp and two things you heard that will shape your original section.
+    const production = String.raw`For a style or chart brief, use the user's track first. Check current rankings for the relevant market when requested. Hear the actual target passage before drafting. If unavailable ask for one YouTube link or clip. Wait for the reply or a waiver. For extraction and omitted audio see reference({topic:"reference-audio"}). Name the passage and two audible details that will change your decisions.
 
-If all you have is metadata, search results or a stalled preview, pause and ask “Can you send one YouTube link that nails the sound you want? A timestamp helps too.” Wait for the reply. If the supplied URL fails, ask for a short audio clip or permission to proceed without it. Never count finding a link as listening.
+Start with the strongest 2–4 bars. Map kick length, bass pitches and gaps, accents, timbre and space. Hear the low end separately. Develop a second groove or hook. Compare each to the same reference passage at similar loudness before extending to 16–32 bars.
 
-Use a media tool that returns audio. In local Codex, for accessible material use python -m yt_dlp in scratch space and ffmpeg to cut short 24 kHz mono WAV excerpts. Pass each clip to audio() as a data URL. Bound waits and keep downloads out of the song. For imported samples use referenceAt in hear to compare the same passage at matched level.
+Search separately for bass, hook and texture with browse({kind:"instrument",query:"bass"}). Compare distinct engines on identical notes via audition({variations:[{label:"a",device:idA},{label:"b",device:idB}],hear:true}). Try real samples, community patches, WebCLAP banks such as Surge XT and precise synthesis with Apparat where appropriate. See reference({topic:"WebCLAP"}). Check every variation returned a usable take. Try a finalist with audition swap in context. Keep the best sound even if the same engine wins twice.
 
-GPT-6.3 Astra can hear. In Codex code cells forward every MCP result's media.
+Mix as you write. Route related layers through useful buses. Try shared space, dynamics, saturation and automation where they serve the groove. Vary articulation, fills, transitions and energy. Verify routing with inspect.
+
+After major changes hear the mix and key stems. Before delivery request analyze({bars:{from:1,to:4},stems:["Kick","Bass"],fields:["loudness","stems","masking"],views:["spectrogram","stereo"]}) with real labels. Inspect the plots. For low end add relate:[["Kick","Bass"]], band:[30,120] and overlay. For timbre try spectrum and scope. Replay the reference, identify the biggest gap, revise and recheck. After the final edit hear the whole section including the loop boundary. Report remaining gaps honestly.
+
+Forward every block in Codex.
 for (const block of result.content) {
     if (block.type === "audio") audio(block)
     if (block.type === "image") image(block)
     if (block.type === "text") text(block.text)
-}
-Try hear({bars:{from:1,to:4}}). Check errors, silence and discarded blocks. Clients without audio input should compare reference and mix through measurements and plots and disclose what remains unverified by ear.
+}`
 
-Decide the pulse, swing, kick and bass relationship, harmonic rhythm, hook contour, space and energy change. For a short dance brief build the strongest full-energy section unless directed otherwise. Test two distinct grooves or hooks. Give each part a register and rhythmic pocket. Shape note lengths, dynamics, rests and accents. Use contrast, call and response, fills and automation. Hear the phrase before extending it. Rewrite weak ideas.
+    export const webclap = String.raw`Find instruments with browse({kind:"instrument",source:"webclap"}). Read descriptions and choose by role.
+Search a whole bank with browse({kind:"preset",device:"wclap:org.surge-synth-team.surge-xt",query:"brass"}). Use nextOffset for more names. Some plugins have no exposed bank. For controls use reference({device:id,search:"filter|cutoff"}).
+Pass chosen items as variations with unique labels, hear:true and the same notes. Check every clip. Compare to the current instrument with audition({bars:{from:1,to:2},swap:{unit:"Hook",variations:[{label:"brass",device:id,preset:name}]},hear:true}).
+In edit, use literal ids from browse and exact preset names. For example
+const project = await openDAW.getProject()
+const synth = await openDAW.add("wclap:org.surge-synth-team.surge-xt", project)
+await synth.loadPreset("Plucks/ACME")
+const unit = synth.audioUnit
+unit.label = "Hook"
+For a default patch use await synth.ready() before accessing parameters. For a library preset use const unit = (await openDAW.add("preset:<uuid>", project)).audioUnit or await openDAW.applyPreset(existingUnit,"preset:<uuid>"). See reference({topic:"WclapDevice"}) for the API.`
 
-Choose sounds by listening. Before coding a kit, try browse({kind:"sample",source:"stock",query:"kick"}) and audition real hits. If one source stalls, try another. Read device cards. Search full banks such as Surge XT with browse({kind:"preset",device:"wclap:org.surge-synth-team.surge-xt",query:"lead"}). Compare at least two plausible presets on the actual notes. Consider other WebCLAP, stock and community devices. Use Apparat for precise synthesis such as a custom kick. Avoid building everything from one template.
-
-Use audition with sound, labeled variations, hear:true and a relevant view. Omit fields with sound. Compare at matched loudness. Try finalists in context with audition swap and hear:true. Test a doubtful part with hear's without option. Use probe for filtering, dynamics or distortion.
-
-Mix as you write. For layered arrangements set up useful group buses early, e.g. drums for shared control and music for common movement. Route the units into them and verify with inspect. Use shared returns for space. Check low-end overlap, pitch and phase before ducking. Set sidechain recovery by groove. Automate section changes.
-
-After each major edit hear 4–8 bars in context, check relevant stems and view the rendered plots. Use analyze({bars:{from:1,to:4},views:["spectrogram","stereo"]}) for buildup, width and mono compatibility. The listening clip is mono. Use spectrum for harmonics, scope for attacks and tails, movement for modulation and overlay for timing. For kick and bass use relate with unit labels, band [30,120] and overlay. See reference({topic:"analysis"}). Check masking, transients, dynamics, headroom, loudness, true peaks and warnings.
-
-Compare against the reference at matched level. Identify the biggest audible gap, revise the music or sound and replay the same bars. Repeat until convincing. After the final edit hear the delivered section including boundaries and tails, in overlapping passes if long. Recheck plots and warnings. Report the reference you heard, how it changed the music, what you measured and any remaining weaknesses.`
+    const referenceAudio = String.raw`Use the supplied track and timestamp. A different preview may miss the defining passage. For an imported sample use hear with reference and referenceAt for a level-matched comparison. For accessible external material use a client tool that returns sound. Keep media in scratch space and out of the song.
+Local Codex with yt-dlp and ffmpeg can retrieve an accessible URL using python -m yt_dlp --no-playlist --js-runtimes node --socket-timeout 10 --retries 1 -f bestaudio -o "ref.%(ext)s" URL. Pass the URL as a single data argument. Use the actual file extension. Respect access limits.
+Cut 8–12 seconds around the timestamp with ffmpeg -ss 254 -i ref.webm -t 12 -ac 1 -ar 24000 -c:a pcm_s16le ref.wav. For bass movement repeat with -af lowpass=f=150. In PowerShell read only the clip with [Convert]::ToBase64String([IO.File]::ReadAllBytes("ref.wav")). In a Codex cell use audio({type:"audio",mimeType:"audio/wav",data:result.output.trim()}). Keep base64 out of text. Check for truncation, pending shell sessions and omitted audio. Retry shorter excerpts individually.
+If blocked, ask for a short clip or permission to work freely. Verify by hearing and identifying the groove, bass motion, articulation and transition before composing. Clients without audio input should analyze accessible audio and disclose that limit.`
 
     const probing = [
         "Plugin Doctor for an effect chain: plays exact test signals through 'effects' (the same format as audition effects:",
@@ -71,6 +78,7 @@ Compare against the reference at matched level. Identify the biggest audible gap
     export const get = (topic: string): Option<string> => {
         switch (topic) {
             case "production": return Option.wrap(production)
+            case "reference-audio": return Option.wrap(referenceAudio)
             case "analysis": return Option.wrap(analysis)
             case "probing": return Option.wrap(probing)
             default: return Option.None

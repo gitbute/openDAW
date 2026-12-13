@@ -327,9 +327,15 @@ describe("AssetCatalog", () => {
     it("fills a slot from every source: stock, presets, plugins, scripts, soundfonts", async () => {
         const instruments = await AssetCatalog.browse(sources, {kind: "instrument"})
         expect(itemsOf(instruments).map(item => item.id)).toEqual([
-            "stock:Korpus", "stock:Vaporisateur", expect.stringMatching(/^preset:/), expect.stringMatching(/^preset:/),
-            "wclap:com.acme.synth", "community:drone-organ", `soundfont:${soundfontId}`
+            "stock:Korpus", expect.stringMatching(/^preset:/), "wclap:com.acme.synth", "community:drone-organ",
+            `soundfont:${soundfontId}`, "stock:Vaporisateur", expect.stringMatching(/^preset:/)
         ])
+        const page = await AssetCatalog.browse(sources, {kind: "instrument", limit: 3})
+        expect(page.nextOffset).toBe(3)
+        expect(itemsOf(page)[2].id).toBe("wclap:com.acme.synth")
+        const rest = await AssetCatalog.browse(sources, {kind: "instrument", offset: 3})
+        expect([...itemsOf(page), ...itemsOf(rest)].map(item => item.name)).toEqual(itemsOf(instruments).map(item => item.name))
+        expect(rest.nextOffset).toBeUndefined()
         expect(instruments.counts).toEqual({instrument: 2, preset: 2, wclap: 1, script: 1, soundfont: 1})
         const reverbs = itemsOf(await AssetCatalog.browse(sources, {kind: "audio-effect", tags: ["reverb"]}))
         expect(reverbs.map(item => item.id)).toEqual(["stock:Reverb", "wclap:com.acme.verb"])
@@ -405,6 +411,9 @@ describe("AssetCatalog", () => {
         const result = await AssetCatalog.browse(sources, {kind: "preset", device, query: "glass", limit: 1})
         expect(result.total).toBe(2)
         expect(result.items).toEqual([{device, preset: "Leads/Glass"}])
+        expect(result.nextOffset).toBe(1)
+        const next = await AssetCatalog.browse(sources, {kind: "preset", device, query: "glass", offset: 1})
+        expect(next.items).toEqual([{device, preset: "Pads/Glass"}])
         await expect(AssetCatalog.browse(sources, {kind: "preset", device: "wclap:unknown"})).rejects.toThrow(/Unknown WebCLAP/)
     })
 
@@ -606,6 +615,18 @@ describe("CatalogTools", () => {
 
     it("declares object schemas", () => {
         expect(tools.every(tool => tool.inputSchema.type === "object")).toBe(true)
+    })
+
+    it("keeps the production workflow inside a short preview and resolves WebCLAP by name", async () => {
+        const guide = await tools[1].execute({topic: "production"})
+        const block = guide.content[0]
+        if (block.type !== "inputText") {throw new Error("Expected a guide")}
+        expect(block.text.length).toBeLessThan(2800)
+        expect(block.text).toContain("spectrogram")
+        expect(block.text).toContain("audio(block)")
+        const plugin = await tools[1].execute({topic: "WebCLAP"})
+        expect(JSON.stringify(plugin.content)).toContain("loadPreset")
+        expect((await tools[1].execute({topic: "reference-audio"})).ok).toBe(true)
     })
 
     it("executes", async () => {
