@@ -79,7 +79,7 @@ export namespace AssetCatalog {
             "device \"project\" scripts are not devices",
         soundfont: "await openDAW.add(\"<id>\", project) creates a Soundfont unit, or soundfont.file = " +
             "{uuid: \"<uuid>\", name: \"<name>\"}; soundfont.presetIndex = 0 (<uuid> = id without \"soundfont:\")",
-        sample: "audition without a unit: listen({sound: {device: \"<id>\"}, pattern: \"sustain\"}) (several as variations); " +
+        sample: "audition without a unit: audition({sound: {device: \"<id>\"}, pattern: \"sustain\"}) (several as variations); " +
             "const sample = (await openDAW.listSamples()).find(entry => entry.uuid === \"<uuid>\"); nano.sample = sample " +
             "// <uuid> = id without \"sample:\"; or playfield.addSample(sample, {note: 36}), audioTrack.addRegion(sample)",
         cartridge: "await openDAW.loadTubularVoice(tubular, \"<cartridge>\", <voice index or \"voice name\">)"
@@ -267,6 +267,17 @@ export namespace AssetCatalog {
         }
     }
 
+    const scans = new WeakMap<AssetSources, Promise<ReadonlyArray<Item>>>()
+    const list = (sources: AssetSources, group: Group, needles: ReadonlyArray<string>): Promise<ReadonlyArray<Item>> => {
+        const start = () => Promises.timeout(load(sources, group, needles), TimeSpan.seconds(3))
+        if (group !== "sample") {return start()}
+        const pending = scans.get(sources)
+        if (isDefined(pending)) {return pending}
+        const scan = start().finally(() => scans.delete(sources))
+        scans.set(sources, scan)
+        return scan
+    }
+
     const compare = (needles: ReadonlyArray<string>) => (left: Item, right: Item): int => {
         const hits = score(right.haystack, needles) - score(left.haystack, needles)
         if (hits !== 0) {return hits}
@@ -286,9 +297,10 @@ export namespace AssetCatalog {
         const wanted = (request.tags ?? []).map(tag => tag.trim().toLowerCase()).filter(tag => tag.length > 0)
         const groups = groupsFor(kind).filter(group => !isDefined(source) || origins[source].includes(group))
         const loaded = await Promise.all(groups.map(async group => ({
-            group, result: await Promises.tryCatch(Promises.timeout(load(sources, group, needles), TimeSpan.seconds(3)))
+            group, result: await Promises.tryCatch(list(sources, group, needles))
         })))
-        const unavailable = loaded.flatMap(({group, result}) => result.status === "rejected" ? [group] : [])
+        const unavailable = loaded.flatMap(({group, result}) => result.status === "rejected"
+            ? [result.error instanceof Error && result.error.message === "timeout" ? group + " (timeout)" : group] : [])
         const items = loaded
             .flatMap(({result}) => result.status === "resolved" ? result.value : [])
             .filter(item => kind === "device" ? isDefined(item.role) : !isDefined(kind) || item.kind === kind || item.role === kind)

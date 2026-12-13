@@ -62,12 +62,12 @@ export namespace CatalogTools {
 
     export const reference = (catalog: DeviceCatalog, cards: CatalogCards, api: ApiReference): AgentTool => ({
         name: "reference",
-        description: "API index or topic, device controls, manuals, presets and examples. Guides via topic: production, analysis, probing.",
+        description: "Call with no arguments for the scripting index. Use topic for chapters or methods, device for controls, manuals and examples.",
         inputSchema: {
             type: "object",
             additionalProperties: false,
             properties: {
-                topic: {type: "string", description: "Guide, symbol, Type.member, members:Type or devices for the list"},
+                topic: {type: "string", description: "guide, 1 (getting started), 9 (cookbook), production, analysis, probing, devices, symbol, Type.member or members:Type"},
                 device: {type: "string", description: "Device key (Vaporisateur, Compressor, Apparat) or id (stock:, wclap:, community:, manual:)"},
                 example: {type: "string", description: "Script devices only: example name to return its code"},
                 section: {type: "string", enum: [...CardSections], description: "Stock devices: card (default), views (script devices' custom-view guide), manual, full"},
@@ -91,7 +91,7 @@ export namespace CatalogTools {
                     none: () => {
                         const suggestions = api.suggestions(topic)
                         return AgentToolResult.failure(`No chapter or symbol '${topic}'.` +
-                            (suggestions.length > 0 ? ` Did you mean: ${suggestions.join(", ")}?` : " Call reference() for the index."))
+                            (suggestions.length > 0 ? ` Did you mean: ${suggestions.slice(0, 5).join(", ")}?` : "") + " Call reference() for the index.")
                     },
                     some: text => AgentToolResult.text(text)
                 })

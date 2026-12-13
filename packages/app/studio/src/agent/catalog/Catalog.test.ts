@@ -227,6 +227,8 @@ describe("ApiReference", () => {
     })
 
     it("finds chapters by number, slug and title", () => {
+        expect(reference.lookup("guide").unwrap("guide")).toEqual(reference.overview())
+        expect(reference.lookup("1").unwrap("first chapter")).toContain("unit.noteTracks[0].addRegion")
         expect(reference.lookup("4").unwrap()).toContain("Guide chapter 4: Parameters")
         expect(reference.lookup("samples-and-audio").unwrap()).toContain("applyPreset")
         expect(reference.lookup("cookbook").unwrap()).not.toContain("---\ntitle")
@@ -345,6 +347,24 @@ describe("AssetCatalog", () => {
         const result = await pending.finally(() => vi.useRealTimers())
         expect(result.unavailable).toContain("soundfont")
         expect(itemsOf(result).map(item => item.id)).toContain("stock:Vaporisateur")
+    })
+
+    it("shares a library scan across parallel sample lookups and retries after timeout", async () => {
+        const samples = vi.fn(sources.samples)
+        const library = {...sources, samples}
+        const browse = (query: string) => AssetCatalog.browse(library, {kind: "sample", query})
+        vi.useFakeTimers()
+        samples.mockImplementationOnce(() => Promise.withResolvers<ReadonlyArray<Sample>>().promise)
+        const waiting = Promise.all([browse("kick"), browse("hat")])
+        await vi.advanceTimersByTimeAsync(3000)
+        const stalled = await waiting.finally(() => vi.useRealTimers())
+        expect(stalled.every(result => result.unavailable === "could not load: sample (timeout)")).toBe(true)
+        expect(samples).toHaveBeenCalledTimes(1)
+        const [kick, loop] = await Promise.all([browse("kick"), browse("break")])
+        expect(samples).toHaveBeenCalledTimes(2)
+        expect(itemsOf(kick)[0].name).toBe("Kick 909")
+        expect(itemsOf(loop)[0].name).toBe("Break 120")
+        expect(JSON.stringify(kick.usage)).toContain("audition({sound")
     })
 
     it("reports sources that failed to load and keeps the rest", async () => {
@@ -494,6 +514,7 @@ describe("DeviceCatalog", () => {
         expect(card).toContain("Simple Sine Synth")
         expect(card).toContain("code: string")
         const example = devices.example(entry, "simple sine").unwrap()
+        expect(devices.example(entry, "simple-sine").unwrap("simple-sine")).toEqual(example)
         expect(example).toContain(simpleSine.split("\n")[1])
         expect(example).not.toContain("// @label")
         expect(devices.example(entry, "nope").isEmpty()).toBe(true)

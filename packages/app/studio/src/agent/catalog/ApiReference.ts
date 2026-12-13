@@ -76,7 +76,8 @@ export class ApiReference {
             some: declaration => [`- ${declaration.name}: ${this.#headline(declaration)}`]
         }))
         return [
-            "openDAW scripting API (TypeScript, runs in a worker; global `openDAW`, no imports).",
+            "openDAW scripting API for edit (TypeScript worker, global openDAW, no imports).",
+            "Use const project = await openDAW.getProject(). Check with apply:false. Commit with apply:true and a fresh editId.",
             "reference({topic}): a guide chapter, a symbol (`NoteRegion`, `Project.addInstrumentUnit`) or `members:<Type>` (all, inherited too).",
             "Devices (Instruments, AudioEffects, MIDIEffects): reference({device}). Asset ids: browse({kind}).",
             `Guide: ${chapters}`,
@@ -87,11 +88,22 @@ export class ApiReference {
 
     lookup(topic: string): Option<string> {
         const query = topic.trim()
-        if (query.length === 0) {return Option.wrap(this.overview())}
+        if (query.length === 0 || /^(guide|api index)$/i.test(query)) {return Option.wrap(this.overview())}
         const listing = /^members?[:\s]+([\w$]+)$|^([\w$]+)\.\*$/i.exec(query)
         if (isDefined(listing)) {return this.membersOf(listing[1] ?? listing[2]).map(text => ApiReference.cap(text))}
         const chapter = (): Option<string> =>
-            this.#chapter(query).map(found => `Guide chapter ${found.order}: ${found.title}\n\n${found.body}`)
+            this.#chapter(query).map(found => {
+                const intro = found.order === 1 ? [
+                    "For MCP, use edit on the open project. Skip the editor, newProject, openInStudio and dialog instructions below.",
+                    "Example edit code for a 4/4 bar with one note",
+                    "const project = await openDAW.getProject()",
+                    'const unit = project.addInstrumentUnit("Vaporisateur", {label: "Lead"})',
+                    "unit.noteTracks[0].addRegion({position:0, duration:PPQN.Bar}).addEvent({pitch:60, position:0, duration:PPQN.Quarter, velocity:0.8})",
+                    "Check with apply:false. Commit with apply:true and a fresh editId.",
+                    ""
+                ].join("\n") : ""
+                return `Guide chapter ${found.order}: ${found.title}\n\n${intro}${found.body}`
+            })
         const explicitChapter = /^(guide|chapter)\b|^\d+$/i.test(query)
         const first = explicitChapter ? chapter() : this.#symbol(query)
         return first.match({none: () => explicitChapter ? this.#symbol(query) : chapter(), some: text => Option.wrap(text)})
@@ -141,7 +153,7 @@ export class ApiReference {
         const alternatives = this.#index.unionOf(declaration.name)
         if (alternatives.length > 0) {
             return `${declaration.name} is one of: ${alternatives.join(" | ")}. ` +
-                `Members of each: reference("members:${alternatives[0]}")`
+                `Members of each: reference({topic:"members:${alternatives[0]}"})`
         }
         const seen = new Set<string>()
         const visited = new Set<string>()
@@ -193,7 +205,7 @@ export class ApiReference {
         if (isDefined(member)) {return this.#members(owner, this.#index.resolveMember(owner, member))}
         return this.#index.find(query).map(declaration => {
             const parents = declaration.parents.length > 0
-                ? `\n// extends ${declaration.parents.join(", ")} (reference("members:${declaration.name}") lists every member)` : ""
+                ? `\n// extends ${declaration.parents.join(", ")} (reference({topic:"members:${declaration.name}"}) lists every member)` : ""
             return `${declaration.text}${parents}`
         }).match({
             none: () => this.#members(undefined, this.#index.membersNamed(query).slice(0, MaxMemberMatches)),

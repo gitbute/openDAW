@@ -125,9 +125,10 @@ export class DeviceCatalog {
     example(entry: DeviceEntry, name: string): Option<string> {
         const docs = this.#scripts[entry.key]
         if (!isDefined(docs)) {return Option.None}
-        const lower = name.trim().toLowerCase()
-        const found = docs.examples.find(example => example.name.toLowerCase() === lower)
-            ?? docs.examples.find(example => example.name.toLowerCase().includes(lower))
+        const normalize = (value: string): string => value.trim().toLowerCase().replace(/[-_]+/g, " ")
+        const lower = normalize(name)
+        const found = docs.examples.find(example => normalize(example.name) === lower)
+            ?? docs.examples.find(example => normalize(example.name).includes(lower))
         return Option.wrap(found).map(example =>
             `// ${entry.key} example: ${example.name}\n${ScriptDsp.collapse(example.code).replace(LabelLine, "")}`)
     }
