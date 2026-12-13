@@ -108,7 +108,7 @@ const callTool = ({name, arguments: args}, requestId) => new Promise(resolve => 
     const id = ++nextId
     const socket = studio
     const started = Date.now()
-    const report = phase => log(JSON.stringify({id, tool: name, phase, ms: Date.now() - started}))
+    const report = (phase, extra = {}) => log(JSON.stringify({id, tool: name, phase, ms: Date.now() - started, ...extra}))
     report("request")
     const cancel = message => {
         if (!pending.has(id)) {return}
@@ -119,7 +119,9 @@ const callTool = ({name, arguments: args}, requestId) => new Promise(resolve => 
     const timer = setTimeout(() => cancel("The studio did not answer in time."), 60_000)
     const finish = result => {
         clearTimeout(timer)
-        report(result.isError ? "error" : "ok")
+        const audio = result.content.filter(block => block.type === "audio").length
+        const images = result.content.filter(block => block.type === "image").length
+        report(result.isError ? "error" : "ok", audio + images > 0 ? {audio, images} : {})
         resolve(result)
     }
     pending.set(id, {requestId, finish, cancel, stage: message => report(message.phase)})

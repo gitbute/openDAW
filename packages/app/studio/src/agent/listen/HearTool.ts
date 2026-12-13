@@ -42,7 +42,7 @@ export namespace HearTool {
     export const MaxPreRoll = 4
     export const DefaultPreRoll = 1
 
-    export const description = "Hear a mix, selected units or a mix without them. Compare a reference at matched loudness. "
+    export const description = "Hear the mix after major edits and before delivery. Check stems, mute layers or compare a reference at matched loudness. "
         + `Request 4–8 bars or a gesture with beats, at most ${MaxSeconds} s. ` + AudioClip.Hearing
 
     const labelList = (description: string): JsonObject => ({type: "array", items: {type: "string"}, description})

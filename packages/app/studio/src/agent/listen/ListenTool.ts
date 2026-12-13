@@ -40,7 +40,7 @@ export namespace ListenTool {
     export const HearSeconds = AudioClip.MaxSecondsPerCall
     export const HearSchema: JsonObject = {
         type: "boolean",
-        description: "Attach matched audio for each variation in order (audio input required, default false)."
+        description: "Astra should set true to hear matched variations. Default false."
     }
     export const StemBudgetSeconds = 480
     export const DescribeBudgetSeconds = 240
@@ -102,7 +102,7 @@ export namespace ListenTool {
             },
             views: {
                 type: "array",
-                description: "Optional plots. Omit for numbers only.",
+                description: "Request plots and inspect each image. Use spectrogram for timing, stereo for width, spectrum for harmonics, scope for transients.",
                 items: {type: "string", enum: views.map(({key}) => key)},
                 maxItems: views.length
             }

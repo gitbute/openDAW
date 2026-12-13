@@ -82,6 +82,30 @@ describe("agent relay", () => {
         studio.socket.close()
     })
 
+    it("counts forwarded clips and plots without logging their contents", async context => {
+        const events = []
+        const isolated = await startRelay({trace: event => events.push(event)})
+        context.after(() => isolated.relay.close())
+        const studio = await connectStudio(isolated.port, {answer: false})
+        studio.socket.on("message", data => {
+            const {kind, id} = JSON.parse(String(data))
+            if (kind !== "tool") {return}
+            studio.socket.send(JSON.stringify({type: "tool-result", id, content: [
+                {type: "inputText", text: "private text"},
+                {type: "inputAudio", audioUrl: "data:audio/wav;base64,YWJj"},
+                {type: "inputImage", imageUrl: "data:image/png;base64,ZGVm"},
+                {type: "inputImage", imageUrl: "data:image/png;base64,Z2hp"}
+            ]}))
+        })
+        const response = await rpc(isolated.port, studio.token,
+            {id: 3, method: "tools/call", params: {name: "audition", arguments: {hear: true}}})
+        assert.deepEqual(response.body.result.content.map(block => block.type), ["text", "audio", "image", "image"])
+        assert.equal(events.at(-1).audio, 1)
+        assert.equal(events.at(-1).images, 2)
+        assert.doesNotMatch(JSON.stringify(events), /private text|YWJj|ZGVm|Z2hp/)
+        studio.socket.close()
+    })
+
     it("correlates the last browser stage with the timeout without logging payloads", async context => {
         const events = []
         const isolated = await startRelay({callTimeout: 300, trace: event => events.push(event)})

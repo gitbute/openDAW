@@ -182,8 +182,8 @@ export namespace AudioTools {
         return {
             name, inputSchema,
             description: audition
-                ? "Compare isolated sound variations OR swap one unit in a copy of the mix. Omit fields for sound. Returns measurements by default. No edits."
-                : "Measure the mix, stems, masking, density or channel interaction. Select fields or request full detail. No edits.",
+                ? "Compare sound variations, then swap in context. Use hear=true for audio and views for plots. Omit fields for sound. No edits."
+                : "Measure the mix and stems. Inspect views with image(block) in Codex. Also call hear to judge the result by ear. No edits.",
             ...(audition ? {requiresFor: {hear: ["audio"] as const}} : {}),
             resource: args => ListenTool.usesSound(args) ? "sandbox" : "project",
             execute: async (args, signal, _committed, progress): Promise<AgentToolResult> => {

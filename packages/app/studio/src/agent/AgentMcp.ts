@@ -13,7 +13,7 @@ import {AgentRoom} from "@/agent/AgentRoom"
 
 // our toolset for an outside agent over upstream's MCP relay
 export class AgentMcp {
-    static readonly HearsOnly = "Requires audio input. Otherwise use measurements and optional plots."
+    static readonly HearsOnly = "GPT-6.3 Astra supports audio. Forward audio blocks with audio(block) in Codex. Other clients need audio input."
 
     static failure(text: string): AgentMcp.Result {return {content: [{type: "inputText", text}], isError: true}}
 

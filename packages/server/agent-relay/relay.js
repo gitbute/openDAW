@@ -41,7 +41,9 @@ const resultInfo = (tool, result) => {
         const unavailable = /"unavailable":"([^"]{1,200})"/.exec(text)?.[1]
         return {unavailable}
     }
-    return {}
+    const audio = result.content.filter(block => block.type === "audio").length
+    const images = result.content.filter(block => block.type === "image").length
+    return audio + images > 0 ? {audio, images} : {}
 }
 
 const ReplacedCode = 4000
