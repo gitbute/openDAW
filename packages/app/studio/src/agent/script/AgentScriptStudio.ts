@@ -14,7 +14,7 @@ import {WclapInspection} from "@/agent/catalog/WclapInspection"
 
 const loadMonacoSetup = dynamicImportWithRetry(() => import("@/ui/pages/code-editor/monaco-setup"))
 
-const ModelUri = "file:///agent/run_script.ts"
+const ModelUri = "file:///agent/edit.ts"
 
 type Monaco = Awaited<ReturnType<typeof loadMonacoSetup>>["monaco"]
 

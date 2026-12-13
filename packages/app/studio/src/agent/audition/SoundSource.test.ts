@@ -75,7 +75,8 @@ const fakeEngine = (captured: Array<Captured>): AgentRenderEngine =>
     }
 
 // studio-core extends AudioWorkletNode at module load, so the tool is imported after the stub above
-const {createListenTool} = await import("@/agent/listen/ListenTool")
+const {AudioTools} = await import("@/agent/listen/AudioTools")
+const createAuditionTool = (deps: Parameters<typeof AudioTools.create>[0]) => AudioTools.create(deps, "audition")
 const {SoundSource} = await import("./SoundSource")
 
 const textOf = (result: AgentToolResult): string =>
@@ -102,19 +103,13 @@ const createTool = (captured: Array<Captured>, renderView?: (title: string) => P
                     engine: AgentRenderEngine = fakeEngine(captured)) => {
     const views: ReadonlyArray<ListenView> = isDefined(renderView)
         ? [{key: "spectrogram", summary: "test", render: ({title}) => renderView(title ?? "")}] : []
-    return createListenTool({
+    return createAuditionTool({
         project: () => {throw new Error("no project in sound tests")}, analyze: () => ({}),
         supportsImages: () => supportsImages, sandbox: {host, env: createEnv, engine}, ...(views.length > 0 ? {views} : {})
     })
 }
 
 describe("audition schema and arguments", () => {
-    it("has an object schema, runs sound calls concurrently and omits code-cell advice", () => {
-        const tool = createTool([])
-        expect(tool.inputSchema.type).toBe("object")
-        expect(typeof tool.concurrent === "function" && tool.concurrent({sound: {device: "Nano"}})).toBe(true)
-        expect(tool.description).not.toContain("image(line)")
-    })
     it("fills defaults: the base sound alone, 2 bars of quarters at 120 bpm", () => {
         const parsed = AuditionSpec.parseArguments({sound: {device: "Nano"}}).result()
         expect(parsed.variations).toEqual([{label: "base", sound: {device: "Nano", preset: undefined, code: undefined, params: []}, effects: []}])
@@ -261,7 +256,7 @@ describe("audition rendering", () => {
             }))
             return fakeEngine(captured)(source, ...rest)
         }
-        const tool = createListenTool({
+        const tool = createAuditionTool({
             project: () => {throw new Error("no project in sound tests")}, analyze: () => ({}), supportsImages: () => false,
             sandbox: {host: {...host, listSamples: () => Promise.resolve([sample])}, env: createEnv, engine}
         })

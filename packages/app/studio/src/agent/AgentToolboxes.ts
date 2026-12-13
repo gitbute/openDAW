@@ -1,16 +1,15 @@
-import {Optional, Provider, UUID} from "@opendaw/lib-std"
+import {Provider, UUID} from "@opendaw/lib-std"
 import type {AgentTool} from "@/agent/AgentTool"
 import {type Project, SampleStorage} from "@opendaw/studio-core"
 import type {StudioService} from "@/service/StudioService"
 import {agentInstructions} from "@/agent/AgentInstructions"
-import {BarClock, createInspectNotesTool, createInspectProjectTool, PianoRollRenderer} from "@/agent/inspect"
-import {createListenTool} from "@/agent/listen/ListenTool"
+import {BarClock, InspectTool, PianoRollRenderer} from "@/agent/inspect"
+import {AudioTools} from "@/agent/listen/AudioTools"
 import {createHearTool} from "@/agent/listen/HearTool"
 import {renderPianoRollPng} from "@/agent/listen/PianoRollView"
 import {ListenAnalysis} from "@/agent/analysis/ListenAnalysis"
 import type {ReferenceAudio} from "@/agent/analysis/ReferenceCompare"
 import {CatalogToolbox} from "@/agent/catalog/CatalogToolbox"
-import {CatalogPalette} from "@/agent/catalog/CatalogPalette"
 import {AgentScriptStudio} from "@/agent/script/AgentScriptStudio"
 import {PluginScriptLoader} from "@opendaw/studio-scripting"
 import {createRunScriptTool} from "@/agent/script/RunScriptTool"
@@ -18,29 +17,10 @@ import {createProbeTool} from "@/agent/probe/ProbeTool"
 import {StudioScriptHost} from "@/script/StudioScriptHost"
 
 export namespace AgentToolboxes {
-    export const instructionsWith = (palette: string): string => `${agentInstructions}
-
-DEVICE PALETTE (stock keys, wclap: and community: ids, by slot; details via device_reference, more via browse)
-${palette}
-also: presets, soundfonts, samples and Tubular DX7 cartridges (browse)`
-
-    let palette: Optional<Promise<string>> = undefined
-
-    // loads the catalogue once; an incomplete one (a source failed) is loaded again for the next session
-    export const developerInstructions = async (service: StudioService): Promise<string> => {
+    export const developerInstructions = async (): Promise<string> => {
         await PluginScriptLoader.install(StudioScriptHost.stockScripts())
-        const pending = palette ??= CatalogPalette.load(CatalogToolbox.devices(), CatalogToolbox.sources(service))
-            .then(({text, complete}) => {
-                if (!complete) {palette = undefined}
-                return text
-            })
-        return instructionsWith(await pending)
+        return agentInstructions
     }
-
-    const concurrent = (tool: AgentTool): AgentTool => ({
-        name: tool.name, description: tool.description, inputSchema: tool.inputSchema, concurrent: true,
-        execute: (args, signal) => tool.execute(args, signal)
-    })
 
     const pianoRoll = (project: Provider<Project>): PianoRollRenderer => (notes, {from, to}) => {
         const clock = new BarClock(project().timelineBoxAdapter.signatureTrack)
@@ -57,14 +37,15 @@ also: presets, soundfonts, samples and Tubular DX7 cartridges (browse)`
 
     export const create = (service: StudioService, project: Provider<Project>): ReadonlyArray<AgentTool> => {
         const sandbox = {host: StudioScriptHost.createHeadless(service), env: () => service}
+        const audio = {project, analyze: ListenAnalysis.analyze, supportsImages: () => true, sandbox, loadReference}
         return [
-            concurrent(createInspectProjectTool(project)),
+            InspectTool.create(project, pianoRoll(project)),
             createRunScriptTool(AgentScriptStudio.createRunner(service)),
-            concurrent(createInspectNotesTool(project, pianoRoll(project))),
-            createListenTool({project, analyze: ListenAnalysis.analyze, supportsImages: () => true, sandbox, loadReference}),
+            AudioTools.create(audio, "analyze"),
+            AudioTools.create(audio, "audition"),
             createHearTool({project, loadReference}),
             createProbeTool({...sandbox, supportsImages: () => true}),
-            ...CatalogToolbox.create(service).map(concurrent)
+            ...CatalogToolbox.create(service)
         ]
     }
 }

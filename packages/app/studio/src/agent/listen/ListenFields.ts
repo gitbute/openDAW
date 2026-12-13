@@ -38,6 +38,7 @@ const pick = (object: JsonObject, keep: (key: string) => boolean): JsonObject =>
     Object.fromEntries(Object.entries(object).filter(([key]) => keep(key)))
 
 export namespace ListenFields {
+    export const Summary: ReadonlyArray<ListenField> = ["loudness", "stereo", "diagnosis", "density", "reference", "relations"]
     export const Schema: JsonObject = {
         type: "array",
         items: {type: "string", enum: [...ListenFieldNames]},

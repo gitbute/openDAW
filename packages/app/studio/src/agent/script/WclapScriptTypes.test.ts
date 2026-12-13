@@ -5,7 +5,7 @@ import {fileURLToPath} from "node:url"
 import ts from "typescript"
 import {Optional} from "@opendaw/lib-std"
 
-// A run_script using WebCLAPs type-checks against the generated API without casts: openDAW.add("wclap:...") is a
+// A edit using WebCLAPs type-checks against the generated API without casts: openDAW.add("wclap:...") is a
 // WebCLAP device, its parameters take modulators and value tracks with nativeValue
 
 const scriptingSource = fileURLToPath(new URL("../../../../../studio/scripting/src/", import.meta.url))

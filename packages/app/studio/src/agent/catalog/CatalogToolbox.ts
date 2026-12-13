@@ -54,7 +54,6 @@ export namespace CatalogToolbox {
 
     export const create = (service: StudioService): ReadonlyArray<AgentTool> => [
         CatalogTools.browse(sources(service)),
-        CatalogTools.deviceReference(devices(), cards(service)),
-        CatalogTools.apiReference(reference())
+        CatalogTools.reference(devices(), cards(service), reference())
     ]
 }

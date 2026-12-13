@@ -28,21 +28,7 @@ export namespace ProbeTool {
     export const Name = "probe"
     export const MaxVariations = 4
 
-    export const Description = [
-        "Plugin Doctor for an effect chain: plays exact test signals through 'effects' (the same format as listen's sound effects:",
-        "device key, optional Werkstatt code, params by path) in a throwaway sandbox and measures output against a dry render of the same signals.",
-        "Tests (default all): frequency (-18 dBFS log sweep: gain per 1/3 octave, passband level, spread, interior peak and dip, -3 dB roll-off points and slopes);",
-        "harmonics (sine, default 100 Hz, at -24/-12/-6/0 dBFS: THD %, residual noise after H10, character; from 0.01 % THD also H2..H10 in dB re H1 and odd vs even energy);",
-        "transfer (1 kHz steps -48..+6 dBFS: output rms level per step, outPeakDb too when the crest factor changes, small-signal gain,",
-        "compressionStartDb where gain drops 1 dB, ratioAtTop, output ceiling, gate); imd (SMPTE 60 Hz + 7 kHz at 4:1: IMD % and the strongest sidebands);",
-        "dynamics (1 kHz tone -30/-6/-30 dBFS: gain reduction, attack and release as the time to 63 %, latency; releaseIncomplete: releaseMs is a lower bound);",
-        "impulse (first arrival, wet onset = pre-delay or first echo, echo times and spacing, RT60 and EDT from the Schroeder decay, energy left over time).",
-        "Levels are sine-peak dBFS at the chain input (0 dBFS = full-scale sine); gains are output vs input in dB; levels below -120 dB are null or left out.",
-        "Use it before trusting a chain on a part: how hard a saturator really distorts and whether it is odd or even, what a compressor or limiter",
-        "does (threshold, ratio, attack, release, ceiling), a filter or EQ's real curve, a reverb's decay or a delay's echo spacing.",
-        `Up to ${MaxVariations} variations (effects overrides by index) are measured side by side; 'views' adds one plot per test.`,
-        "Takes about as long as a short listen; runs in parallel with other tools and never touches the project."
-    ].join(" ")
+    export const Description = "Measure effects against calibrated dry signals. Compare variations and plot tests. See reference topic probing."
 
     const testsSchema = (description: string): JsonObject => ({
         type: "array", maxItems: ProbeSignals.Tests.length, description,
@@ -229,7 +215,7 @@ export const createProbeTool = (deps: ProbeToolDeps): AgentTool => ({
     name: ProbeTool.Name,
     description: ProbeTool.Description,
     inputSchema: ProbeTool.InputSchema,
-    concurrent: true,
+    resource: "sandbox",
     execute: (args: JsonObject, signal?: AbortSignal): Promise<AgentToolResult> => ProbeTool.parseArguments(args).match({
         err: (message: string) => Promise.resolve(AgentToolResult.failure(message)),
         ok: (request: ProbeRequest) => ProbeTool.run({...deps, signal}, request)

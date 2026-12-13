@@ -180,6 +180,10 @@ export namespace SoundSource {
         const built = await Promises.tryCatch(AuditionSandbox.build(host, env(), {sound, effects, notes, bpm, bars}, setupWarnings))
         if (built.status === "rejected") {return failure(`Setup failed: ${AuditionSandbox.describeError(built.error)}`)}
         const project = built.value
+        if (signal?.aborted) {
+            project.terminate()
+            signal.throwIfAborted()
+        }
         const scriptErrors = AuditionSandbox.scriptErrors(project)
         if (scriptErrors.length > 0) {
             project.terminate()

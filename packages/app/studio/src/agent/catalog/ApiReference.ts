@@ -77,8 +77,8 @@ export class ApiReference {
         }))
         return [
             "openDAW scripting API (TypeScript, runs in a worker; global `openDAW`, no imports).",
-            "api_reference({topic}): a guide chapter, a symbol (`NoteRegion`, `Project.addInstrumentUnit`) or `members:<Type>` (all, inherited too).",
-            "Devices (Instruments, AudioEffects, MIDIEffects): device_reference({device}). Asset ids: browse({kind}).",
+            "reference({topic}): a guide chapter, a symbol (`NoteRegion`, `Project.addInstrumentUnit`) or `members:<Type>` (all, inherited too).",
+            "Devices (Instruments, AudioEffects, MIDIEffects): reference({device}). Asset ids: browse({kind}).",
             `Guide: ${chapters}`,
             "Entry points:",
             ...entries
@@ -141,7 +141,7 @@ export class ApiReference {
         const alternatives = this.#index.unionOf(declaration.name)
         if (alternatives.length > 0) {
             return `${declaration.name} is one of: ${alternatives.join(" | ")}. ` +
-                `Members of each: api_reference("members:${alternatives[0]}")`
+                `Members of each: reference("members:${alternatives[0]}")`
         }
         const seen = new Set<string>()
         const visited = new Set<string>()
@@ -193,7 +193,7 @@ export class ApiReference {
         if (isDefined(member)) {return this.#members(owner, this.#index.resolveMember(owner, member))}
         return this.#index.find(query).map(declaration => {
             const parents = declaration.parents.length > 0
-                ? `\n// extends ${declaration.parents.join(", ")} (api_reference("members:${declaration.name}") lists every member)` : ""
+                ? `\n// extends ${declaration.parents.join(", ")} (reference("members:${declaration.name}") lists every member)` : ""
             return `${declaration.text}${parents}`
         }).match({
             none: () => this.#members(undefined, this.#index.membersNamed(query).slice(0, MaxMemberMatches)),

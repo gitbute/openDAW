@@ -1,3 +1,4 @@
+import {ProductionGuides} from "../ProductionGuides"
 import {int, isDefined, Optional} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
 import {AgentTool, AgentToolResult, JsonObject, JsonValue} from "@/agent/AgentTool"
@@ -27,13 +28,7 @@ const isAssetOrigin =(value: Optional<string>): value is AssetOrigin =>
 export namespace CatalogTools {
     export const browse = (sources: AssetSources): AgentTool => ({
         name: "browse",
-        description: "Search the studio's whole catalogue with ids exactly as a script needs them: stock devices " +
-            "(stock:<Key>), presets (preset:<uuid>, stock and user, with tags), WebCLAP plugins (wclap:<clapId>), " +
-            "community device scripts (community:<slug>), soundfonts (soundfont:<uuid>), samples (sample:<uuid>) and " +
-            "Tubular DX7 cartridges. kind instrument/audio-effect/midi-effect returns everything that can fill that slot. " +
-            "A kind without a query lists everything of that kind (raise limit to see all), so list a slot instead of " +
-            "guessing keywords. query matches any of its words, ranked by how many match. " +
-            "Add any device id with `await openDAW.add(id, project | unit, index?)` in run_script; every result carries `usage`.",
+        description: "Find devices, presets, scripts and samples with usable IDs. kind=device lists devices without presets. Add source=stock for local manuals. Search metadata by word. Use reference for controls.",
         inputSchema: {
             type: "object",
             additionalProperties: false,
@@ -65,18 +60,14 @@ export namespace CatalogTools {
         }
     })
 
-    export const deviceReference = (catalog: DeviceCatalog, cards: CatalogCards): AgentTool => ({
-        name: "device_reference",
-        description: "Compact card for a device type (instrument, audio or MIDI effect): how to create it in a script, " +
-            "every automatable parameter path with type, range, unit, default and meaning, then its user manual. Apparat/Werkstatt/Spielwerk " +
-            "cards carry the processor API (keyAt/chordAt, @sidechain, @latency), the Dsp library and example names " +
-            "(pass `example` for code); their custom-view guide and manual come with section 'views' / 'manual' / 'full'. Also takes browse ids: wclap:<clapId> " +
-            "(plugin card with its named parameters and presets; 'search' narrows the parameters), community:<slug> (script card with its declarations), and " +
-            "manual:<slug> for manual topics (grooves, key-and-chords, mastering, ...). No device: list all.",
+    export const reference = (catalog: DeviceCatalog, cards: CatalogCards, api: ApiReference): AgentTool => ({
+        name: "reference",
+        description: "API index or topic, device controls, manuals, presets and examples. Guides via topic: production, analysis, probing.",
         inputSchema: {
             type: "object",
             additionalProperties: false,
             properties: {
+                topic: {type: "string", description: "Guide, symbol, Type.member, members:Type or devices for the list"},
                 device: {type: "string", description: "Device key (Vaporisateur, Compressor, Apparat) or id (stock:, wclap:, community:, manual:)"},
                 example: {type: "string", description: "Script devices only: example name to return its code"},
                 section: {type: "string", enum: [...CardSections], description: "Stock devices: card (default), views (script devices' custom-view guide), manual, full"},
@@ -86,7 +77,25 @@ export namespace CatalogTools {
         execute: async (args: JsonObject): Promise<AgentToolResult> => {
             const requested = optString(args, "device")
             const listing = (): string => `${catalog.listing()}\n${cards.topicListing()}`
-            if (!isDefined(requested)) {return AgentToolResult.text(listing())}
+            const topic = optString(args, "topic")
+            if (isDefined(requested) && isDefined(topic)) {return AgentToolResult.failure("Choose device or topic")}
+            if (!isDefined(requested)) {
+                if (isDefined(args.search) || isDefined(args.example) || isDefined(args.section)) {
+                    return AgentToolResult.failure("Specify a device for search, example or section")
+                }
+                if (topic === "devices") {return AgentToolResult.text(listing())}
+                if (!isDefined(topic)) {return AgentToolResult.text(api.overview())}
+                const guide = ProductionGuides.get(topic)
+                if (guide.nonEmpty()) {return AgentToolResult.text(guide.unwrap())}
+                return api.lookup(topic).match({
+                    none: () => {
+                        const suggestions = api.suggestions(topic)
+                        return AgentToolResult.failure(`No chapter or symbol '${topic}'.` +
+                            (suggestions.length > 0 ? ` Did you mean: ${suggestions.join(", ")}?` : " Call reference() for the index."))
+                    },
+                    some: text => AgentToolResult.text(text)
+                })
+            }
             const device = requested.replace(/^stock:/, "")
             if (cards.handles(device)) {
                 const card = await Promises.tryCatch(cards.card(device, optString(args, "search")))
@@ -103,7 +112,7 @@ export namespace CatalogTools {
                     if (isDefined(example)) {
                         return catalog.example(entry, example).match({
                             none: () => AgentToolResult.failure(`No example '${example}' for ${entry.key}. ` +
-                                `Call device_reference({device: "${entry.key}"}) for the list.`),
+                                `Call reference({device: "${entry.key}"}) for the list.`),
                             some: code => AgentToolResult.text(code)
                         })
                     }
@@ -111,33 +120,6 @@ export namespace CatalogTools {
                     if (!isCardSection(section)) {return AgentToolResult.failure(`section must be one of ${CardSections.join(", ")}`)}
                     return AgentToolResult.text(catalog.reference(entry, section))
                 }
-            })
-        }
-    })
-
-    export const apiReference = (reference: ApiReference): AgentTool => ({
-        name: "api_reference",
-        description: "openDAW scripting API reference. No topic: compact index of guide chapters and entry points. " +
-            "Topic: a guide chapter (number or title) or a symbol/member (NoteRegion, AudioUnit, Project.addInstrumentUnit) " +
-            "returning the chapter or the declaration with JSDoc; 'members:<Type>' (members:WclapEffect) lists all its " +
-            "properties and methods, inherited ones included.",
-        inputSchema: {
-            type: "object",
-            additionalProperties: false,
-            properties: {
-                topic: {type: "string", description: "Guide chapter or API symbol"}
-            }
-        },
-        execute: async (args: JsonObject): Promise<AgentToolResult> => {
-            const topic = optString(args, "topic")
-            if (!isDefined(topic)) {return AgentToolResult.text(reference.overview())}
-            return reference.lookup(topic).match({
-                none: () => {
-                    const suggestions = reference.suggestions(topic)
-                    return AgentToolResult.failure(`No chapter or symbol '${topic}'.` +
-                        (suggestions.length > 0 ? ` Did you mean: ${suggestions.join(", ")}?` : " Call api_reference() for the index."))
-                },
-                some: text => AgentToolResult.text(text)
             })
         }
     })

@@ -92,7 +92,7 @@ const resolveRemovedUnits = (project: Project): Terminable => project.rootBox.au
 const labels = (project: Project): ReadonlyArray<string> =>
     project.rootBoxAdapter.audioUnits.adapters().map(unit => unit.label)
 
-describe("applying a run_script", () => {
+describe("applying a edit", () => {
     it("migrates a unit with dependents into one undo step", async () => {
         const {project, executor} = await setup()
         const before = project.boxGraph.checksum()

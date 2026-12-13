@@ -1,4 +1,4 @@
-import {describe, expect, it} from "vitest"
+import {describe, expect, it, vi} from "vitest"
 import {Option, UUID} from "@opendaw/lib-std"
 import {JsonObject} from "@/agent/AgentTool"
 import type {PresetEntry} from "@opendaw/studio-core"
@@ -25,7 +25,6 @@ import {DeviceCatalog, ManualSummary} from "./DeviceCatalog"
 import {CatalogTools} from "./CatalogTools"
 import {CatalogCards, WclapCardParameters} from "./CatalogCards"
 import {CatalogResolver, ResolverSources} from "./CatalogResolver"
-import {CatalogPalette} from "./CatalogPalette"
 
 const Snippet = `type int = number;
 
@@ -332,6 +331,22 @@ describe("AssetCatalog", () => {
         expect(stock.map(item => item.id)).toEqual(["stock:Vaporisateur"])
     })
 
+    it("lists stock devices without hitting the network and bounds a stuck source", async () => {
+        const soundfonts = vi.fn(() => Promise.withResolvers<ReadonlyArray<never>>().promise)
+        const wclaps = vi.fn(sources.wclaps)
+        const offline = {...sources, soundfonts, wclaps}
+        const devices = await AssetCatalog.browse(offline, {kind: "device", source: "stock"})
+        expect(itemsOf(devices).map(item => item.id)).toContain("stock:Vaporisateur")
+        expect(soundfonts).not.toHaveBeenCalled()
+        expect(wclaps).not.toHaveBeenCalled()
+        vi.useFakeTimers()
+        const pending = AssetCatalog.browse(offline, {kind: "instrument", source: "stock"})
+        await vi.advanceTimersByTimeAsync(3000)
+        const result = await pending.finally(() => vi.useRealTimers())
+        expect(result.unavailable).toContain("soundfont")
+        expect(itemsOf(result).map(item => item.id)).toContain("stock:Vaporisateur")
+    })
+
     it("reports sources that failed to load and keeps the rest", async () => {
         const broken: AssetSources = {...sources, wclaps: () => Promise.reject(new Error("offline"))}
         const result = await AssetCatalog.browse(broken, {kind: "audio-effect"})
@@ -400,7 +415,7 @@ describe("CatalogCards", () => {
             {path: "Drive", value: 0.1, text: "+2 dB", default: 0.1}
         ])
         expect(cautions).toEqual([
-            "no unit in the plugin's text (2): Wow/Wobble Depth \"0.05\", Saturation \"1.0000\"; the scale is the plugin's own, measure with probe/listen before trusting a number",
+            "no unit in the plugin's text (2): Wow/Wobble Depth \"0.05\", Saturation \"1.0000\"; the scale is the plugin's own, measure with probe/analyze before trusting a number",
             "risky defaults (large boost or cut out of the box): EQ1/Gain \"+17.4 dB\"; set them deliberately"
         ])
     })
@@ -418,44 +433,6 @@ describe("CatalogCards", () => {
     })
 })
 
-describe("CatalogPalette", () => {
-    it("lists every WebCLAP and community device script under its slot next to the stock devices", async () => {
-        const {text, complete} = await CatalogPalette.load(devices, sources)
-        expect(complete).toBe(true)
-        const [instruments, rest] = text.split("\naudio-effect:")
-        const [audioEffects, midiEffects] = rest.split("\nmidi-effect:")
-        expect(instruments).toContain("  Vaporisateur")
-        expect(instruments).toContain("  wclap:com.acme.synth Acme Synth (Acme): Acme Synth is a plugin.")
-        expect(instruments).toContain("  community:drone-organ Drone Organ (Apparat): Drone Organ by the community.")
-        expect(instruments).not.toContain("  Wclap:")
-        expect(audioEffects).toContain("  wclap:com.acme.verb Acme Verb (Acme): Acme Verb is a plugin.")
-        expect(audioEffects).toContain("  wclap:org.local.fx Local FX (Acme): audio-effect, delay")
-        expect(audioEffects).toContain("  community:tape-wobble Tape Wobble (Werkstatt)")
-        expect(midiEffects).toContain("  wclap:com.acme.arp Acme Arp (Acme): Acme Arp is a plugin.")
-        expect(midiEffects).toContain("  community:euclid Euclid (Spielwerk)")
-        expect(text).not.toContain("community:cleanup")
-        expect(text).not.toContain("opendaw:")
-    })
-
-    it("tells plugins of one bundle apart by their features and falls back to features without a description", () => {
-        const bundle = wclapSource("com.acme.basics.reverb", "[Basics] Reverb", "audio-effect", ["audio-effect", "reverb", "stereo"])
-        expect(CatalogPalette.wclapLine(bundle, 7)).toBe("  wclap:com.acme.basics.reverb [Basics] Reverb (Acme): audio-effect, reverb")
-        const bare: WclapSource = {...bundle, wclap: {...bundle.wclap, description: ""}}
-        expect(CatalogPalette.wclapLine(bare)).toBe("  wclap:com.acme.basics.reverb [Basics] Reverb (Acme): audio-effect, reverb")
-    })
-
-    it("keeps what loaded and notes a source that failed", async () => {
-        const broken = {...sources, scripts: () => Promise.reject(new Error("offline"))}
-        const {text, complete} = await CatalogPalette.load(devices, broken)
-        expect(complete).toBe(false)
-        expect(text).toContain("wclap:com.acme.synth")
-        expect(text).toContain("(community device scripts could not be loaded: Error: offline; list them with browse)")
-        const empty = await CatalogPalette.load(devices, {...sources, wclaps: async () => wclaps.filter(({wclap}) => wclap.local)})
-        expect(empty.complete).toBe(false)
-        expect(empty.text).toContain("(the WebCLAP index did not load; list plugins with browse)")
-    })
-})
-
 describe("AssetCatalog query", () => {
     it("matches any query word and ranks by how many match", async () => {
         const items = itemsOf(await AssetCatalog.browse(sources, {kind: "instrument", query: "psy acme synth"}))
@@ -465,15 +442,6 @@ describe("AssetCatalog query", () => {
 })
 
 describe("DeviceCatalog", () => {
-    it("summarises the whole palette compactly for the instructions", () => {
-        const palette = devices.palette()
-        expect(palette).toMatch(/audio-effect:[\s\S]*Fold:/)
-        expect(palette).toMatch(/Waveshaper/)
-        expect(palette).toMatch(/midi-effect:[\s\S]*Arpeggio/)
-        expect(palette).toContain("Compressor: Squashes peaks.")
-        expect(palette.length).toBeLessThan(10000)
-    })
-
     it("summarises a manual by its first sentence and example uses", () => {
         const markdown = "# Tidal\n\nA tempo-synced tremolo effect with\ncustomizable waveshape. More text.\n\n---\n\n" +
             "![screenshot](tidal.webp)\n\n## 0. Overview\n\nExample uses:\n\n- Classic tremolo effects\n" +
@@ -572,14 +540,15 @@ describe("DeviceCatalog", () => {
 })
 
 describe("CatalogTools", () => {
-    const tools = [CatalogTools.browse(sources), CatalogTools.deviceReference(devices, cards), CatalogTools.apiReference(reference)]
+    const tools = [CatalogTools.browse(sources), CatalogTools.reference(devices, cards, reference)]
 
     it("declares object schemas", () => {
         expect(tools.every(tool => tool.inputSchema.type === "object")).toBe(true)
     })
 
     it("executes", async () => {
-        const [browse, device, api] = tools
+        const [browse, device] = tools
+        const api = device
         expect((await browse.execute({kind: "nope"})).ok).toBe(false)
         expect((await browse.execute({source: "nope"})).ok).toBe(false)
         const listed = await browse.execute({kind: "cartridge"})
@@ -590,12 +559,12 @@ describe("CatalogTools", () => {
         expect(JSON.stringify(plugin.content)).toContain("Decay")
         expect((await device.execute({device: "community:nope"})).ok).toBe(false)
         const stock = await device.execute({device: "stock:Compressor"})
-        expect(JSON.stringify(stock.content)).toContain("## Manual")
+        expect(JSON.stringify(stock.content)).not.toContain("## Manual")
         const wclapHost = await device.execute({device: "Wclap"})
         expect(JSON.stringify(wclapHost.content)).toContain("openDAW.add(\\\"wclap:<clapId>\\\"")
         const unknown = await device.execute({device: "Nope"})
         expect(JSON.stringify(unknown.content)).toContain("Unknown device")
-        const manual = await device.execute({device: "Compressor"})
+        const manual = await device.execute({device: "Compressor", section: "manual"})
         expect(JSON.stringify(manual.content)).toContain("## Manual")
         const compact = JSON.stringify((await device.execute({device: "Apparat"})).content)
         expect(compact).toContain("## Programming guide")

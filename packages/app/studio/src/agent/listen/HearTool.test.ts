@@ -72,7 +72,6 @@ describe("hear tool", () => {
         const tool = createHearTool(createDeps())
         expect(tool.inputSchema.type).toBe("object")
         expect(tool.requires).toEqual(["audio"])
-        expect(tool.description).not.toContain("audio(line)")
     })
 
     it("rejects malformed arguments before rendering", async () => {
@@ -88,7 +87,7 @@ describe("hear tool", () => {
         requests.length = 0
         const result = await createHearTool(createDeps()).execute({bars: {from: 1, to: 2}})
         expect(result.ok).toBe(true)
-        expect(requests).toEqual([{bars: {from: 1, to: 2}, stems: "none"}])
+        expect(requests).toEqual([{bars: {from: 1, to: 2}, stems: "none", dynamics: false}])
         expect(payloadOf(result)).toMatchObject({
             heard: "mix", bars: {from: 1, to: 2}, seconds: 4, bpm: 120,
             format: {container: "wav", sampleRate: 24_000, channels: 1, bitDepth: 16}

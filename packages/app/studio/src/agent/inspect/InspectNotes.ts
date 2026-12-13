@@ -1,7 +1,7 @@
 import {Attempt, Attempts, int, isDefined, Option, Optional, Provider} from "@opendaw/lib-std"
 import {LoopableRegion, PPQN, ppqn} from "@opendaw/lib-dsp"
 import {NoteNames} from "@/agent/NoteNames"
-import {AgentTool, AgentToolResult, AgentJson, JsonObject, JsonValue} from "@/agent/AgentTool"
+import {AgentToolResult, AgentJson, JsonObject, JsonValue} from "@/agent/AgentTool"
 import {AudioUnitBoxAdapter, NoteRegionBoxAdapter, TrackType} from "@opendaw/studio-adapters"
 import {Project} from "@opendaw/studio-core"
 import {BarClock} from "./BarClock"
@@ -228,47 +228,19 @@ const parseBars = (value: Optional<JsonValue>): Attempt<Option<BarSpan>, string>
     return Attempts.ok(Option.wrap({from: from - 1, to: to - 1}))
 }
 
-export const createInspectNotesTool = (project: Provider<Project>, renderPianoRoll?: PianoRollRenderer): AgentTool => ({
-    name: "inspect_notes",
-    description: "Note content of one audio unit (unit) or of several parts together (units, up to 6), resolved on " +
-        "the timeline (regions, loops, muting), plus the hits a Euclid MIDI effect on the unit generates (its current " +
-        "pattern, chance and groove as the engine plays them; a remark line says so). With units every bar shows each part's rows plus an 'all' row marking " +
-        "which part starts a note on each 16th, to judge how parts relate (call and response, collisions, density). " +
-        "format 'grid' (default) prints per bar a 16th-step row per pitch (x=full velocity, digits 1-9 = velocity " +
-        "tenths, - = sustained, . = rest); identical consecutive bars are merged. format 'list' prints one note per " +
-        "line: bar.beat.tick pitch(name) length-in-ticks velocity (960 ticks per quarter). " +
-        "bars is 1-based and inclusive; without it all bars with note regions are shown (max 32). " +
-        "image=true attaches a piano-roll picture when available.",
-    inputSchema: {
-        type: "object",
-        properties: {
-            unit: {type: "string", description: "Unit label as returned by inspect_project."},
-            units: {type: "array", items: {type: "string"}, description: "Several unit labels to view together."},
-            bars: {
-                type: "object",
-                description: "Inclusive 1-based bar range.",
-                properties: {from: {type: "integer", minimum: 1}, to: {type: "integer", minimum: 1}},
-                required: ["from", "to"],
-                additionalProperties: false
-            },
-            format: {type: "string", enum: ["grid", "list"]},
-            image: {type: "boolean"}
-        },
-        additionalProperties: false
-    },
-    execute: async (args: JsonObject): Promise<AgentToolResult> => {
-        const {unit, units, format, image} = args
-        const labels = [
-            ...(typeof unit === "string" && unit.trim().length > 0 ? [unit] : []),
-            ...(Array.isArray(units) ? units.filter((label): label is string => typeof label === "string" && label.trim().length > 0) : [])
-        ]
-        if (labels.length === 0) {return AgentToolResult.failure("unit or units is required")}
-        if (labels.length > MaxUnits) {return AgentToolResult.failure(`at most ${MaxUnits} units at once`)}
-        if (isDefined(format) && format !== "grid" && format !== "list") {
-            return AgentToolResult.failure("format must be 'grid' or 'list'")
-        }
-        const bars = parseBars(args.bars)
-        if (bars.isFailure()) {return AgentToolResult.failure(bars.failureReason())}
-        return inspectNotes(project(), labels, bars.result(), format === "list" ? "list" : "grid", image === true, renderPianoRoll)
+export const notesRequest = async (project: Provider<Project>, args: JsonObject,
+                                   renderPianoRoll?: PianoRollRenderer): Promise<AgentToolResult> => {
+    const {unit, units, format, image} = args
+    const labels = [
+        ...(typeof unit === "string" && unit.trim().length > 0 ? [unit] : []),
+        ...(Array.isArray(units) ? units.filter((label): label is string => typeof label === "string" && label.trim().length > 0) : [])
+    ]
+    if (labels.length === 0) {return AgentToolResult.failure("unit or units is required")}
+    if (labels.length > MaxUnits) {return AgentToolResult.failure(`at most ${MaxUnits} units at once`)}
+    if (isDefined(format) && format !== "grid" && format !== "list") {
+        return AgentToolResult.failure("format must be 'grid' or 'list'")
     }
-})
+    const bars = parseBars(args.bars)
+    if (bars.isFailure()) {return AgentToolResult.failure(bars.failureReason())}
+    return inspectNotes(project(), labels, bars.result(), format === "list" ? "list" : "grid", image === true, renderPianoRoll)
+}

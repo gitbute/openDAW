@@ -1,56 +1,39 @@
-import {EmptyExec, Optional, Provider} from "@opendaw/lib-std"
-import {AgentToolResult, type AgentTool, AgentJson, type JsonObject, type JsonValue} from "./AgentTool"
+import {isDefined} from "@opendaw/lib-std"
+import {AgentToolResult, type AgentTool, AgentJson, type JsonObject} from "./AgentTool"
 
-// Runs tool calls one after another, except tools marked `concurrent`, which run immediately.
 export class AgentToolQueue {
-    // a call running longer stops holding up the calls behind it, it keeps running
-    static readonly HoldMillis = 15_000
-
     readonly tools: ReadonlyArray<AgentTool>
-    #tail: Promise<unknown> = Promise.resolve()
+    readonly #project = new Set<Promise<AgentToolResult>>()
+    readonly #sandbox = new Set<Promise<AgentToolResult>>()
 
     constructor(tools: ReadonlyArray<AgentTool>) {this.tools = tools}
 
-    isConcurrent(tool: Optional<AgentTool>, args: Optional<JsonValue>): boolean {
-        const concurrent = tool?.concurrent
-        return typeof concurrent === "function"
-            ? AgentJson.isJsonObject(args) && concurrent(args)
-            : concurrent === true
-    }
-
-    schedule<T>(concurrent: boolean, task: Provider<Promise<T>>): Promise<T> {
-        if (concurrent) {return task()}
-        const {promise: released, resolve: release} = Promise.withResolvers<void>()
-        const next = this.#tail.then(() => {
-            const timer = setTimeout(release, AgentToolQueue.HoldMillis)
-            const running = new Promise<T>(resolve => resolve(task()))
-            running.finally(() => {
-                clearTimeout(timer)
-                release()
-            }).catch(EmptyExec)
-            return running
-        })
-        this.#tail = released
-        return next
-    }
-
     async dispatch(tool: AgentTool, args: JsonObject, signal: AbortSignal): Promise<AgentToolResult> {
-        const {promise, resolve} = Promise.withResolvers<AgentToolResult>()
-        const cancel = (): void => resolve(AgentToolResult.failure(AgentJson.errorMessage(signal.reason)))
-        if (signal.aborted) {return AgentToolResult.failure(AgentJson.errorMessage(signal.reason))}
+        const resource = typeof tool.resource === "function" ? tool.resource(args) : tool.resource
+        const active = resource === "sandbox" ? this.#sandbox : this.#project
+        const capacity = resource === "sandbox" ? 2 : 1
+        const {promise: stopped, resolve} = Promise.withResolvers<AgentToolResult>()
+        const state: {committed?: AgentToolResult} = {}
+        const cancelled = (): AgentToolResult => state.committed ?? AgentToolResult.failure(AgentJson.errorMessage(signal.reason))
+        if (signal.aborted) {return cancelled()}
+        const cancel = (): void => resolve(cancelled())
         signal.addEventListener("abort", cancel, {once: true})
-        const queued = this.schedule(this.isConcurrent(tool, args), () => Promise.race([
-            AgentToolQueue.run(tool, args, signal), promise
-        ]))
-        return Promise.race([queued, promise]).finally(() => signal.removeEventListener("abort", cancel))
-    }
-
-    static run(tool: AgentTool, args: Parameters<AgentTool["execute"]>[0], signal?: AbortSignal): Promise<AgentToolResult> {
-        return Promise.resolve()
-            .then(() => {
-                signal?.throwIfAborted()
-                return tool.execute(args, signal)
-            })
-            .catch(error => AgentToolResult.failure(AgentJson.errorMessage(error)))
+        const run = async (): Promise<AgentToolResult> => {
+            while (isDefined(resource) && active.size >= capacity) {
+                await Promise.race([...active, stopped])
+                if (signal.aborted) {return cancelled()}
+            }
+            const task = Promise.resolve().then(() => {
+                signal.throwIfAborted()
+                return tool.execute(args, signal, outcome => {state.committed = outcome})
+            }).catch(error => state.committed ?? AgentToolResult.failure(AgentJson.errorMessage(error)))
+            const result = Promise.race([task, stopped])
+            if (isDefined(resource)) {
+                active.add(result)
+                return result.finally(() => active.delete(result))
+            }
+            return result
+        }
+        return run().finally(() => signal.removeEventListener("abort", cancel))
     }
 }

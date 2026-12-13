@@ -1,4 +1,4 @@
-import {int, isDefined, Optional} from "@opendaw/lib-std"
+import {int, isDefined, Optional, TimeSpan} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
 import type {JsonObject} from "@/agent/AgentTool"
 import type {PresetEntry} from "@opendaw/studio-core"
@@ -9,10 +9,10 @@ import type {SpotlightCreate} from "@/ui/spotlight/SpotlightCreate"
 import type {TubularCartridge} from "../../../../../../crates/stock-devices/device-tubular/editor/TubularCartridges"
 
 export type AssetKind =
-    "instrument" | "audio-effect" | "midi-effect" | "preset" | "sample" | "soundfont" | "script" | "wclap" | "cartridge"
+    "device" | "instrument" | "audio-effect" | "midi-effect" | "preset" | "sample" | "soundfont" | "script" | "wclap" | "cartridge"
 
 export const AssetKinds: ReadonlyArray<AssetKind> =
-    ["instrument", "audio-effect", "midi-effect", "preset", "sample", "soundfont", "script", "wclap", "cartridge"]
+    ["device", "instrument", "audio-effect", "midi-effect", "preset", "sample", "soundfont", "script", "wclap", "cartridge"]
 
 export type AssetOrigin = "stock" | "webclap" | "community" | "user"
 
@@ -72,10 +72,10 @@ export namespace AssetCatalog {
             "await openDAW.add(\"<id>\", unit, index?) for effects and chains; into an existing unit or device: " +
             "await openDAW.applyPreset(unitOrDevice, \"<id>\")",
         wclap: "const plugin = await openDAW.add(\"<id>\", project) (instrument) or await openDAW.add(\"<id>\", unit, index?) " +
-            "(effect). Its parameters exist once the studio loaded it: run_script lists them after apply, then " +
+            "(effect). Its parameters exist once the studio loaded it: edit lists them after apply, then " +
             "plugin.parameter(\"<label>\").value = x, unit.addValueTrack(plugin.parameter(\"<label>\"), \"value\")",
         script: "await openDAW.add(\"<id>\", project) (Apparat) or await openDAW.add(\"<id>\", unit, index?) (Werkstatt, " +
-            "Spielwerk) installs the script; device_reference({device: \"<id>\"}) shows its parameters. " +
+            "Spielwerk) installs the script; reference({device: \"<id>\"}) shows its parameters. " +
             "device \"project\" scripts are not devices",
         soundfont: "await openDAW.add(\"<id>\", project) creates a Soundfont unit, or soundfont.file = " +
             "{uuid: \"<uuid>\", name: \"<name>\"}; soundfont.presetIndex = 0 (<uuid> = id without \"soundfont:\")",
@@ -229,6 +229,8 @@ export namespace AssetCatalog {
     const groupsFor = (kind: Optional<AssetKind>): ReadonlyArray<Group> => {
         if (!isDefined(kind)) {return Groups}
         switch (kind) {
+            case "device":
+                return ["stock", "wclap", "script"]
             case "instrument":
                 return ["stock", "preset", "wclap", "script", "soundfont"]
             case "audio-effect":
@@ -237,6 +239,13 @@ export namespace AssetCatalog {
             default:
                 return [kind]
         }
+    }
+
+    const origins: Readonly<Record<AssetOrigin, ReadonlyArray<Group>>> = {
+        stock: ["stock", "preset", "soundfont", "sample", "cartridge"],
+        user: ["preset", "soundfont", "sample", "wclap"],
+        webclap: ["wclap"],
+        community: ["script", "preset"]
     }
 
     const load = async (sources: AssetSources, group: Group, needles: ReadonlyArray<string>): Promise<ReadonlyArray<Item>> => {
@@ -275,12 +284,14 @@ export namespace AssetCatalog {
         const limit = clampLimit(request.limit)
         const device = isDefined(request.device) ? request.device.trim().toLowerCase() : ""
         const wanted = (request.tags ?? []).map(tag => tag.trim().toLowerCase()).filter(tag => tag.length > 0)
-        const loaded = await Promise.all(groupsFor(kind).map(async group =>
-            ({group, result: await Promises.tryCatch(load(sources, group, needles))})))
+        const groups = groupsFor(kind).filter(group => !isDefined(source) || origins[source].includes(group))
+        const loaded = await Promise.all(groups.map(async group => ({
+            group, result: await Promises.tryCatch(Promises.timeout(load(sources, group, needles), TimeSpan.seconds(3)))
+        })))
         const unavailable = loaded.flatMap(({group, result}) => result.status === "rejected" ? [group] : [])
         const items = loaded
             .flatMap(({result}) => result.status === "resolved" ? result.value : [])
-            .filter(item => !isDefined(kind) || item.kind === kind || item.role === kind)
+            .filter(item => kind === "device" ? isDefined(item.role) : !isDefined(kind) || item.kind === kind || item.role === kind)
             .filter(item => !isDefined(source) || item.origin === source)
             .filter(item => device.length === 0 || item.device.toLowerCase() === device)
             .filter(item => wanted.every(tag => item.tags.some(own => own.toLowerCase() === tag)))

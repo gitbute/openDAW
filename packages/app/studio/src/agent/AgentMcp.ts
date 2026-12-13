@@ -1,5 +1,5 @@
 import {AgentToolQueue} from "./AgentToolQueue"
-import {isDefined, Option} from "@opendaw/lib-std"
+import {Exec, isDefined, Option, Terminable} from "@opendaw/lib-std"
 import {
     AgentJson,
     type AgentTool,
@@ -8,10 +8,11 @@ import {
 } from "@/agent/AgentTool"
 import type {StudioService} from "@/service/StudioService"
 import {AgentToolboxes} from "@/agent/AgentToolboxes"
+import {AgentRoom} from "@/agent/AgentRoom"
 
 // our toolset for an outside agent over upstream's MCP relay
 export class AgentMcp {
-    static readonly HearsOnly = "Only if you can hear audio input; otherwise measure with listen."
+    static readonly HearsOnly = "Requires audio input. Otherwise use measurements and optional plots."
 
     static failure(text: string): AgentMcp.Result {return {content: [{type: "inputText", text}], isError: true}}
 
@@ -29,16 +30,20 @@ export class AgentMcp {
     }
 
     readonly #service: StudioService
+
     #queue: Option<AgentToolQueue> = Option.None
+    #room: Option<AgentRoom> = Option.None
 
     constructor(service: StudioService) {this.#service = service}
 
-    async agent(): Promise<AgentMcp.Agent> {
-        const instructions = await AgentToolboxes.developerInstructions(this.#service)
-        return {instructions, tools: this.#tools().map(tool => AgentMcp.#describe(tool))}
-    }
+    observeRoom(changed: Exec): Terminable {return this.#service.chatService.subscribe(changed)}
 
-    has(name: string): boolean {return this.#tools().some(tool => tool.name === name)}
+    async agent(): Promise<AgentMcp.Agent> {
+        const instructions = await AgentToolboxes.developerInstructions()
+        const tools = this.#tools().map(tool => AgentMcp.#describe(tool))
+        return {instructions: this.#service.chatService.nonEmpty()
+            ? `${instructions}\n${AgentRoom.Instructions}` : instructions, tools}
+    }
 
     async call(name: string, args: unknown, outer?: AbortSignal): Promise<AgentMcp.Result> {
         const tool = this.#tools().find(candidate => candidate.name === name)
@@ -52,10 +57,22 @@ export class AgentMcp {
         })
         const signal = AbortSignal.any(isDefined(outer) ? [outer, limit, changed.signal] : [limit, changed.signal])
         const result = await this.#queueOf().dispatch(tool, input, signal).finally(() => watch.terminate())
-        return {content: result.content, isError: !result.ok}
+        if (outer?.aborted || this.#service.chatService.isEmpty()) {return {content: result.content, isError: !result.ok}}
+        const content = this.#roomOf().digest()
+            .mapOr(text => [...result.content, {type: "inputText" as const, text}], result.content)
+        return {content, isError: !result.ok}
     }
 
-    #tools(): ReadonlyArray<AgentTool> {return this.#queueOf().tools}
+    #tools(): ReadonlyArray<AgentTool> {
+        const {tools} = this.#queueOf()
+        return this.#service.chatService.nonEmpty() ? [...tools, this.#roomOf().chat] : tools
+    }
+
+    // created on first use: the service is still being constructed when it creates this
+    #roomOf(): AgentRoom {
+        if (this.#room.isEmpty()) {this.#room = Option.wrap(new AgentRoom(this.#service))}
+        return this.#room.unwrap("room")
+    }
 
     #queueOf(): AgentToolQueue {
         if (this.#queue.isEmpty()) {

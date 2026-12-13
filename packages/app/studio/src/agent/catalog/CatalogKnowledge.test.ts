@@ -48,7 +48,7 @@ describe("CatalogKnowledge", () => {
         expect(devices.card(wclap)).toContain("openDAW.add(\"wclap:<clapId>\", unit, index?)")
         expect(devices.manual(wclap).nonEmpty()).toBe(true)
         expect(devices.manual(devices.find("NoteFilter").unwrap()).nonEmpty()).toBe(true)
-        expect(devices.palette()).toContain("Korpus")
+        expect(devices.listing()).toContain("Korpus")
     })
 
     it("indexes the new manual topics", () => {

@@ -42,13 +42,8 @@ export namespace HearTool {
     export const MaxPreRoll = 4
     export const DefaultPreRoll = 1
 
-    export const description = "Hear the project: renders bars of the mix, of chosen units alone, or of the mix without some "
-        + "units, and attaches the audio. Use it to judge what numbers miss: timbre, groove, phrasing, coherence, perceived "
-        + "balance, harshness, transitions. Hear what is there before substantial edits and the result before you call it "
-        + "done; use listen to measure (loudness, peaks, spectrum, low end, stereo, masking), images to locate a problem, and "
-        + "listen with 'hear' to compare sounds or swaps by ear. Hear short excerpts (4-8 bars, 'beats' for one gesture) "
-        + `while iterating, at most ${MaxSeconds} s per call; every result reports the conversation's remaining audio budget. `
-        + "Say what you heard apart from what you measured or read. " + AudioClip.Hearing
+    export const description = "Hear a mix, selected units or a mix without them. Compare a reference at matched loudness. "
+        + `Request 4–8 bars or a gesture with beats, at most ${MaxSeconds} s. ` + AudioClip.Hearing
 
     const labelList = (description: string): JsonObject => ({type: "array", items: {type: "string"}, description})
 
@@ -71,7 +66,7 @@ export namespace HearTool {
                 properties: {start: {type: "number", minimum: 0}, length: {type: "number", minimum: 0.25}},
                 required: ["start", "length"]
             },
-            stems: labelList("Unit labels (as inspect_project lists them) to hear together without the rest: each after its "
+            stems: labelList("Unit labels (as inspect lists them) to hear together without the rest: each after its "
                 + "effects, volume and pan, summed without the master's devices. Omit for the full mix."),
             without: labelList("Unit labels to take out of the mix (muted, their sends and sinks off) to hear what is left "
                 + "(the removal test). Not with 'stems'."),
@@ -210,7 +205,7 @@ export namespace HearTool {
         if (built?.status === "failure") {return AgentToolResult.failure(AgentJson.errorMessage(built.error))}
         const target = built?.status === "success" ? built.value : source
         const rendered = await Promises.tryCatch(render(target,
-            {bars: {from: span.bars.from - preRoll, to: span.bars.to}, stems: stems.length > 0 ? stems : "none"}))
+            {bars: {from: span.bars.from - preRoll, to: span.bars.to}, stems: stems.length > 0 ? stems : "none", dynamics: false}))
         if (target !== source) {target.terminate()}
         if (rendered.status === "rejected") {return AgentToolResult.failure(`Render failed: ${AgentJson.errorMessage(rendered.error)}`)}
         const full = rendered.value
@@ -255,6 +250,7 @@ export const createHearTool = (deps: HearToolDeps): AgentTool => ({
     name: HearTool.Name,
     description: HearTool.description,
     inputSchema: HearTool.inputSchema,
+    resource: "project",
     requires: ["audio"],
     execute: (args: JsonObject, signal?: AbortSignal): Promise<AgentToolResult> => HearTool.parseArguments(args).match({
         err: (message: string) => Promise.resolve(AgentToolResult.failure(message)),

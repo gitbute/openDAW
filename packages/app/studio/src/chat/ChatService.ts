@@ -31,12 +31,12 @@ export class ChatService implements Terminable {
         this.#terminator.own({terminate: () => this.#chatArray.unobserve(handler)})
     }
 
-    sendMessage(text: string): void {
+    sendMessage(text: string, name: string = this.#name): void {
         const trimmed = text.trim()
         if (trimmed.length === 0) {return}
         this.#chatArray.push([{
             id: UUID.toString(UUID.generate()),
-            name: this.#name,
+            name,
             color: this.#color,
             text: trimmed.substring(0, 300),
             timestamp: Date.now()

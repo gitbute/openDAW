@@ -9,7 +9,7 @@ import {SpotlightCreate} from "@/ui/spotlight/SpotlightCreate"
 import type {DeviceRole, WclapSource} from "./AssetCatalog"
 import type {ResolverSources} from "./CatalogResolver"
 
-// upstream's device browser sources (presets aside), shared by browse, openDAW.add and device_reference
+// upstream's device browser sources (presets aside), shared by browse, openDAW.add and reference
 export namespace CatalogSources {
     // scripting keys whose device browser key differs
     const BrowserKeys: Readonly<Record<string, string>> = {Composite: "AudioEffectComposite", StereoSplit: "StereoComposite"}

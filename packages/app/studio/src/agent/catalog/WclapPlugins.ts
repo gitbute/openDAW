@@ -92,7 +92,7 @@ export namespace WclapPlugins {
     const sameStep = (view: Optional<ParameterView>, value: number, defaultValue: number): boolean =>
         isDefined(view) && view.steps.length > 0 && nearest(view.steps, value) === nearest(view.steps, defaultValue)
 
-    // what run_script reports for a plugin it created: counts and how to look parameters up, never the full list
+    // what edit reports for a plugin it created: counts and how to look parameters up, never the full list
     export const summary = (box: PluginBox, status: Optional<PluginStatus>, views: ReadonlyMap<number, ParameterView> = new Map()): JsonObject => {
         const all = parameters(box, views)
         const named = all.filter(({path}) => typeof path !== "string" || !isPlaceholder(path)).length
@@ -106,7 +106,7 @@ export namespace WclapPlugins {
             ...(offDefault.length > 0 ? {changed: offDefault.slice(0, MaxChanged)} : {}),
             ...(offDefault.length > MaxChanged ? {moreChanged: offDefault.length - MaxChanged} : {}),
             ...(named > 0 ? {
-                find: `device_reference({device: "wclap:${clapId}", search: "<name|module>"}) lists matching parameters with steps`,
+                find: `reference({device: "wclap:${clapId}", search: "<name|module>"}) lists matching parameters with steps`,
                 usage: Usage
             } : {})
         }

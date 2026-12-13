@@ -219,11 +219,10 @@ const CombReverb = [
 ].join("\n")
 
 describe("probe schema and arguments", () => {
-    it("has an object schema and always runs concurrently", () => {
+    it("uses the sandbox budget", () => {
         const tool = createTool([])
         expect(tool.inputSchema.type).toBe("object")
-        expect(tool.concurrent).toBe(true)
-        expect(tool.description).not.toContain("image(line)")
+        expect(tool.resource).toBe("sandbox")
     })
     it("fills defaults and merges variation effects by index", () => {
         const parsed = ProbeTool.parseArguments({

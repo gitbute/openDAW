@@ -60,9 +60,6 @@ const DeviceLimits: Readonly<Record<string, string>> = {
         + " optionally after the Werkstatt example 'DSP Soft Clipper' (oversampled, ceiling in dB) for extra loudness."
 }
 
-const PaletteBrief = 80
-// hosts and hardware outputs the producer never picks from the palette
-const PaletteHidden: ReadonlyArray<string> = ["MIDIOutput", "Tape", "Wclap", "WclapMidi"]
 
 const RedundantRange =/\s*\((?:-?[\d.]+|-inf)\s+to\s+(?:-?[\d.]+|inf)(?:,\s*default [^)]*)?\)/
 const RedundantDefault = /\s*\(default [^)(]*\)$/
@@ -106,7 +103,7 @@ export class DeviceCatalog {
     listing(): string {
         const lines = Registries.map(([category]) => `${category}: ${this.#entries
             .filter(entry => entry.category === category).map(entry => entry.key).join(", ")}`)
-        return ["Devices by category (device_reference({device}) for a card):", ...lines].join("\n")
+        return ["Devices by category (reference({device}) for a card):", ...lines].join("\n")
     }
 
     describe({key, summary}: DeviceEntry): string {
@@ -115,21 +112,6 @@ export class DeviceCatalog {
             return sentence.length > 90 ? `${sentence.slice(0, 87)}...` : sentence
         }
         return this.#manual(key).flatMap(ManualSummary.of).unwrapOrElse(() => shorten(summary))
-    }
-
-    brief(entry: DeviceEntry): string {
-        const intro = this.describe(entry).split(" Uses: ")[0]
-        return intro.length > PaletteBrief ? `${intro.slice(0, PaletteBrief - 3)}...` : intro
-    }
-
-    palette(extra: Func<DeviceCategory, ReadonlyArray<string>> = () => []): string {
-        return Registries.map(([category]) => [`${category}:`, ...this.#entries
-            .filter(entry => entry.category === category && !PaletteHidden.includes(entry.key))
-            .map(entry => {
-                const description = this.brief(entry)
-                return description.length > 0 ? `  ${entry.key}: ${description}` : `  ${entry.key}`
-            }), ...extra(category)].join("\n"))
-            .join("\n")
     }
 
     card(entry: DeviceEntry): string {
@@ -161,7 +143,7 @@ export class DeviceCatalog {
         const manual = (): string => this.manual(entry).mapOr(markdown => `## Manual\n${markdown}`, "(no manual available)")
         switch (section) {
             case "card":
-                return this.isScript(entry) ? this.card(entry) : `${this.card(entry)}\n${manual()}`
+                return this.card(entry)
             case "views":
                 return this.views(entry).unwrapOrElse(() => `${entry.key} has no custom-view guide`)
             case "manual":
@@ -204,14 +186,14 @@ export class DeviceCatalog {
         if (partTypes.length > 0) {lines.push("part types:", ...partTypes.map(declaration => declaration.text))}
         const docs = this.#scripts[key]
         if (isDefined(docs)) {
-            lines.push(`examples (device_reference({device: "${key}", example: name}) for code): ${docs.examples.map(example => example.name).join(", ")}`)
+            lines.push(`examples (reference({device: "${key}", example: name}) for code): ${docs.examples.map(example => example.name).join(", ")}`)
             lines.push("## Programming guide", docs.guide.trim())
             const size = (text: string): string => `~${Math.ceil(text.length / 1000)}k chars`
             const more = [
                 ...this.views(entry).mapOr(views => [`"views" custom-view guide (@view, @collection, @stream; ${size(views)})`], []),
                 ...this.manual(entry).mapOr(manual => [`"manual" user manual (${size(manual)})`], []), "\"full\" all of it"
             ]
-            lines.push(`more on request: device_reference({device: "${key}", section}) with section ${more.join(", ")}`)
+            lines.push(`more on request: reference({device: "${key}", section}) with section ${more.join(", ")}`)
         }
         return lines.filter(line => line.length > 0).join("\n")
     }
@@ -219,7 +201,7 @@ export class DeviceCatalog {
     #creation({key, category}: DeviceEntry, fields: ReadonlyArray<ProbedField>): string {
         if (key === "Wclap" || key === "WclapMidi") {
             return `const plugin = await openDAW.add("wclap:<clapId>", ${category === "instrument" ? "project" : "unit, index?"}) ` +
-                "(ids: browse({kind: \"wclap\"}), card with parameters: device_reference({device: \"wclap:<clapId>\"}))"
+                "(ids: browse({kind: \"wclap\"}), card with parameters: reference({device: \"wclap:<clapId>\"}))"
         }
         const sample = fields.filter(field => !field.path.includes(".")).slice(0, 2)
             .map(field => `${field.path}: ${field.value.replace(/^(-?)inf$/, "$1Infinity")}`).join(", ")

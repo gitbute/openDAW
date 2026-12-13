@@ -67,7 +67,7 @@ export namespace WclapCardParameters {
             return value === defaultValue && isDefined(decibels) && Math.abs(Number(decibels[1])) >= RiskyDb && !NotALevel.test(String(path))
         })
         return [
-            ...(bare.length > 0 ? [`no unit in the plugin's text (${bare.length}): ${listed(bare)}; the scale is the plugin's own, measure with probe/listen before trusting a number`] : []),
+            ...(bare.length > 0 ? [`no unit in the plugin's text (${bare.length}): ${listed(bare)}; the scale is the plugin's own, measure with probe/analyze before trusting a number`] : []),
             ...(risky.length > 0 ? [`risky defaults (large boost or cut out of the box): ${listed(risky)}; set them deliberately`] : [])
         ]
     }
@@ -79,7 +79,7 @@ const Declaration = /^\/\/ @(label|param|sample|sidechain|latency|view|window|co
 
 const MaxSource = 8_000
 
-// device_reference cards for catalogue ids (wclap:, community:) and manual topics (manual:<slug>)
+// reference cards for catalogue ids (wclap:, community:) and manual topics (manual:<slug>)
 export class CatalogCards {
     readonly #sources: CardSources
     readonly #topics: ReadonlyArray<ManualTopic>
@@ -92,7 +92,7 @@ export class CatalogCards {
     get topics(): ReadonlyArray<ManualTopic> {return this.#topics}
 
     topicListing(): string {
-        return `manual topics (device_reference({device: "manual:<slug>"})): ${this.#topics.map(({slug}) => slug).join(", ")}`
+        return `manual topics (reference({device: "manual:<slug>"})): ${this.#topics.map(({slug}) => slug).join(", ")}`
     }
 
     handles(id: string): boolean {return /^(wclap|community|manual):/.test(id)}
@@ -141,7 +141,7 @@ export class CatalogCards {
                 ...(matched ? [] : [`none of ${parameters.length} matches '${search}'; search by name or module (several terms with |), or omit search`]),
                 ...shown.slice(0, MaxCardParameters).map(parameter => parameterLine(parameter, isDefined(search))),
                 ...(shown.length > MaxCardParameters
-                    ? [`… ${shown.length - MaxCardParameters} more: device_reference({device: "wclap:${info.clapId}", search: "<name or module>"})` +
+                    ? [`… ${shown.length - MaxCardParameters} more: reference({device: "wclap:${info.clapId}", search: "<name or module>"})` +
                     ", several terms with | (\"Filter|Waveshaper\"), or plugin.parameters in a script"] : []),
                 ...(hidden > 0 ? [`${hidden} unnamed placeholder slots hidden (still in plugin.parameters)`] : []),
                 ...WclapCardParameters.cautions(parameters),
@@ -151,7 +151,7 @@ export class CatalogCards {
                     (presets.length > MaxCardPresets ? `, … ${presets.length - MaxCardPresets} more: await plugin.presets()` : "")
                     : "presets: none the studio can read (neither clap.preset-discovery nor preset files in the bundle)")
         }
-        lines.push("how the studio hosts WebCLAPs: device_reference({device: \"Wclap\"})")
+        lines.push("how the studio hosts WebCLAPs: reference({device: \"Wclap\"})")
         return lines.filter(line => line.length > 0).join("\n")
     }
 
@@ -165,7 +165,7 @@ export class CatalogCards {
         const source = await this.#sources.loadScript(script)
         if (target === "project") {
             lines.push("A project script (it edits a whole project), not a device: openDAW.add cannot install it. " +
-                "Adapt it in run_script (it uses the same scripting API). Source:",
+                "Adapt it in edit (it uses the same scripting API). Source:",
                 source.length > MaxSource ? `${source.slice(0, MaxSource)}\n… [truncated]` : source)
             return lines.join("\n")
         }
@@ -177,7 +177,7 @@ export class CatalogCards {
             "set: device.parameter(\"<label>\").value = x | automate: unit.addValueTrack(device.parameter(\"<label>\"), \"value\")",
             ...(declarations.some(line => line.startsWith("// @sidechain"))
                 ? ["route: device.sidechain(\"<name>\").source = <unit, instrument or effect> (device.sideChain for the first)"] : []),
-            `the code is device.code; device_reference({device: "${device}"}) has the programming guide`)
+            `the code is device.code; reference({device: "${device}"}) has the programming guide`)
         return lines.filter(line => line.length > 0).join("\n")
     }
 }

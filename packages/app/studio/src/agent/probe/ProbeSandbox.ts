@@ -69,13 +69,17 @@ export namespace ProbeSandbox {
         const built = await Promises.tryCatch(build(host, env(), plans, effects, bpm, bars))
         if (built.status === "rejected") {return failure(`Setup failed: ${AuditionSandbox.describeError(built.error)}`)}
         const project = built.value
+        if (signal?.aborted) {
+            project.terminate()
+            signal.throwIfAborted()
+        }
         const scriptErrors = AuditionSandbox.scriptErrors(project)
         if (scriptErrors.length > 0) {
             project.terminate()
             return failure([...new Set(scriptErrors)].join("; "))
         }
         const labels = plans.map(({test}) => unitLabel(test))
-        const rendered = await Promises.tryCatch(AgentRenderer.render(project, {bars: {from: 1, to: bars}, stems: labels, tailSeconds: 0},
+        const rendered = await Promises.tryCatch(AgentRenderer.render(project, {bars: {from: 1, to: bars}, stems: labels, tailSeconds: 0, dynamics: false},
             signal, {engine: engine ?? AgentRenderer.offlineEngine}))
         project.terminate()
         if (rendered.status === "rejected") {return failure(`Render failed: ${AuditionSandbox.describeError(rendered.error)}`)}

@@ -35,7 +35,7 @@ export namespace MixVariations {
             + " (gainToMatchDb). {label, mute: true} is the removal test: the mix without the unit (any unit; its sends and sinks removed,"
             + " sidechains it drives keep ducking), matched on mix loudness (mixGainToMatchDb), with densityDelta.",
         properties: {
-            unit: {type: "string", description: "Unit label as inspect_project lists it (an instrument unit unless every variation mutes)"},
+            unit: {type: "string", description: "Unit label as inspect lists it (an instrument unit unless every variation mutes)"},
             variations: {
                 type: "array", minItems: 1, maxItems: MaxVariations,
                 items: {

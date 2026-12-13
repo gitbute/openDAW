@@ -1,6 +1,6 @@
-import {isDefined, Provider} from "@opendaw/lib-std"
+import {isDefined} from "@opendaw/lib-std"
 import {ppqn} from "@opendaw/lib-dsp"
-import {AgentTool, AgentToolResult, JsonObject, JsonValue} from "@/agent/AgentTool"
+import {AgentToolResult, JsonObject, JsonValue} from "@/agent/AgentTool"
 import {
     AnyRegionBoxAdapter,
     AudioUnitBoxAdapter,
@@ -255,27 +255,3 @@ export const inspectProject = (project: Project, focus?: string): AgentToolResul
         ...when(omitted.length > 0, {moreUnits: omitted})
     })
 }
-
-export const createInspectProjectTool = (project: Provider<Project>): AgentTool => ({
-    name: "inspect_project",
-    description: "Compact JSON snapshot of the open project: tempo, signature, loop area, markers, length and all " +
-        "audio units in mixer order (instrument, MIDI/audio effect chains, mixer, sends, tracks and regions). " +
-        "Positions are 1-based bar.beat[.16th], lengths are bars.beats. Mixer fields use the scripting API names " +
-        "(volume in dB, panning, output, sends with amount in dB and mode). Fields at default values are omitted " +
-        "(enabled:true, mute:false, output:master). Unit labels are unique ('Bass', 'Bass #2') and are the handles other tools use. " +
-        "Pass focus=<unit label> to get only that unit with every region and device parameter value. " +
-        "Large projects are summarized (regions per track: count, span, labels) to stay compact.",
-    inputSchema: {
-        type: "object",
-        properties: {
-            focus: {type: "string", description: "Unit label to inspect in detail, including all parameter values."}
-        },
-        required: [],
-        additionalProperties: false
-    },
-    execute: async (args: JsonObject): Promise<AgentToolResult> => {
-        const focus = args.focus
-        if (isDefined(focus) && typeof focus !== "string") {return AgentToolResult.failure("focus must be a string")}
-        return inspectProject(project(), isDefined(focus) && focus.trim().length > 0 ? focus : undefined)
-    }
-})

@@ -1,4 +1,4 @@
-import {int, isDefined, isNull, Nullable, Option, Optional, Terminable, TimeSpan, tryCatch, UUID} from "@opendaw/lib-std"
+import {int, isDefined, isNull, Nullable, Option, Optional, Procedure, Terminable, TimeSpan, tryCatch, UUID} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
 import type {UpdateTask} from "@opendaw/lib-box"
 import type {BoxIO} from "@opendaw/studio-boxes"
@@ -9,7 +9,7 @@ import type {ScriptDiagnostic} from "@/script/ScriptDiagnostics"
 import {ScriptEdits} from "@/script/ScriptEdits"
 import {ScriptExcerpt} from "@/script/ScriptExcerpt"
 
-export type ScriptRunRequest = { code: string, apply: boolean }
+export type ScriptRunRequest = { code: string, apply: boolean, editId?: string, committed?: Procedure<ScriptRunResult> }
 
 export type ScriptRunStage = "typecheck" | "runtime" | "apply" | "done"
 
@@ -86,6 +86,7 @@ const withExcerpts = (diagnostics: ReadonlyArray<ScriptDiagnostic>, code: string
 
 export class AgentScriptRunner implements Terminable {
     readonly #environment: AgentScriptEnvironment
+    readonly #receipts = new WeakMap<ScriptEdits.Target["boxGraph"], Map<string, {code: string, result: ScriptRunResult}>>()
     #queue: Promise<void>
 
     constructor(environment: AgentScriptEnvironment) {
@@ -103,9 +104,16 @@ export class AgentScriptRunner implements Terminable {
 
     terminate(): void {this.#environment.terminate()}
 
-    async #run({code, apply}: ScriptRunRequest, signal?: AbortSignal): Promise<ScriptRunResult> {
+    async #run({code, apply, editId, committed}: ScriptRunRequest, signal?: AbortSignal): Promise<ScriptRunResult> {
         signal?.throwIfAborted()
         const original = this.#environment.target().map(target => target.boxGraph).unwrapOrNull()
+        const receipt = apply && isDefined(editId) && !isNull(original) ? this.#receipts.get(original)?.get(editId) : undefined
+        if (isDefined(receipt)) {
+            if (receipt.code !== code) {return failure("apply", "This editId already committed different code. Inspect the project.")}
+            const result = {...receipt.result, notices: [...receipt.result.notices, "Already applied earlier. No edit repeated."]}
+            committed?.(result)
+            return result
+        }
         const compiled = await Promises.tryCatch(untilAbort(this.#environment.compile(code, signal), signal))
         signal?.throwIfAborted()
         if (compiled.status === "rejected") {return failure("typecheck", `Could not type-check: ${messageOf(compiled.error)}`)}
@@ -118,9 +126,11 @@ export class AgentScriptRunner implements Terminable {
         const {js, sourceMap} = output.unwrap()
         signal?.throwIfAborted()
         const watch = this.#environment.target().map(({boxGraph}) => new ScriptEdits.Watch(boxGraph)).unwrapOrUndefined()
-        const execution = this.#environment.execute(js, this.#environment.context(), signal)
-        const executed = await Promises.tryCatch(untilAbort(execution, signal))
-        watch?.terminate()
+        const execution = Promise.resolve().then(() => {
+            signal?.throwIfAborted()
+            return this.#environment.execute(js, this.#environment.context(), signal)
+        })
+        const executed = await Promises.tryCatch(untilAbort(execution, signal).finally(() => watch?.terminate()))
         signal?.throwIfAborted()
         if (executed.status === "rejected") {return failure("runtime", messageOf(executed.error))}
         const {logs, returned, error, invalid, edits, notices} = executed.value
@@ -149,10 +159,29 @@ export class AgentScriptRunner implements Terminable {
             return refuse(`The project changed while the script ran${detail}, nothing was applied. Run it again.`)
         }
         const created = createdPlugins(edits.updates)
-        if (created.length === 0) {return {...done, ok: true, applied: true}}
-        const plugins = await Promises.tryCatch(untilAbort(this.#environment.settlePlugins(created), signal))
-        signal?.throwIfAborted()
-        if (plugins.status === "rejected") {console.warn(plugins.error)}
-        return {...done, ok: true, applied: true, plugins: plugins.status === "resolved" ? plugins.value : []}
+        const confirmed: ScriptRunResult = {...done, ok: true, applied: true}
+        const record = (result: ScriptRunResult): void => {
+            if (isDefined(editId) && !isNull(original)) {
+                const receipts = this.#receipts.get(original) ?? new Map<string, {code: string, result: ScriptRunResult}>()
+                receipts.set(editId, {code, result})
+                const oldest = receipts.keys().next()
+                if (receipts.size > 64 && !oldest.done) {receipts.delete(oldest.value)}
+                this.#receipts.set(original, receipts)
+            }
+            committed?.(result)
+        }
+        if (created.length === 0) {
+            record(confirmed)
+            return confirmed
+        }
+        const pending = {...confirmed, plugins: created.map(uuid => ({uuid: UUID.toString(uuid), state: "pending"}))}
+        record(pending)
+        const loading = Promise.resolve().then(() => this.#environment.settlePlugins(created))
+        const plugins = await Promises.tryCatch(Promises.timeout(untilAbort(loading, signal), TimeSpan.seconds(3),
+            "Plugin inspection pending. Inspect the unit later."))
+        const result = plugins.status === "resolved" ? {...confirmed, plugins: plugins.value}
+            : {...pending, notices: [...notices, messageOf(plugins.error)]}
+        record(result)
+        return result
     }
 }

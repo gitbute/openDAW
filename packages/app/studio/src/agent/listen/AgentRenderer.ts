@@ -114,6 +114,7 @@ export namespace AgentRenderer {
 
     export const render = async (project: Project, request: AgentRenderRequest, abortSignal?: AbortSignal,
                                  options?: AgentRenderOptions): Promise<AgentRender> => {
+        abortSignal?.throwIfAborted()
         const sampleRate = options?.sampleRate ?? DefaultSampleRate
         const engine = options?.engine ?? offlineEngine
         const span = resolveSpan(project, request, sampleRate)
@@ -128,7 +129,7 @@ export namespace AgentRenderer {
             return panic(`Unknown stem(s): ${unknown.join(", ")}. Available: ${labels.length === 0 ? "none" : labels.join(", ")}`)
         }
         const selected = indices.map(index => candidates[index])
-        const audioMetered = WclapDynamics.devicesOf([{unit: master, label: "Master"}, ...candidates])
+        const audioMetered = request.dynamics === false ? [] : WclapDynamics.devicesOf([{unit: master, label: "Master"}, ...candidates])
         const stemUnits: ReadonlyArray<string> = [master, ...selected.map(({unit}) => unit)].map(unit => UUID.toString(unit.uuid))
         const meteredOnly = Array.from(new Set(audioMetered.map(({unitUuid}) => unitUuid)))
             .filter(unitUuid => !stemUnits.includes(unitUuid))
@@ -147,7 +148,7 @@ export namespace AgentRenderer {
         let scriptLoad: Option<ScriptLoadReport> = Option.None
         let recorded: ReadonlyArray<RecordedBroadcast> = []
         const unitLabels = new Map(candidates.map(({unit, label}) => [UUID.toString(unit.uuid), label]))
-        const metered = DynamicsMeter.devicesOf(project.boxGraph.boxes(), uuid => owners.get(uuid),
+        const metered = request.dynamics === false ? [] : DynamicsMeter.devicesOf(project.boxGraph.boxes(), uuid => owners.get(uuid),
             box => unitLabels.get(UUID.toString(box.address.uuid)))
         const renderCopy = async (bypassed: ReadonlyArray<string>, onMessage: typeof onDeviceMessage,
                                   onLoad: Procedure<ScriptLoadReport>, broadcasts: BroadcastRequest) => {
@@ -188,6 +189,7 @@ export namespace AgentRenderer {
         const mix = pair(0)
         const deviceLoad = scriptLoad.mapOr(report => DeviceLoad.entries(report, DeviceLoad.identify(project, owners)), [])
         const warnings: Array<string> = [...deviceMessages, ...DeviceLoad.warnings(deviceLoad)]
+        if (bypass?.status === "rejected") {warnings.push("Plugin dynamics unavailable: " + String(bypass.error))}
         const range = bars.from === bars.to ? `bar ${bars.from}` : `bars ${bars.from}-${bars.to}`
         if (AgentRender.isSilent(mix)) {warnings.push(`The mix is silent (peak below ${AgentRender.SilenceThresholdDb} dBFS) in ${range}`)}
         const muted = candidates.filter(({unit}) => unit.box.mute.getValue()).map(({label}) => label)

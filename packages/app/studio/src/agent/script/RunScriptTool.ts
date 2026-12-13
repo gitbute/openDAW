@@ -2,25 +2,14 @@ import {isDefined, isNull} from "@opendaw/lib-std"
 import {AgentTool, AgentToolResult, JsonObject} from "@/agent/AgentTool"
 import {AgentScriptRunner, ScriptRunError, ScriptRunResult} from "./AgentScriptRunner"
 
-const Description = [
-    "Run TypeScript against the openDAW scripting API (global `openDAW`).",
-    "`const project = await openDAW.getProject()` gives a copy of the live project to edit (the same copy for every call in one run).",
-    "Top-level await and return are allowed: return a value to inspect state (API objects expand to getters, output is capped).",
-    "console.log is captured. The code is type-checked first: type errors come back with line, column and excerpt and nothing runs.",
-    "apply=true commits all edits as ONE undo step, only if the script completes without throwing",
-    "and the project did not change meanwhile. apply=false is a dry run: nothing reaches the live project.",
-    "openDAW.addSample samples the applied project does not use are discarded.",
-    "Catalogue ids (stock:, preset:, wclap:, community:, soundfont:): await openDAW.add(id, project) for an instrument,",
-    "await openDAW.add(id, unit, index?) for an effect. A WebCLAP loads in the same script after await device.ready():",
-    "parameters by path ('Module/Name') or id, param.text and steps, await param.setText('-18 dB'), await device.loadPreset(name).",
-    "openDAW.findAudioEffect(unit, 'Compressor') returns a typed effect; device.userCode is a script device's own code.",
-    "'notices': renames, solo/mute left on. 'plugins': counts per new WebCLAP (device_reference search lists).",
-    "openDAW.add is typed by id. No openInStudio() needed. Docs: api_reference."
-].join(" ")
+const Description = "Type-checked TypeScript. const project = await openDAW.getProject() gets a copy. Top-level await and return work. "
+    + "apply commits in one undo step. Use a fresh editId per commit. Identical retries reuse the last 64 receipts in the open project. "
+    + "After reload inspect before retrying. A pending plugin is already added."
 
 const InputSchema: JsonObject = {
     type: "object",
     properties: {
+        editId: {type: "string", minLength: 1, maxLength: 128, description: "Required when apply=true. Reuse only for retries."},
         code: {type: "string", description: "TypeScript source using the openDAW scripting API"},
         apply: {type: "boolean", description: "true commits the edits as one undo step, false is a dry run"}
     },
@@ -56,15 +45,22 @@ const toJson = (result: ScriptRunResult): JsonObject => ({
 })
 
 export const createRunScriptTool = (runner: AgentScriptRunner): AgentTool => ({
-    name: "run_script",
+    name: "edit",
     description: Description,
     inputSchema: InputSchema,
-    execute: async (args: JsonObject, signal?: AbortSignal): Promise<AgentToolResult> => {
-        const {code, apply} = args
+    execute: async (args, signal, committed): Promise<AgentToolResult> => {
+        const {code, apply, editId} = args
         if (typeof code !== "string" || typeof apply !== "boolean") {
-            return AgentToolResult.failure("run_script expects {code: string, apply: boolean}")
+            return AgentToolResult.failure("edit expects {code: string, apply: boolean}")
         }
-        const result = await runner.run({code, apply}, signal)
-        return {...AgentToolResult.json(toJson(result)), ok: result.ok}
+        if (apply && (typeof editId !== "string" || editId.trim().length === 0 || editId.length > 128)) {
+            return AgentToolResult.failure("apply=true requires an editId of 1 to 128 characters")
+        }
+        const id = apply && typeof editId === "string" ? editId : undefined
+        const response = (result: ScriptRunResult): AgentToolResult => ({
+            ...AgentToolResult.json({...toJson(result), ...(isDefined(id) ? {editId: id} : {})}), ok: result.ok
+        })
+        const result = await runner.run({code, apply, editId: id, committed: value => committed?.(response(value))}, signal)
+        return response(result)
     }
 })

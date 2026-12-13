@@ -455,7 +455,7 @@ describe("AgentScriptRunner", () => {
         const applied = await runner.run({code, apply: true})
         expect(applied).toMatchObject({ok: true, applied: true, plugins: [{state: "ready", parameters: [{label: "Mix", value: 0.5}]}]})
         expect(settled).toEqual([1])
-        const json = (await createRunScriptTool(runner).execute({code: "return 1", apply: true})).content
+        const json = (await createRunScriptTool(runner).execute({code: "return 1", apply: true, editId: "read"})).content
         expect(JSON.stringify(json)).not.toContain("plugins")
     })
 
@@ -465,6 +465,37 @@ describe("AgentScriptRunner", () => {
             discardUnusedSamples: () => Promise.reject(new Error("storage"))
         })).run({code: "return 1", apply: false})
         expect(result).toMatchObject({ok: true, returned: 1})
+    })
+
+    it("deduplicates concurrent commits, rejects collisions and ignores dry runs", async () => {
+        const live = createLive()
+        const tool = createRunScriptTool(new AgentScriptRunner(live.environment()))
+        const request = {code: "const project = await openDAW.getProject(); project.bpm += 1", apply: true, editId: "tempo"}
+        const before = live.bpm()
+        expect((await tool.execute({...request, apply: false})).ok).toBe(true)
+        expect(live.bpm()).toBe(before)
+        const results = await Promise.all([tool.execute(request), tool.execute(request)])
+        expect(results.every(result => result.ok)).toBe(true)
+        expect(live.bpm()).toBe(before + 1)
+        expect((await tool.execute({...request, code: "return 2"})).ok).toBe(false)
+        expect(live.calls.executed).toBe(2)
+    })
+
+    it("preserves a receipt if plugin inspection is cancelled after commit", async () => {
+        const live = createLive()
+        const controller = new AbortController()
+        const runner = new AgentScriptRunner(live.environment({
+            settlePlugins: async () => {
+                controller.abort()
+                return Promise.withResolvers<ReadonlyArray<never>>().promise
+            }
+        }))
+        const code = "const project = await openDAW.getProject(); const unit = project.addInstrumentUnit('Nano'); "
+            + "await openDAW.add('wclap:com.test.fx', unit)"
+        const request = {code, apply: true, editId: "synth"}
+        expect(await runner.run(request, controller.signal)).toMatchObject({applied: true, plugins: [{state: "pending"}]})
+        expect((await runner.run(request)).applied).toBe(true)
+        expect(live.calls.executed).toBe(1)
     })
 
     it("serialises concurrent runs", async () => {
@@ -487,10 +518,10 @@ describe("AgentScriptRunner", () => {
     })
 })
 
-describe("run_script tool", () => {
+describe("edit tool", () => {
     it("declares a strict schema", () => {
         const tool = createRunScriptTool(new AgentScriptRunner(createLive().environment()))
-        expect(tool.name).toBe("run_script")
+        expect(tool.name).toBe("edit")
         expect(tool.description.length).toBeLessThan(1500)
         expect(tool.inputSchema).toMatchObject({type: "object", required: ["code", "apply"], additionalProperties: false})
     })

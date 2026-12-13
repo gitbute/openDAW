@@ -9,6 +9,7 @@ export type StemRequest = "none" | "all" | ReadonlyArray<string>
 export type AgentRenderRequest = {
     readonly bars?: BarRange
     readonly stems?: StemRequest
+    readonly dynamics?: boolean
     readonly tailSeconds?: seconds
 }
 

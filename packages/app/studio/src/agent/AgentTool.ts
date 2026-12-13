@@ -1,4 +1,4 @@
-import {isNotNull, Nullable, Predicate} from "@opendaw/lib-std"
+import {isNotNull, Func, Nullable, Procedure} from "@opendaw/lib-std"
 
 export type JsonValue = Nullable<boolean | number | string> | ReadonlyArray<JsonValue> | JsonObject
 export type JsonObject = {readonly [key: string]: JsonValue}
@@ -19,17 +19,16 @@ export type AgentToolResult = {
     readonly content: ReadonlyArray<AgentToolContent>
 }
 
+export type ToolResource = "project" | "sandbox"
+
 export interface AgentTool {
     readonly name: string
     readonly description: string
     readonly inputSchema: JsonObject
-    // true: touches no live state, so the session runs it immediately instead of queueing it behind other calls
-    readonly concurrent?: boolean | Predicate<JsonObject>
-    // offered only to models that accept these inputs, since its results carry them
+    readonly resource?: ToolResource | Func<JsonObject, ToolResource>
     readonly requires?: ReadonlyArray<"text" | "image" | "audio">
-    // input properties offered only to models that accept these inputs
     readonly requiresFor?: Readonly<Record<string, ReadonlyArray<"text" | "image" | "audio">>>
-    execute(args: JsonObject, signal?: AbortSignal): Promise<AgentToolResult>
+    execute(args: JsonObject, signal?: AbortSignal, committed?: Procedure<AgentToolResult>): Promise<AgentToolResult>
 }
 
 export namespace AgentToolResult {

@@ -44,7 +44,7 @@ export namespace AuditionSpec {
     export const Patterns: ReadonlyArray<AuditionPattern> = ["sustain", "quarters", "8ths", "16ths", "offbeats", "chord-stabs", "chords", "arp"]
     export const UnsupportedInstruments: ReadonlyArray<string> = ["Tape", "MIDIOutput"]
 
-    const ParamsRules = "'path' is a property path exactly as device_reference lists it (e.g. 'cutoff', 'lfo.rate', 'oscillators.1.volume'); for Apparat/Werkstatt it is a '// @param' label and 'value' is in the param's own unit; for a WebCLAP it is a parameter path, label or id (device_reference wclap:<clapId>) and a string 'value' is read by the plugin ('-12 dB', 'Saw')."
+    const ParamsRules = "'path' is a property path exactly as reference lists it (e.g. 'cutoff', 'lfo.rate', 'oscillators.1.volume'); for Apparat/Werkstatt it is a '// @param' label and 'value' is in the param's own unit; for a WebCLAP it is a parameter path, label or id (reference wclap:<clapId>) and a string 'value' is read by the plugin ('-12 dB', 'Saw')."
 
     export const paramsSchema = (subject: string): JsonObject => ({
         type: "array",
@@ -62,7 +62,7 @@ export namespace AuditionSpec {
     })
 
     const soundProperties = (subject: string): JsonObject => ({
-        device: {type: "string", description: "Instrument key as device_reference lists it (e.g. 'Apparat', 'Vaporisateur', 'Nano'), a WebCLAP instrument 'wclap:<clapId>' or a library sample 'sample:<uuid>' (browse kind sample; a Nano plays it whole at its own pitch on every note, fixedPitch/oneShot on; params set the Nano). Optional when 'preset' is given."},
+        device: {type: "string", description: "Instrument key as reference lists it (e.g. 'Apparat', 'Vaporisateur', 'Nano'), a WebCLAP instrument 'wclap:<clapId>' or a library sample 'sample:<uuid>' (browse kind sample; a Nano plays it whole at its own pitch on every note, fixedPitch/oneShot on; params set the Nano). Optional when 'preset' is given."},
         preset: {type: "string", description: "Preset uuid from browse (for a WebCLAP: one of its own preset names); loaded first, then 'code' and 'params' apply on top."},
         code: {type: "string", description: "Apparat script source (the same code you would assign to apparat.code)."},
         params: paramsSchema(subject)
@@ -76,7 +76,7 @@ export namespace AuditionSpec {
             type: "object",
             additionalProperties: false,
             properties: {
-                device: {type: "string", description: "Audio effect key as device_reference lists it (e.g. 'Reverb', 'Werkstatt') or a WebCLAP effect 'wclap:<clapId>'."},
+                device: {type: "string", description: "Audio effect key as reference lists it (e.g. 'Reverb', 'Werkstatt') or a WebCLAP effect 'wclap:<clapId>'."},
                 code: {type: "string", description: "Werkstatt script source."},
                 params: paramsSchema("Effect")
             },
@@ -145,7 +145,7 @@ export namespace AuditionSpec {
                 }
             }
         },
-        effects: shortEffectsSchema("Audio effects after the instrument, in order (every variation starts from them): device is an audio effect key as device_reference lists it (e.g. 'Reverb', 'Werkstatt') or 'wclap:<clapId>', code a Werkstatt script."),
+        effects: shortEffectsSchema("Audio effects after the instrument, in order (every variation starts from them): device is an audio effect key as reference lists it (e.g. 'Reverb', 'Werkstatt') or 'wclap:<clapId>', code a Werkstatt script."),
         notes: NotesSchema,
         pattern: PatternSchema,
         root: {type: "integer", minimum: 0, maximum: 127, description: "Root pitch of the pattern (default 48 = C3)."},
@@ -287,7 +287,7 @@ export namespace AuditionSpec {
                              effects: ReadonlyArray<EffectSpec>): Attempt<ReadonlyArray<AuditionVariation>, string> => {
         if (!isDefined(value)) {return Attempts.ok([{label: "base", sound: base, effects}])}
         if (!isArray(value) || value.length === 0) {return Attempts.err("'variations' must be a non-empty list")}
-        if (value.length > MaxVariations) {return Attempts.err(`${value.length} variations; listen renders at most ${MaxVariations} per call`)}
+        if (value.length > MaxVariations) {return Attempts.err(`${value.length} variations; analyze renders at most ${MaxVariations} per call`)}
         const variations: Array<AuditionVariation> = []
         for (const [index, entry] of value.entries()) {
             if (!isObject(entry)) {return Attempts.err(`'variations[${index}]' must be an object`)}
@@ -377,7 +377,7 @@ export namespace AuditionSpec {
 
     export const StepPpqn = 240
 
-    /** Notes written in PPQN (as run_script positions are) do not fit the rendered 16th steps; read them as PPQN then. */
+    /** Notes written in PPQN (as edit positions are) do not fit the rendered 16th steps; read them as PPQN then. */
     export const fromPpqnIfNeeded = (notes: ReadonlyArray<AuditionNote>, barSteps: number): ReadonlyArray<AuditionNote> => {
         const outOfRange = notes.some(note => note.position >= barSteps)
         const ppqnLike = notes.every(note => note.position % 15 === 0 && note.duration % 15 === 0)
