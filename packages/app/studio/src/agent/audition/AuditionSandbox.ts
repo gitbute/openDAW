@@ -142,8 +142,13 @@ export namespace AuditionSandbox {
 
     const stockUnit = async (host: ScriptHostProtocol, scripted: ProjectImpl, {device, preset, code, params}: SoundSpec,
                              warnings: Optional<Array<string>>): Promise<InstrumentAudioUnit> => {
-        const unit = scripted.addInstrumentUnit((device ?? "Vaporisateur") as keyof Instruments, {label: UnitLabel})
-        if (isDefined(preset)) {await new ApiImpl(host).applyPreset(unit, preset)}
+        const api = new ApiImpl(host)
+        const id = device ?? "Vaporisateur"
+        const added = await api.add(id.includes(":") ? id : "stock:" + id, scripted)
+        const unit = added.audioUnit
+        if (unit.kind !== "instrument") {return panic(`${id} is not an instrument`)}
+        if (isDefined(preset)) {await api.applyPreset(unit, preset)}
+        unit.label = UnitLabel
         const instrument = unit.instrument
         if (isDefined(code)) {
             if (instrument.key !== "Apparat") {return panic(`'code' needs an Apparat instrument, the sound is ${instrument.key}`)}
@@ -154,18 +159,22 @@ export namespace AuditionSandbox {
         return unit
     }
 
-    // a library sample on a Nano: every note plays it whole at its own pitch (params may change that)
-    const sampleUnit = async (host: ScriptHostProtocol, scripted: ProjectImpl, device: `sample:${string}`, {params}: SoundSpec,
-                              warnings: Optional<Array<string>>): Promise<InstrumentAudioUnit> => {
+    export const setSample = async (host: ScriptHostProtocol, nano: Instruments["Nano"], device: string): Promise<void> => {
         const uuid = device.slice("sample:".length).trim()
         const sample = (await host.listSamples()).find(entry => entry.uuid === uuid)
         if (!isDefined(sample)) {return panic(`Unknown sample '${device}': find ids with browse({kind: "sample"})`)}
-        const unit = scripted.addInstrumentUnit("Nano", {label: UnitLabel})
-        const nano = unit.instrument
-        if (nano.key !== "Nano") {return panic("expected a Nano")}
         nano.sample = sample
         nano.fixedPitch = true
         nano.oneShot = true
+    }
+
+    // a library sample on a Nano: every note plays it whole at its own pitch (params may change that)
+    const sampleUnit = async (host: ScriptHostProtocol, scripted: ProjectImpl, device: `sample:${string}`, {params}: SoundSpec,
+                              warnings: Optional<Array<string>>): Promise<InstrumentAudioUnit> => {
+        const unit = scripted.addInstrumentUnit("Nano", {label: UnitLabel})
+        const nano = unit.instrument
+        if (nano.key !== "Nano") {return panic("expected a Nano")}
+        await setSample(host, nano, device)
         applyParams(nano, params, `params (${device})`, warnings)
         return unit
     }

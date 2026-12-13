@@ -91,7 +91,7 @@ export namespace ListenTool {
             detail: {
                 type: "string",
                 enum: ["summary", "full"],
-                description: "Default summary. Use full for complete per-bar and per-note data."
+                description: "Default summary. With hear=true, use full for sound descriptors. Full includes per-bar and per-note data."
             },
             viewOf: {
                 type: "array",
@@ -114,7 +114,7 @@ export namespace ListenTool {
 
     const isArray = (value: Optional<JsonValue>): value is ReadonlyArray<JsonValue> => Array.isArray(value)
 
-    export const usesSound = (args: JsonObject): boolean => isObject(args.sound)
+    export const usesSound = (args: JsonObject): boolean => isObject(args.sound) || isDefined(args.variations)
 
     export const parseArguments = (args: JsonObject, viewKeys: ReadonlyArray<string> = ListenViews.keys()): Attempt<ListenArguments, string> => {
         const {stems: stemsValue, views: viewsValue, focus: focusValue} = args

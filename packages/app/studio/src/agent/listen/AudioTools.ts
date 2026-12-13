@@ -182,13 +182,13 @@ export namespace AudioTools {
         return {
             name, inputSchema,
             description: audition
-                ? "Compare sound variations, then swap in context. Use hear=true for audio and views for plots. Omit fields for sound. No edits."
-                : "Measure the mix and stems. Inspect views with image(block) in Codex. Also call hear to judge the result by ear. No edits.",
+                ? "Compare labeled variations on the same notes, then swap finalists into a copy of the mix. Pass browse ids as device. Use hear=true for matched clips. Views are optional. No edits."
+                : "Check balance and masking before delivery. Pass stems and fields, request spectrogram and stereo views, or relate kick and bass with overlay. Inspect image(block) and also hear the mix.",
             ...(audition ? {requiresFor: {hear: ["audio"] as const}} : {}),
             resource: args => ListenTool.usesSound(args) ? "sandbox" : "project",
             execute: async (args, signal, _committed, progress): Promise<AgentToolResult> => {
-                if (audition && !isDefined(args.sound) && !isDefined(args.swap)) {
-                    return AgentToolResult.failure("Specify sound or swap. Use analyze for the project.")
+                if (audition && !isDefined(args.sound) && !isDefined(args.variations) && !isDefined(args.swap)) {
+                    return AgentToolResult.failure("Specify sound, variations or swap. Use analyze for the project.")
                 }
                 const properties = inputSchema.properties
                 const unknown = Object.keys(args).find(key => !AgentJson.isJsonObject(properties) || !Object.hasOwn(properties, key))

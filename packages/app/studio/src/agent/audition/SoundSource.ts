@@ -2,7 +2,7 @@ import {AudioClip} from "@/agent/listen/AudioClip"
 import {Attempt, Attempts, int, isDefined, Nullable, Option, Optional, Provider, tryCatch} from "@opendaw/lib-std"
 import {AudioMetrics, dbToGain, hzToMidi} from "@opendaw/lib-dsp"
 import {Promises} from "@opendaw/lib-runtime"
-import type {JsonObject, JsonValue} from "@/agent/AgentTool"
+import type {JsonObject} from "@/agent/AgentTool"
 import {AgentToolResult, AgentJson} from "@/agent/AgentTool"
 import type {ScriptHostProtocol} from "@opendaw/studio-scripting"
 import type {ProjectEnv} from "@opendaw/studio-core"
@@ -229,11 +229,16 @@ export namespace SoundSource {
             .map(window => ({window, notes: ListenFocus.notesIn(notes, window)}))
     }
 
-    /** Renders every variation in its own sandbox (concurrently) and returns the listen result for them. */
     export const listen = async (deps: SoundSourceDeps, request: AuditionRequest,
                                  {views, focus, supportsImages, detail, audio}: SoundListenOptions): Promise<AgentToolResult> => {
         const startTime = performance.now()
-        const outcomes = await Promise.all(request.variations.map(variation => renderVariation(deps, variation, request)))
+        const listSamples = Promises.memoizeAsync(() => deps.host.listSamples())
+        const batch = {...deps, host: {...deps.host, listSamples}}
+        const tasks = request.variations.map(variation => () => {
+            deps.signal?.throwIfAborted()
+            return renderVariation(batch, variation, request)
+        })
+        const outcomes = await Promises.sequentialAll(tasks)
         const renderSeconds = (performance.now() - startTime) / 1000
         const measured = outcomes.map(outcome => tryCatch(() => measure(outcome)))
         const reference = referenceOf(measured.flatMap(entry => entry.status === "success" ? entry.value.mapOr(value => [value], []) : []))
@@ -242,7 +247,7 @@ export namespace SoundSource {
         const clipSeconds: Array<number> = []
         const notes: Array<string> = [...identicalNotes(request.variations, outcomes)]
         if (views.length > 0 && !supportsImages) {notes.push("The current model does not accept images; views were skipped.")}
-        const variations: Array<JsonValue> = []
+        const variations: Array<JsonObject> = []
         let focusInfo: Optional<JsonObject> = undefined
         for (const [index, outcome] of outcomes.entries()) {
             const attempt = measured[index]
@@ -271,8 +276,9 @@ export namespace SoundSource {
             })
             const hints = hintsOf(sound, request.notes, entry.analysis.loudness, entry.silent,
                 !AuditionSpec.isSample(request.variations[index].sound.device))
+            const compact = audio === true && detail !== "full" && !isDefined(focus)
             const summary = {
-                ...summarize(entry, reference), sound,
+                ...summarize(entry, reference), ...(compact ? {} : {sound}),
                 ...(hints.length > 0 ? {hints} : {}),
                 renderSeconds: round(outcome.seconds, 2)
             }
@@ -305,6 +311,7 @@ export namespace SoundSource {
         }
         if (clips.length > 0) {notes.push(`audio: one clip per sounding variation at matched loudness. ${AudioClip.Hearing}`)}
         const payload: JsonObject = {
+            ...ListenFields.takes(variations),
             setup: {
                 bpm: request.bpm, bars: request.bars, tailSeconds: TailSeconds,
                 notes: request.notes.length, ...(isDefined(request.pattern) ? {pattern: request.pattern} : {})

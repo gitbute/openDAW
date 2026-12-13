@@ -11,7 +11,6 @@ export class AgentToolQueue {
     async dispatch(tool: AgentTool, args: JsonObject, signal: AbortSignal, progress?: ToolProgress): Promise<AgentToolResult> {
         const resource = typeof tool.resource === "function" ? tool.resource(args) : tool.resource
         const active = resource === "sandbox" ? this.#sandbox : this.#project
-        const capacity = resource === "sandbox" ? 2 : 1
         const {promise: stopped, resolve} = Promise.withResolvers<AgentToolResult>()
         const state: {committed?: AgentToolResult} = {}
         const cancelled = (): AgentToolResult => state.committed ?? AgentToolResult.failure(AgentJson.errorMessage(signal.reason))
@@ -19,7 +18,7 @@ export class AgentToolQueue {
         const cancel = (): void => resolve(cancelled())
         signal.addEventListener("abort", cancel, {once: true})
         const run = async (): Promise<AgentToolResult> => {
-            while (isDefined(resource) && active.size >= capacity) {
+            while (isDefined(resource) && active.size > 0) {
                 await Promise.race([...active, stopped])
                 if (signal.aborted) {return cancelled()}
             }

@@ -38,6 +38,16 @@ const pick = (object: JsonObject, keep: (key: string) => boolean): JsonObject =>
     Object.fromEntries(Object.entries(object).filter(([key]) => keep(key)))
 
 export namespace ListenFields {
+    export const takes = (variations: ReadonlyArray<JsonObject>): JsonObject => {
+        if (variations.length < 2) {return {}}
+        const failed = variations.filter(entry => isDefined(entry.error) || entry.silent === true)
+        const clips = variations.filter(entry => isDefined(entry.audio))
+        return {
+            ...(failed.length > 0 ? {unusable: failed.map(entry => entry.label)} : {}),
+            ...(clips.length > 0 ? {clipOrder: clips.map(entry => entry.label)} : {})
+        }
+    }
+
     export const Summary: ReadonlyArray<ListenField> = ["loudness", "stereo", "diagnosis", "density", "reference", "relations"]
     export const Schema: JsonObject = {
         type: "array",

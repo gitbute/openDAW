@@ -66,6 +66,25 @@ describe("MixVariations", () => {
         expect(plugins(source, "VaporisateurDeviceBox")).toHaveLength(1)
         expect(plugins(source, "NanoDeviceBox")).toHaveLength(0)
     })
+    it("auditions sample and community catalogue ids on the same existing part", async () => {
+        const source = await sourceProject()
+        const uuid = UUID.toString(UUID.generate())
+        const library: ScriptHostProtocol = {
+            ...host,
+            listSamples: async () => [{uuid, name: "Test", duration: 0.4, bpm: 0, sample_rate: 44100, origin: "openDAW"}],
+            fetchAddition: async () => ({type: "script", device: "Apparat", name: "Voice", code: "class Processor { process() {} }"})
+        }
+        for (const [device, box] of [[`sample:${uuid}`, "NanoDeviceBox"], ["community:voice", "ApparatDeviceBox"]]) {
+            const copy = await MixVariations.build(library, createEnv(), source, AuditionSandbox.UnitLabel,
+                {device, preset: undefined, code: undefined, params: []})
+            expect(copy.boxGraph.boxes().some(entry => entry.name === box)).toBe(true)
+            expect(boxesOf(copy, NoteEventBox)).toHaveLength(2)
+            expect(plugins(copy, "ReverbDeviceBox")).toHaveLength(1)
+            copy.terminate()
+        }
+        expect(plugins(source, "VaporisateurDeviceBox")).toHaveLength(1)
+        source.terminate()
+    })
     it("changes parameters of the current instrument and refuses unknown units and instruments", async () => {
         const source = await sourceProject()
         const copy = await MixVariations.build(host, createEnv(), source, AuditionSandbox.UnitLabel,

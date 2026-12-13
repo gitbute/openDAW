@@ -33,7 +33,7 @@ describe("AgentToolQueue", () => {
         const live = new AbortController().signal
         const calls = [1, 2, 3].map(() => queue.dispatch({...project, resource: "sandbox", execute: first}, {}, live))
         expect((await queue.dispatch(project, {}, live)).ok).toBe(true)
-        expect(first).toHaveBeenCalledTimes(2)
+        expect(first).toHaveBeenCalledTimes(1)
         gate.reject(new Error("broken"))
         expect((await Promise.all(calls)).every(result => !result.ok)).toBe(true)
         expect(first).toHaveBeenCalledTimes(3)

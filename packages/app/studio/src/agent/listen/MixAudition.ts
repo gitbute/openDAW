@@ -115,7 +115,7 @@ export namespace MixAudition {
             const clips: Array<string> = []
             const requested = viewsOf(viewKeys)
             if (requested.length > 0 && !supportsImages()) {notes.push("The current model does not accept images; views were skipped.")}
-            const summaries: Array<JsonValue> = []
+            const summaries: Array<JsonObject> = []
             for (const {label, muted, render: result, error, seconds: elapsed, analysis, sound, setup} of measured) {
                 if (!isDefined(result) || !isDefined(analysis)) {
                     summaries.push({label, error: error ?? "analysis failed", ...(setup.length > 0 ? {warnings: [...setup]} : {})})
@@ -174,6 +174,7 @@ export namespace MixAudition {
             }
             if (clips.length > 0) {notes.push(`audio: one clip per variation, matched like the views (audioMatched false = as rendered). ${AudioClip.Hearing}`)}
             const payload: JsonObject = {
+                ...ListenFields.takes(summaries),
                 range: {bars: {from: bars.from, to: bars.to}, seconds: Math.round(seconds * 100) / 100},
                 swap: {unit: swap.unit, note: `'${MixVariations.CurrentLabel}' is the project as it is; gainToMatchDb is the gain on '${swap.unit}' that brings its own stem to its loudness in '${MixVariations.CurrentLabel}' (mix numbers are as rendered, views draw the unit matched inside the mix); 'sound' holds its descriptors when 'fields' asks for descriptors; renderSeconds is the offline render's wall time (renderVsCurrent above 1 = the swapped device costs more CPU)`
                         + (swap.variations.some(({kind}) => kind === "mute") ? `; a muted variation is the mix without '${swap.unit}', its mixGainToMatchDb brings that mix to the loudness of '${MixVariations.CurrentLabel}' (views drawn matched), densityDelta is its change in density` : "")},

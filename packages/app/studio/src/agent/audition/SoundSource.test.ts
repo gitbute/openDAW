@@ -1,7 +1,7 @@
 import {PluginBoxes} from "@opendaw/studio-adapters"
 import {Float32Field, SchemaBox, BooleanField, PointerField} from "@opendaw/lib-box"
 import {asInstanceOf} from "@opendaw/lib-std"
-import {describe, expect, it} from "vitest"
+import {describe, expect, it, vi} from "vitest"
 import {isDefined, Option, Terminable, UUID} from "@opendaw/lib-std"
 import {PPQN} from "@opendaw/lib-dsp"
 import {AgentToolResult, JsonObject} from "@/agent/AgentTool"
@@ -256,14 +256,17 @@ describe("audition rendering", () => {
             }))
             return fakeEngine(captured)(source, ...rest)
         }
+        const listSamples = vi.fn(async () => [sample])
         const tool = createAuditionTool({
             project: () => {throw new Error("no project in sound tests")}, analyze: () => ({}), supportsImages: () => false,
-            sandbox: {host: {...host, listSamples: () => Promise.resolve([sample])}, env: createEnv, engine}
+            sandbox: {host: {...host, listSamples}, env: createEnv, engine}
         })
         const result = await tool.execute({sound: {device: `sample:${uuid}`}, pattern: "sustain", root: 40})
         expect(result.ok).toBe(true)
         expect(nanos).toEqual([{sample: uuid, fixed: true, oneShot: true}])
         expect(variationsOf(result)[0].hints).toBeUndefined()
+        await tool.execute({variations: [{label: "a", device: `sample:${uuid}`}, {label: "b", device: "sample:nope"}]})
+        expect(listSamples).toHaveBeenCalledTimes(2)
         const unknown = await tool.execute({sound: {device: "sample:nope"}})
         expect(unknown.ok).toBe(false)
         expect(String(variationsOf(unknown)[0].error)).toMatch(/Unknown sample 'sample:nope'/)
@@ -346,7 +349,20 @@ describe("audition rendering", () => {
         const unheard = await createTool([]).execute({sound: {device: "Nano"}})
         expect(unheard.content.some(item => item.type === "inputAudio")).toBe(false)
     })
-    it("renders the variations concurrently", async () => {
+    it("compares browse ids directly and surfaces missing takes before the detailed results", async () => {
+        const tool = createTool([])
+        const variations = [{label: "stock", device: "stock:Vaporisateur"}, {label: "broken", device: "stock:NoSuch"}]
+        const result = await tool.execute({variations, hear: true, soundBars: 1})
+        expect(result.ok).toBe(true)
+        expect(textOf(result).slice(0, 110)).toContain('"unusable":["broken"]')
+        expect(payloadOf(result).clipOrder).toEqual(["stock"])
+        expect(variationsOf(result)[0].sound).toBeUndefined()
+        const detailed = await tool.execute({variations, hear: true, soundBars: 1, detail: "full"})
+        expect(variationsOf(detailed)[0].sound).toBeDefined()
+        expect(AuditionSpec.parseArguments({variations: [{label: "blank"}]}).isFailure()).toBe(true)
+        expect(AuditionSpec.parseArguments({variations: [{label: "no", device: "stock:Tape"}]}).isFailure()).toBe(true)
+    })
+    it("prevents overlapping offline workers and preserves clip order", async () => {
         let running = 0
         let maxRunning = 0
         const engine: AgentRenderEngine = async (source, configuration, startPpqn, frames, sampleRate, abort, onMessage) => {
@@ -359,7 +375,8 @@ describe("audition rendering", () => {
         const tool = createTool([], undefined, true, engine)
         const result = await tool.execute({sound: {device: "Nano"}, variations: [{label: "a"}, {label: "b"}, {label: "c"}]})
         expect(result.ok).toBe(true)
-        expect(maxRunning).toBe(3)
+        expect(maxRunning).toBe(1)
+        expect(variationsOf(result).map(entry => entry.label)).toEqual(["a", "b", "c"])
         expect(SoundSource.countNonFinite([Float32Array.of(0, NaN, Infinity)])).toBe(2)
         expect(PPQN.SemiQuaver * 16).toBe(PPQN.Bar)
     })

@@ -62,7 +62,7 @@ export namespace AuditionSpec {
     })
 
     const soundProperties = (subject: string): JsonObject => ({
-        device: {type: "string", description: "Instrument key as reference lists it (e.g. 'Apparat', 'Vaporisateur', 'Nano'), a WebCLAP instrument 'wclap:<clapId>' or a library sample 'sample:<uuid>' (browse kind sample; a Nano plays it whole at its own pitch on every note, fixedPitch/oneShot on; params set the Nano). Optional when 'preset' is given."},
+        device: {type: "string", description: "Use an instrument id from browse (stock:, preset:, community:, soundfont:, wclap:), stock key or sample:<uuid> for one-shot Nano."},
         preset: {type: "string", description: "Preset uuid from browse (for a WebCLAP: one of its own preset names); loaded first, then 'code' and 'params' apply on top."},
         code: {type: "string", description: "Apparat script source (the same code you would assign to apparat.code)."},
         params: paramsSchema(subject)
@@ -136,7 +136,7 @@ export namespace AuditionSpec {
         sound: {
             type: "object",
             additionalProperties: false,
-            description: "Listen to this instrument instead of the project, in a throwaway sandbox. Every variation starts from it.",
+            description: "A single instrument, or optional shared defaults for variations. Include a labeled base variation to hear the base too.",
             properties: {
                 ...soundProperties("Instrument"),
                 params: {
@@ -155,7 +155,7 @@ export namespace AuditionSpec {
             type: "array",
             minItems: 1,
             maxItems: MaxVariations,
-            description: "Alternatives to 'sound', each rendered separately: 'params' merge over the base params, 'code'/'preset' replace them, another 'device' starts from scratch; 'effects' override the base effect at the same index (params merge by path, another device replaces it, extra entries append).",
+            description: "Compare 1–4 labeled sounds, e.g. [{label:'FM',device:'preset:<uuid>'},{label:'acid',device:'stock:Cubed'}]. Only these entries play. Params merge by path, effects by index. Changing device resets instrument settings.",
             items: {
                 type: "object",
                 additionalProperties: false,
@@ -247,7 +247,7 @@ export namespace AuditionSpec {
         if (code.isFailure()) {return Attempts.err(code.failureReason())}
         const params = parseParams(paramsValue, `${name}.params`)
         if (params.isFailure()) {return Attempts.err(params.failureReason())}
-        const deviceName = device.result()
+        const deviceName = device.result()?.replace(/^stock:/, "")
         if (isDefined(deviceName) && UnsupportedInstruments.includes(deviceName)) {
             return Attempts.err(`'${name}.device' ${deviceName} cannot play a sound (no note-driven audio)`)
         }
@@ -287,7 +287,7 @@ export namespace AuditionSpec {
                              effects: ReadonlyArray<EffectSpec>): Attempt<ReadonlyArray<AuditionVariation>, string> => {
         if (!isDefined(value)) {return Attempts.ok([{label: "base", sound: base, effects}])}
         if (!isArray(value) || value.length === 0) {return Attempts.err("'variations' must be a non-empty list")}
-        if (value.length > MaxVariations) {return Attempts.err(`${value.length} variations; analyze renders at most ${MaxVariations} per call`)}
+        if (value.length > MaxVariations) {return Attempts.err(`${value.length} variations; audition renders at most ${MaxVariations} per call`)}
         const variations: Array<AuditionVariation> = []
         for (const [index, entry] of value.entries()) {
             if (!isObject(entry)) {return Attempts.err(`'variations[${index}]' must be an object`)}
@@ -398,8 +398,9 @@ export namespace AuditionSpec {
     export const parseArguments = (args: JsonObject): Attempt<AuditionRequest, string> => {
         const {sound: soundValue, effects: effectsValue, notes: notesValue, pattern: patternValue, root: rootValue,
             bpm: bpmValue, soundBars: barsValue, variations: variationsValue} = args
-        if (!isObject(soundValue)) {return Attempts.err("'sound' is required: {device?, preset?, code?, params?}")}
-        const base = parseSound(soundValue, "sound")
+        const defaults = !isDefined(soundValue) && isDefined(variationsValue) ? {} : soundValue
+        if (!isObject(defaults)) {return Attempts.err("'sound' is required unless you specify variations")}
+        const base = parseSound(defaults, "sound")
         if (base.isFailure()) {return Attempts.err(base.failureReason())}
         const effects = parseEffects(effectsValue)
         if (effects.isFailure()) {return Attempts.err(effects.failureReason())}

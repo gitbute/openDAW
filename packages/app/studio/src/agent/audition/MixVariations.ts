@@ -30,7 +30,7 @@ export namespace MixVariations {
         additionalProperties: false,
         description: "Project only. A/B inside the real arrangement: the bars render once as they are ('current') and once per variation,"
             + " each a copy of the project where only this unit changes, with the same stems and numbers (the unit's descriptors with"
-            + " fields ['descriptors']). 'device' swaps the instrument (stock key, 'wclap:<clapId>' or 'preset:<uuid>'; notes, effects,"
+            + " fields ['descriptors']). 'device' swaps the instrument (stock key or browse instrument/sample id; notes, effects,"
             + " sends and automation stay), else 'preset', 'code' and 'params' change the current one; matched on the unit's stem loudness"
             + " (gainToMatchDb). {label, mute: true} is the removal test: the mix without the unit (any unit; its sends and sinks removed,"
             + " sidechains it drives keep ducking), matched on mix loudness (mixGainToMatchDb), with densityDelta.",
@@ -116,10 +116,19 @@ export namespace MixVariations {
         const target = device?.replace(/^stock:/, "")
         if (isDefined(target) && isWclap(target)) {
             await swapToWclap(host, scripted, unit, target)
+        } else if (AuditionSpec.isSample(target)) {
+            await AuditionSandbox.setSample(host, unit.setInstrument("Nano"), target)
+        } else if (isDefined(target) && (target.startsWith("community:") || target.startsWith("soundfont:"))) {
+            const addition = await host.fetchAddition(target)
+            if (addition.type === "soundfont") {
+                unit.setInstrument("Soundfont").file = {uuid: addition.uuid, name: addition.name}
+            } else if (addition.type === "script" && addition.device === "Apparat") {
+                unit.setInstrument("Apparat").code = addition.code
+            } else {return panic(`${target} is not an instrument`)}
         } else if (isDefined(target) && target.startsWith("preset:")) {
             await api.applyPreset(unit, target)
         } else if (isDefined(target)) {
-            if (!isInstrumentKey(target)) {return panic(`Unknown instrument '${target}': a stock key, wclap:<clapId> or preset:<uuid>`)}
+            if (!isInstrumentKey(target)) {return panic(`Unknown instrument '${target}': use an instrument id from browse`)}
             unit.setInstrument(target)
         }
         const instrument = unit.instrument
