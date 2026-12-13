@@ -1,5 +1,5 @@
 import {isDefined, Option, Optional} from "@opendaw/lib-std"
-import type {JsonObject} from "@opendaw/studio-codex"
+import type {JsonObject} from "@/agent/AgentTool"
 import type {CommunityScript} from "@/opendaw-api/CommunityIndex"
 import type {WclapSource} from "./AssetCatalog"
 import {CatalogResolver} from "./CatalogResolver"

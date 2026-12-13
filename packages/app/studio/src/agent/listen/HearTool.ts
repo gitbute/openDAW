@@ -1,8 +1,8 @@
 import {Attempt, Attempts, int, isDefined, Optional, Provider, tryCatch} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
 import {AudioMetrics, dbToGain} from "@opendaw/lib-dsp"
-import type {AgentTool, JsonObject, JsonValue} from "@opendaw/studio-codex"
-import {AgentToolResult, CodexJson} from "@opendaw/studio-codex"
+import type {AgentTool, JsonObject, JsonValue} from "@/agent/AgentTool"
+import {AgentToolResult, AgentJson} from "@/agent/AgentTool"
 import type {Project} from "@opendaw/studio-core"
 import type {ReferenceAudio} from "@/agent/analysis/ReferenceCompare"
 import {MixVariations} from "@/agent/audition/MixVariations"
@@ -48,7 +48,7 @@ export namespace HearTool {
         + "done; use listen to measure (loudness, peaks, spectrum, low end, stereo, masking), images to locate a problem, and "
         + "listen with 'hear' to compare sounds or swaps by ear. Hear short excerpts (4-8 bars, 'beats' for one gesture) "
         + `while iterating, at most ${MaxSeconds} s per call; every result reports the conversation's remaining audio budget. `
-        + "Say what you heard apart from what you measured or read. " + AudioClip.Hearing + " " + AudioClip.CodeCell
+        + "Say what you heard apart from what you measured or read. " + AudioClip.Hearing
 
     const labelList = (description: string): JsonObject => ({type: "array", items: {type: "string"}, description})
 
@@ -97,17 +97,17 @@ export namespace HearTool {
 
     export const parseArguments = (args: JsonObject): Attempt<HearRequest, string> => {
         const {bars, beats, preRoll, reference, referenceAt} = args
-        if (isDefined(bars) && !(CodexJson.isJsonObject(bars) && Number.isInteger(bars.from) && Number.isInteger(bars.to))) {
+        if (isDefined(bars) && !(AgentJson.isJsonObject(bars) && Number.isInteger(bars.from) && Number.isInteger(bars.to))) {
             return Attempts.err("'bars' needs integer 'from' and 'to'")
         }
-        const range = CodexJson.isJsonObject(bars) && typeof bars.from === "number" && typeof bars.to === "number"
+        const range = AgentJson.isJsonObject(bars) && typeof bars.from === "number" && typeof bars.to === "number"
             ? {from: bars.from, to: bars.to} : undefined
         if (isDefined(range) && (range.from < 1 || range.to < range.from)) {return Attempts.err("'bars' are 1-based and 'to' is not before 'from'")}
-        if (isDefined(beats) && !(CodexJson.isJsonObject(beats) && typeof beats.start === "number" && typeof beats.length === "number"
+        if (isDefined(beats) && !(AgentJson.isJsonObject(beats) && typeof beats.start === "number" && typeof beats.length === "number"
             && beats.start >= 0 && beats.length > 0)) {
             return Attempts.err("'beats' needs 'start' >= 0 and 'length' > 0 in quarter notes")
         }
-        const window = CodexJson.isJsonObject(beats) && typeof beats.start === "number" && typeof beats.length === "number"
+        const window = AgentJson.isJsonObject(beats) && typeof beats.start === "number" && typeof beats.length === "number"
             ? {start: beats.start, length: beats.length} : undefined
         const stems = labelsOf(args.stems, "stems")
         if (stems.isFailure()) {return Attempts.err(stems.failureReason())}
@@ -188,7 +188,7 @@ export namespace HearTool {
         if (isDefined(reference) && !isDefined(deps.loadReference)) {return AgentToolResult.failure("'reference' is not available here")}
         const source = deps.project()
         const planned = tryCatch(() => resolveSpan(source, bars))
-        if (planned.status === "failure") {return AgentToolResult.failure(CodexJson.errorMessage(planned.error))}
+        if (planned.status === "failure") {return AgentToolResult.failure(AgentJson.errorMessage(planned.error))}
         const span = planned.value
         const barSeconds = span.musicalFrames / AgentRenderer.DefaultSampleRate
         const beatSeconds = 60.0 / span.bpm
@@ -207,12 +207,12 @@ export namespace HearTool {
             return AgentToolResult.failure(`Rendering bars ${span.bars.from}-${span.bars.to} takes more than ${MaxRenderSeconds} s of audio; pass fewer bars.`)
         }
         const built = without.length > 0 ? tryCatch(() => buildWithout(source, without)) : undefined
-        if (built?.status === "failure") {return AgentToolResult.failure(CodexJson.errorMessage(built.error))}
+        if (built?.status === "failure") {return AgentToolResult.failure(AgentJson.errorMessage(built.error))}
         const target = built?.status === "success" ? built.value : source
         const rendered = await Promises.tryCatch(render(target,
             {bars: {from: span.bars.from - preRoll, to: span.bars.to}, stems: stems.length > 0 ? stems : "none"}))
         if (target !== source) {target.terminate()}
-        if (rendered.status === "rejected") {return AgentToolResult.failure(`Render failed: ${CodexJson.errorMessage(rendered.error)}`)}
+        if (rendered.status === "rejected") {return AgentToolResult.failure(`Render failed: ${AgentJson.errorMessage(rendered.error)}`)}
         const full = rendered.value
         const framesPerBeat = beatSeconds * full.sampleRate
         const startFrame = (full.barStartFrames[preRoll] ?? 0) + (isDefined(beats) ? Math.round(beats.start * framesPerBeat) : 0)
@@ -221,7 +221,7 @@ export namespace HearTool {
         const frames = AgentRender.frameCount(cut)
         const channels = stems.length > 0 ? sum(cut.stems, frames) : cut.mix
         const loaded = isDefined(reference) && isDefined(deps.loadReference) ? await Promises.tryCatch(deps.loadReference(reference)) : undefined
-        if (loaded?.status === "rejected") {return AgentToolResult.failure(`Reference sample:${reference} could not be loaded: ${CodexJson.errorMessage(loaded.error)}`)}
+        if (loaded?.status === "rejected") {return AgentToolResult.failure(`Reference sample:${reference} could not be loaded: ${AgentJson.errorMessage(loaded.error)}`)}
         const second = loaded?.status === "resolved" ? referenceClip(loaded.value, referenceAt, frames / cut.sampleRate) : undefined
         if (second?.isFailure()) {return AgentToolResult.failure(second.failureReason())}
         const project: HearClip = {label: "project", channels, sampleRate: cut.sampleRate}

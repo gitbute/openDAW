@@ -1,7 +1,6 @@
 import {EmptyExec, Optional} from "@opendaw/lib-std"
 import {AgentToolResult, type AgentTool, type AgentToolbox} from "./AgentTool"
-import {CodexJson} from "./CodexJson"
-import type {JsonValue} from "./types"
+import {AgentJson, type JsonValue} from "./AgentTool"
 
 // Runs tool calls one after another, except tools marked `concurrent`, which run immediately.
 export class AgentToolQueue {
@@ -22,7 +21,7 @@ export class AgentToolQueue {
     isConcurrent(tool: Optional<AgentTool>, args: Optional<JsonValue>): boolean {
         const concurrent = tool?.concurrent
         return typeof concurrent === "function"
-            ? CodexJson.isJsonObject(args) && concurrent(args)
+            ? AgentJson.isJsonObject(args) && concurrent(args)
             : concurrent === true
     }
 
@@ -45,6 +44,6 @@ export class AgentToolQueue {
     static run(tool: AgentTool, args: Parameters<AgentTool["execute"]>[0]): Promise<AgentToolResult> {
         return Promise.resolve()
             .then(() => tool.execute(args))
-            .catch(error => AgentToolResult.failure(CodexJson.errorMessage(error)))
+            .catch(error => AgentToolResult.failure(AgentJson.errorMessage(error)))
     }
 }

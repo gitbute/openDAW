@@ -1,6 +1,6 @@
 import {describe, expect, it} from "vitest"
 import {isDefined, Option, Terminable, UUID} from "@opendaw/lib-std"
-import {AgentToolResult, JsonObject, validateCodexToolboxes} from "@opendaw/studio-codex"
+import {AgentToolResult, JsonObject} from "@/agent/AgentTool"
 import {ApparatDeviceBox, AudioUnitBox, ReverbDeviceBox, WerkstattDeviceBox, WerkstattParameterBox} from "@opendaw/studio-boxes"
 import type {ScriptHostProtocol} from "@opendaw/studio-scripting"
 import type {ProjectEnv} from "@opendaw/studio-core"
@@ -219,9 +219,9 @@ const CombReverb = [
 ].join("\n")
 
 describe("probe schema and arguments", () => {
-    it("passes the Codex schema rules and always runs concurrently", () => {
+    it("has an object schema and always runs concurrently", () => {
         const tool = createTool([])
-        expect(() => validateCodexToolboxes([{namespace: "daw", description: "test", tools: [tool]}])).not.toThrow()
+        expect(tool.inputSchema.type).toBe("object")
         expect(tool.concurrent).toBe(true)
         expect(tool.description).not.toContain("image(line)")
     })

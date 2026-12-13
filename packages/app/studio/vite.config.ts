@@ -4,7 +4,6 @@ import {spawn} from "child_process"
 import {defineConfig, Plugin, ProxyOptions} from "vite"
 import crossOriginIsolation from "vite-plugin-cross-origin-isolation"
 import viteCompression from "vite-plugin-compression"
-import {claudeAgentPlugin} from "@opendaw/studio-claude/vite"
 import {BuildInfo} from "./src/BuildInfo"
 import {existsSync} from "node:fs"
 
@@ -98,17 +97,7 @@ export default defineConfig(({command}) => {
                         proxyRequest.setHeader("origin", "https://localhost:8080"))
                 },
                 "/opendaw-assets": hostProxy("assets.opendaw.studio", "/opendaw-assets"),
-                "/opendaw-api": hostProxy("api.opendaw.studio", "/opendaw-api"),
-                "/codex-app-server": {
-                    target: "ws://127.0.0.1:4500",
-                    ws: true,
-                    rewrite: path => path.replace(/^\/codex-app-server/, "") || "/",
-                    configure: proxy => {
-                        proxy.on("proxyReqWs", proxyRequest => {
-                            proxyRequest.removeHeader("origin")
-                        })
-                    }
-                }
+                "/opendaw-api": hostProxy("api.opendaw.studio", "/opendaw-api")
             }
         },
         preview: {
@@ -125,7 +114,6 @@ export default defineConfig(({command}) => {
             }
         },
         plugins: [
-            claudeAgentPlugin({allowPrivateNetwork: certsExist}),
             liveRoomServer(certsExist),
             agentRelayServer(certsExist),
             crossOriginIsolation(),

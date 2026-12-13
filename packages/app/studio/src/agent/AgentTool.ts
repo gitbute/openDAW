@@ -1,6 +1,18 @@
-import type {CodexDynamicToolCallContentItem, CodexInputModality, JsonObject, JsonValue} from "./types"
+import {isNotNull, Nullable, Predicate} from "@opendaw/lib-std"
 
-export type AgentToolContent = CodexDynamicToolCallContentItem
+export type JsonValue = Nullable<boolean | number | string> | ReadonlyArray<JsonValue> | JsonObject
+export type JsonObject = {readonly [key: string]: JsonValue}
+
+export namespace AgentJson {
+    export const isJsonObject = (value: unknown): value is JsonObject =>
+        typeof value === "object" && isNotNull(value) && !Array.isArray(value)
+    export const errorMessage = (error: unknown): string => error instanceof Error ? error.message : String(error)
+}
+
+export type AgentToolContent =
+    | {readonly type: "inputText", readonly text: string}
+    | {readonly type: "inputImage", readonly imageUrl: string}
+    | {readonly type: "inputAudio", readonly audioUrl: string}
 
 export type AgentToolResult = {
     readonly ok: boolean
@@ -12,11 +24,11 @@ export interface AgentTool {
     readonly description: string
     readonly inputSchema: JsonObject
     // true: touches no live state, so the session runs it immediately instead of queueing it behind other calls
-    readonly concurrent?: boolean | ((args: JsonObject) => boolean)
+    readonly concurrent?: boolean | Predicate<JsonObject>
     // offered only to models that accept these inputs, since its results carry them
-    readonly requires?: ReadonlyArray<CodexInputModality>
+    readonly requires?: ReadonlyArray<"text" | "image" | "audio">
     // input properties offered only to models that accept these inputs
-    readonly requiresFor?: Readonly<Record<string, ReadonlyArray<CodexInputModality>>>
+    readonly requiresFor?: Readonly<Record<string, ReadonlyArray<"text" | "image" | "audio">>>
     execute(args: JsonObject): Promise<AgentToolResult>
 }
 

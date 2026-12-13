@@ -1,6 +1,6 @@
 import {describe, expect, it} from "vitest"
 import {AudioMetrics} from "@opendaw/lib-dsp"
-import type {JsonObject} from "@opendaw/studio-codex"
+import type {JsonObject} from "@/agent/AgentTool"
 import type {SoundDescriptor, SoundTarget} from "../SoundTarget"
 import {EnvelopeDescriptor} from "./EnvelopeDescriptor"
 import {PitchDescriptor} from "./PitchDescriptor"

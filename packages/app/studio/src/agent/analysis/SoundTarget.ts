@@ -1,6 +1,6 @@
 import {int, Optional} from "@opendaw/lib-std"
 import type {AudioMetrics} from "@opendaw/lib-dsp"
-import type {JsonValue} from "@opendaw/studio-codex"
+import type {JsonValue} from "@/agent/AgentTool"
 
 /** A sounding note inside a target's channels. offFrame and pitch are known for sandbox notes, not for detected ones. */
 export type SoundNote = {

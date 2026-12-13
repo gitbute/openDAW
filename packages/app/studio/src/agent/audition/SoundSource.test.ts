@@ -1,7 +1,7 @@
 import {describe, expect, it} from "vitest"
 import {isDefined, Option, Terminable, UUID} from "@opendaw/lib-std"
 import {PPQN} from "@opendaw/lib-dsp"
-import {AgentToolResult, JsonObject, validateCodexToolboxes} from "@opendaw/studio-codex"
+import {AgentToolResult, JsonObject} from "@/agent/AgentTool"
 import {ApparatDeviceBox, NanoDeviceBox, NoteEventBox, ReverbDeviceBox, VaporisateurDeviceBox} from "@opendaw/studio-boxes"
 import type {ScriptHostProtocol} from "@opendaw/studio-scripting"
 import type {Project, ProjectEnv} from "@opendaw/studio-core"
@@ -103,9 +103,9 @@ const createTool = (captured: Array<Captured>, renderView?: (title: string) => P
 }
 
 describe("audition schema and arguments", () => {
-    it("passes the Codex schema rules, runs sound calls concurrently and leaves code-cell advice to the Codex instructions", () => {
+    it("has an object schema, runs sound calls concurrently and omits code-cell advice", () => {
         const tool = createTool([])
-        expect(() => validateCodexToolboxes([{namespace: "daw", description: "test", tools: [tool]}])).not.toThrow()
+        expect(tool.inputSchema.type).toBe("object")
         expect(typeof tool.concurrent === "function" && tool.concurrent({sound: {device: "Nano"}})).toBe(true)
         expect(tool.description).not.toContain("image(line)")
     })

@@ -1,6 +1,6 @@
 import {describe, expect, it} from "vitest"
 import {BiquadCoeff, BiquadMono} from "@opendaw/lib-dsp"
-import type {JsonObject} from "@opendaw/studio-codex"
+import type {JsonObject} from "@/agent/AgentTool"
 import type {SoundNote, SoundTarget} from "../SoundTarget"
 import {MovementDescriptor} from "./MovementDescriptor"
 import {ModulationRate} from "./dsp/ModulationRate"

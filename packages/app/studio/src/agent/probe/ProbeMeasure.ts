@@ -1,5 +1,5 @@
 import {int, isDefined, Maybe, Nullable, Optional} from "@opendaw/lib-std"
-import type {JsonObject} from "@opendaw/studio-codex"
+import type {JsonObject} from "@/agent/AgentTool"
 import {DecayTime} from "@/agent/analysis/descriptors/dsp/DecayTime"
 import {FftCache} from "@/agent/analysis/descriptors/dsp/FftCache"
 import {MeasureMath} from "@/agent/analysis/descriptors/dsp/MeasureMath"

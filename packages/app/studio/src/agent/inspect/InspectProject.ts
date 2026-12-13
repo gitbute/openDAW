@@ -1,6 +1,6 @@
 import {isDefined, Provider} from "@opendaw/lib-std"
 import {ppqn} from "@opendaw/lib-dsp"
-import {AgentTool, AgentToolResult, JsonObject, JsonValue} from "@opendaw/studio-codex"
+import {AgentTool, AgentToolResult, JsonObject, JsonValue} from "@/agent/AgentTool"
 import {
     AnyRegionBoxAdapter,
     AudioUnitBoxAdapter,

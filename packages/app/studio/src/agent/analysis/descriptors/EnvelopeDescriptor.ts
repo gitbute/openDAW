@@ -1,6 +1,6 @@
 import {clamp, int, isDefined, Nullable} from "@opendaw/lib-std"
 import {midiToHz} from "@opendaw/lib-dsp"
-import type {JsonValue} from "@opendaw/studio-codex"
+import type {JsonValue} from "@/agent/AgentTool"
 import type {SoundDescriptor, SoundNote, SoundTarget} from "../SoundTarget"
 import {EnvelopeFollower} from "./dsp/EnvelopeFollower"
 import {MeasureMath} from "./dsp/MeasureMath"

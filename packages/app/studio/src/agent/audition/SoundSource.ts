@@ -1,8 +1,8 @@
 import {Attempt, Attempts, int, isDefined, Nullable, Option, Optional, Provider, tryCatch} from "@opendaw/lib-std"
 import {AudioMetrics, dbToGain, hzToMidi} from "@opendaw/lib-dsp"
 import {Promises} from "@opendaw/lib-runtime"
-import type {JsonObject, JsonValue} from "@opendaw/studio-codex"
-import {AgentToolResult, CodexJson} from "@opendaw/studio-codex"
+import type {JsonObject, JsonValue} from "@/agent/AgentTool"
+import {AgentToolResult, AgentJson} from "@/agent/AgentTool"
 import type {ScriptHostProtocol} from "@opendaw/studio-scripting"
 import type {ProjectEnv} from "@opendaw/studio-core"
 import {AgentRender, FrameWindow} from "@/agent/listen/AgentRender"
@@ -13,7 +13,6 @@ import {ListenFields} from "@/agent/listen/ListenFields"
 import {SoundDescriptors} from "@/agent/analysis/SoundDescriptors"
 import {ListenAnalysis, ListenDetail} from "@/agent/analysis/ListenAnalysis"
 import type {SoundNote} from "@/agent/analysis/SoundTarget"
-import {AudioClip} from "@/agent/listen/AudioClip"
 import {AuditionSandbox} from "./AuditionSandbox"
 import {AuditionNote, AuditionRequest, AuditionSpec, AuditionVariation} from "./AuditionSpec"
 
@@ -149,7 +148,7 @@ export namespace SoundSource {
         const hints: Array<string> = []
         const {pitch} = sound
         const chords = notes.some((note, index) => notes.some((other, at) => at !== index && other.position === note.position))
-        const hz = pitched && !chords && CodexJson.isJsonObject(pitch) ? pitch.hz : undefined
+        const hz = pitched && !chords && AgentJson.isJsonObject(pitch) ? pitch.hz : undefined
         const sorted = notes.map(note => note.pitch).sort((first, second) => first - second)
         const requested = sorted.at(sorted.length >> 1)
         if (typeof hz === "number" && Number.isFinite(hz) && isDefined(requested)) {

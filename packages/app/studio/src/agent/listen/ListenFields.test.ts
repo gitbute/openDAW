@@ -1,5 +1,5 @@
 import {describe, expect, it} from "vitest"
-import type {JsonObject} from "@opendaw/studio-codex"
+import type {JsonObject} from "@/agent/AgentTool"
 import {ListenFields} from "./ListenFields"
 import {PitchFlag, PitchNote} from "@/agent/analysis/descriptors/PitchDescriptor"
 

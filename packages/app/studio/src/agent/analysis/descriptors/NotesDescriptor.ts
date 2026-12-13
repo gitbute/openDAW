@@ -1,5 +1,5 @@
 import {isDefined} from "@opendaw/lib-std"
-import type {JsonValue} from "@opendaw/studio-codex"
+import type {JsonValue} from "@/agent/AgentTool"
 import type {SoundDescriptor, SoundTarget} from "../SoundTarget"
 
 const MaxListed = 16

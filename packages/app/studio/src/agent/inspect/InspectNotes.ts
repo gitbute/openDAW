@@ -1,7 +1,7 @@
 import {Attempt, Attempts, int, isDefined, Option, Optional, Provider} from "@opendaw/lib-std"
 import {LoopableRegion, PPQN, ppqn} from "@opendaw/lib-dsp"
 import {NoteNames} from "@/agent/NoteNames"
-import {AgentTool, AgentToolResult, CodexJson, JsonObject, JsonValue} from "@opendaw/studio-codex"
+import {AgentTool, AgentToolResult, AgentJson, JsonObject, JsonValue} from "@/agent/AgentTool"
 import {AudioUnitBoxAdapter, NoteRegionBoxAdapter, TrackType} from "@opendaw/studio-adapters"
 import {Project} from "@opendaw/studio-core"
 import {BarClock} from "./BarClock"
@@ -220,7 +220,7 @@ export const inspectNotes = async (project: Project, unitLabels: ReadonlyArray<s
 
 const parseBars = (value: Optional<JsonValue>): Attempt<Option<BarSpan>, string> => {
     if (!isDefined(value)) {return Attempts.ok(Option.None)}
-    if (!CodexJson.isJsonObject(value)) {return Attempts.err("bars must be an object {from, to}")}
+    if (!AgentJson.isJsonObject(value)) {return Attempts.err("bars must be an object {from, to}")}
     const {from, to} = value
     if (!isPositiveInteger(from) || !isPositiveInteger(to) || to < from) {
         return Attempts.err("bars.from and bars.to must be integers >= 1 with from <= to")

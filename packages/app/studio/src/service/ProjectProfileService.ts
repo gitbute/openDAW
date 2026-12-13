@@ -1,9 +1,7 @@
 import {
     DefaultObservableValue,
     Errors,
-    isDefined,
     MutableObservableOption,
-    Notifier,
     Observer,
     Option,
     RuntimeNotifier,
@@ -12,7 +10,6 @@ import {
     UUID
 } from "@opendaw/lib-std"
 import {ProjectDialogs} from "@/project/ProjectDialogs"
-import {CodexProjectConversationStore} from "@/codex/CodexProjectConversationStore"
 import {Dialogs} from "@/ui/components/dialogs"
 import {Promises} from "@opendaw/lib-runtime"
 import {Files} from "@opendaw/lib-dom"
@@ -37,7 +34,6 @@ import {WclapMissing} from "@/service/WclapMissing"
 
 export class ProjectProfileService {
     readonly #profile: MutableObservableOption<ProjectProfile>
-    readonly #saved: Notifier<ProjectProfile>
 
     readonly #env: ProjectEnv
     readonly #sampleService: SampleService
@@ -58,7 +54,6 @@ export class ProjectProfileService {
         this.#soundfontService = soundfontService
         this.#soundfontManager = soundfontManager
         this.#profile = new MutableObservableOption<ProjectProfile>()
-        this.#saved = new Notifier<ProjectProfile>()
     }
 
     getValue(): Option<ProjectProfile> {return this.#profile}
@@ -70,7 +65,6 @@ export class ProjectProfileService {
         observer(this.#profile)
         return this.#profile.subscribe(observer)
     }
-    subscribeSaved(observer: Observer<ProjectProfile>): Terminable {return this.#saved.subscribe(observer)}
 
     async save(): Promise<void> {
         return this.#profile.ifSome(async profile => {
@@ -85,9 +79,7 @@ export class ProjectProfileService {
                     message: "Could not save project (storage temporarily unavailable). Please try again.",
                     icon: "Warning"
                 })
-                return
             }
-            this.#saved.notify(profile)
         })
     }
 
@@ -116,13 +108,7 @@ export class ProjectProfileService {
                 })
                 return
             }
-            const copied = optProfile.unwrapOrNull()
-            if (isDefined(copied)) {
-                const conversation = await Promises.tryCatch(CodexProjectConversationStore.copyToCopy(profile, copied))
-                if (conversation.status === "rejected") {console.warn("Could not copy the agent conversation", conversation.error)}
-            }
             optProfile.ifSome(profile => this.#profile.wrap(profile))
-            this.#saved.notify(optProfile.unwrapOrElse(profile))
         })
     }
 

@@ -2,7 +2,7 @@ import {int, UUID} from "@opendaw/lib-std"
 import type {Box} from "@opendaw/lib-box"
 import type {ScriptLoadReport} from "@opendaw/studio-adapters"
 import {ApparatDeviceBox, SpielwerkDeviceBox, WerkstattDeviceBox} from "@opendaw/studio-boxes"
-import type {JsonObject} from "@opendaw/studio-codex"
+import type {JsonObject} from "@/agent/AgentTool"
 import type {Project} from "@opendaw/studio-core"
 
 export type DeviceIdentity = { readonly unitLabel: string, readonly device: string }

@@ -1,8 +1,7 @@
 import {describe, expect, it} from "vitest"
 import {DefaultObservableValue, isDefined, Optional} from "@opendaw/lib-std"
 import {ConstantTempoMap} from "@opendaw/lib-dsp"
-import {CodexContentGate, validateCodexToolboxes} from "@opendaw/studio-codex"
-import type {AgentToolResult, JsonObject} from "@opendaw/studio-codex"
+import type {AgentToolResult, JsonObject} from "@/agent/AgentTool"
 import type {SignatureEvent} from "@opendaw/studio-adapters"
 import type {Project} from "@opendaw/studio-core"
 import type {AgentRender, AgentRenderRequest} from "./AgentRender"
@@ -57,13 +56,13 @@ const payloadOf = (result: AgentToolResult): JsonObject => {
 }
 
 describe("listen tool", () => {
-    it("has a schema Codex accepts and runs sound calls concurrently", () => {
+    it("has an object schema and runs sound calls concurrently", () => {
         const tool = createListenTool(createDeps())
         expect(tool.name).toBe("listen")
         expect(typeof tool.concurrent === "function" && tool.concurrent({sound: {device: "Nano"}})).toBe(true)
         expect(typeof tool.concurrent === "function" && tool.concurrent({bars: {from: 1, to: 2}})).toBe(false)
         expect(JSON.stringify(tool.inputSchema)).toContain("spectrogram view")
-        expect(() => validateCodexToolboxes([{namespace: "studio", description: "studio tools", tools: [tool]}])).not.toThrow()
+        expect(tool.inputSchema.type).toBe("object")
     })
     it("states every shared rule once and keeps the tool definition small", () => {
         const schema = JSON.stringify(ListenTool.InputSchema)
@@ -73,10 +72,6 @@ describe("listen tool", () => {
         expect(count(schema, "audio effect key")).toBe(1)
         expect(ListenTool.Description).not.toContain("image(line)")
         expect(ListenTool.Description).not.toContain("centroidHz")
-        const tool = createListenTool(createDeps())
-        const withoutAudio = JSON.stringify(CodexContentGate.schemaFor(tool, ["text", "image"]))
-        expect(withoutAudio).not.toContain("\"hear\"")
-        expect(ListenTool.Description.length + withoutAudio.length).toBeLessThan(14_500)
         expect(ListenTool.Description.length + schema.length).toBeLessThan(15_000)
     })
     it("adds a legend for the relations, reference and descriptors an answer carries", async () => {

@@ -2,7 +2,7 @@ import {asInstanceOf, int, isDefined, Optional, Procedure, Subscription, TimeSpa
 import {Promises, Wait} from "@opendaw/lib-runtime"
 import {Box, BoxGraph} from "@opendaw/lib-box"
 import {WclapDeviceBox, WclapInstrumentBox, WclapMidiEffectBox, WclapParameterBox} from "@opendaw/studio-boxes"
-import type {JsonObject} from "@opendaw/studio-codex"
+import type {JsonObject} from "@/agent/AgentTool"
 
 export type PluginBox = WclapDeviceBox | WclapInstrumentBox | WclapMidiEffectBox
 

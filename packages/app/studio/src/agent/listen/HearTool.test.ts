@@ -1,8 +1,7 @@
 import {describe, expect, it} from "vitest"
 import {DefaultObservableValue, isDefined, Optional} from "@opendaw/lib-std"
 import {ConstantTempoMap, WavFile} from "@opendaw/lib-dsp"
-import {validateCodexToolboxes} from "@opendaw/studio-codex"
-import type {AgentToolResult, JsonObject} from "@opendaw/studio-codex"
+import type {AgentToolResult, JsonObject} from "@/agent/AgentTool"
 import type {SignatureEvent} from "@opendaw/studio-adapters"
 import type {Project} from "@opendaw/studio-core"
 import {AgentRender, type AgentRenderRequest} from "./AgentRender"
@@ -69,9 +68,9 @@ const decodedAudio = (result: AgentToolResult) => {
 }
 
 describe("hear tool", () => {
-    it("has a schema Codex accepts and is offered only to models that take audio", () => {
+    it("has an object schema and is offered only to models that take audio", () => {
         const tool = createHearTool(createDeps())
-        expect(() => validateCodexToolboxes([{namespace: "daw", description: "test", tools: [tool]}])).not.toThrow()
+        expect(tool.inputSchema.type).toBe("object")
         expect(tool.requires).toEqual(["audio"])
         expect(tool.description).toContain("audio(line)")
     })

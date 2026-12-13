@@ -1,8 +1,8 @@
 import {Optional, Provider, UUID} from "@opendaw/lib-std"
-import type {AgentTool, AgentToolbox} from "@opendaw/studio-codex"
+import type {AgentTool, AgentToolbox} from "@/agent/AgentTool"
 import {type Project, SampleStorage} from "@opendaw/studio-core"
 import type {StudioService} from "@/service/StudioService"
-import {agentInstructions, AgentAudience} from "@/agent/AgentInstructions"
+import {agentInstructions} from "@/agent/AgentInstructions"
 import {BarClock, createInspectNotesTool, createInspectProjectTool, PianoRollRenderer} from "@/agent/inspect"
 import {createListenTool} from "@/agent/listen/ListenTool"
 import {createHearTool} from "@/agent/listen/HearTool"
@@ -18,7 +18,7 @@ import {createProbeTool} from "@/agent/probe/ProbeTool"
 import {StudioScriptHost} from "@/script/StudioScriptHost"
 
 export namespace AgentToolboxes {
-    export const instructionsWith = (audience: AgentAudience, palette: string): string => `${agentInstructions(audience)}
+    export const instructionsWith = (palette: string): string => `${agentInstructions}
 
 DEVICE PALETTE (stock keys, wclap: and community: ids, by slot; details via device_reference, more via browse)
 ${palette}
@@ -27,13 +27,13 @@ also: presets, soundfonts, samples and Tubular DX7 cartridges (browse)`
     let palette: Optional<Promise<string>> = undefined
 
     // loads the catalogue once; an incomplete one (a source failed) is loaded again for the next session
-    export const developerInstructions = async (service: StudioService, audience: AgentAudience): Promise<string> => {
+    export const developerInstructions = async (service: StudioService): Promise<string> => {
         const pending = palette ??= CatalogPalette.load(CatalogToolbox.devices(), CatalogToolbox.sources(service))
             .then(({text, complete}) => {
                 if (!complete) {palette = undefined}
                 return text
             })
-        return instructionsWith(audience, await pending)
+        return instructionsWith(await pending)
     }
 
     let runner: Optional<AgentScriptRunner> = undefined

@@ -97,9 +97,6 @@ import {RoomAwareness} from "@/service/RoomAwareness"
 import {MidiAccessOnLoad} from "@/service/MidiAccessOnLoad"
 import {ArmedCaptures} from "@/service/ArmedCaptures"
 import {ChatService} from "@/chat/ChatService"
-import {CodexAgentController} from "@/codex/CodexAgentController"
-import {CodexProjectConversationStore} from "@/codex/CodexProjectConversationStore"
-import {AgentToolboxes} from "@/agent/AgentToolboxes"
 import {CallService} from "@/call/CallService"
 import {FollowService} from "@/follow/FollowService"
 import {AgentConnection} from "@/script/AgentConnection"
@@ -126,7 +123,6 @@ export class StudioService implements ProjectEnv {
         screen: new DefaultObservableValue<Nullable<Workspace.ScreenKeys>>("default"),
         browseScope: new DefaultObservableValue<BrowseScope>(BrowseScope.Samples)
     } as const
-    readonly codexAgent: CodexAgentController
     readonly timeline = {
         range,
         snapping,
@@ -196,10 +192,6 @@ export class StudioService implements ProjectEnv {
             type: "import-sample",
             sample
         }))
-        this.codexAgent = new CodexAgentController({
-            createToolboxes: project => AgentToolboxes.create(this, () => project),
-            developerInstructions: backend => AgentToolboxes.developerInstructions(this, backend)
-        })
         this.#soundfontService = new SoundfontService()
         this.#soundfontService.subscribe(([soundfont, _]) => this.#signals.notify({
             type: "import-soundfont",
@@ -224,7 +216,6 @@ export class StudioService implements ProjectEnv {
             soundfontService: this.#soundfontService, soundfontManager: this.soundfontManager
         })
 
-        this.#projectProfileService.subscribeSaved(() => void this.codexAgent.persist())
         this.#navigation = new StudioNavigation(this.layout.screen, this.#projectProfileService)
         this.#listenProject()
         this.#installConsoleCommands()
@@ -530,8 +521,6 @@ export class StudioService implements ProjectEnv {
     #listenProject(): void {
         const lifeTime = new Terminator()
         const observer = (optProfile: Option<ProjectProfile>) => {
-            this.codexAgent.bindProject(optProfile.nonEmpty() ? optProfile.unwrap().project : null,
-                optProfile.map(profile => CodexProjectConversationStore.forProfile(profile)).unwrapOrUndefined())
             this.layout.screen.setValue(null)
             this.#activeCodeEditor.clear()
             this.panelLayout.releasePopouts()

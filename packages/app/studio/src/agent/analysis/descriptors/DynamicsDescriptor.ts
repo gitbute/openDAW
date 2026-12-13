@@ -1,6 +1,6 @@
 import {int} from "@opendaw/lib-std"
 import {AudioMetrics} from "@opendaw/lib-dsp"
-import type {JsonValue} from "@opendaw/studio-codex"
+import type {JsonValue} from "@/agent/AgentTool"
 import type {SoundDescriptor, SoundTarget} from "../SoundTarget"
 import {MeasureMath} from "./dsp/MeasureMath"
 

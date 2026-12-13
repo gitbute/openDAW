@@ -2,7 +2,7 @@ import {int, isDefined, isNull, Nullable, Option, Optional, Terminable, tryCatch
 import {Promises} from "@opendaw/lib-runtime"
 import type {UpdateTask} from "@opendaw/lib-box"
 import type {BoxIO} from "@opendaw/studio-boxes"
-import type {JsonObject, JsonValue} from "@opendaw/studio-codex"
+import type {JsonObject, JsonValue} from "@/agent/AgentTool"
 import type {AgentScriptOutcome, ScriptExecutionContext} from "@opendaw/studio-scripting"
 import type {ScriptCompilation} from "@/script/ScriptCompiler"
 import type {ScriptDiagnostic} from "@/script/ScriptDiagnostics"

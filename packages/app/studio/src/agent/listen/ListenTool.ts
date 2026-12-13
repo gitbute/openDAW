@@ -1,7 +1,7 @@
 import {Attempt, Attempts, int, isDefined, Nullable, Optional, Provider, tryCatch} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
-import type {AgentTool, JsonObject, JsonValue} from "@opendaw/studio-codex"
-import {AgentToolResult, CodexJson} from "@opendaw/studio-codex"
+import type {AgentTool, JsonObject, JsonValue} from "@/agent/AgentTool"
+import {AgentToolResult, AgentJson} from "@/agent/AgentTool"
 import type {Project} from "@opendaw/studio-core"
 import {SoundDescriptors} from "@/agent/analysis/SoundDescriptors"
 import type {AnalyzeOptions, ListenDetail} from "@/agent/analysis/ListenAnalysis"
@@ -67,7 +67,7 @@ export namespace ListenTool {
         description: "'sound' and 'swap' only: also attach every variation's audio, loudness-matched like the views (its gain "
             + "is in the answer), to compare them by ear before you commit one; one clip per variation in order, the "
             + `variation's 'audio' is its clip index; at most ${HearSeconds} s of audio per call (a 'swap' of 8 bars with 2 `
-            + `variations is 3 clips). ${AudioClip.Hearing} ${AudioClip.CodeCell}`
+            + `variations is 3 clips). ${AudioClip.Hearing}`
     }
     export const StemBudgetSeconds = 480
     export const DescribeBudgetSeconds = 240
@@ -440,13 +440,13 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
                 ? tryCatch(() => analyze({...result, stems: [unitRender]}, undefined, true, {detail: "summary", perNoteChannel: undefined}))
                 : undefined
             const stems = described?.status === "success" && Array.isArray(described.value.stems) ? described.value.stems : []
-            const sound = stems.flatMap(stem => CodexJson.isJsonObject(stem) && isDefined(stem.sound) ? [stem.sound] : []).at(0)
+            const sound = stems.flatMap(stem => AgentJson.isJsonObject(stem) && isDefined(stem.sound) ? [stem.sound] : []).at(0)
             return {...entry, analysis: analysed.status === "success" ? analysed.value : undefined, sound}
         })
         const finite = (value: Optional<JsonValue>): Optional<number> =>
             typeof value === "number" && Number.isFinite(value) ? value : undefined
         const unitStemOf = (analysis: Optional<JsonObject>): Optional<JsonObject> => (Array.isArray(analysis?.stems) ? analysis.stems : [])
-            .find((stem): stem is JsonObject => CodexJson.isJsonObject(stem) && typeof stem.label === "string" && stem.label.toLowerCase() === unitLower)
+            .find((stem): stem is JsonObject => AgentJson.isJsonObject(stem) && typeof stem.label === "string" && stem.label.toLowerCase() === unitLower)
         const unitLufsOf = (analysis: Optional<JsonObject>): Optional<number> => finite(unitStemOf(analysis)?.lufs)
         // the unit's own stem, matched to its loudness in 'current' (the mix stays as rendered)
         const reference = unitLufsOf(measured.find(entry => entry.label === MixVariations.CurrentLabel)?.analysis)
@@ -455,9 +455,9 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
                 return isDefined(lufs) && (!isDefined(min) || lufs < min) ? lufs : min
             }, undefined)
         const pickKeys = (value: Optional<JsonValue>, keys: ReadonlyArray<string>): Optional<JsonObject> =>
-            CodexJson.isJsonObject(value) ? Object.fromEntries(Object.entries(value).filter(([key]) => keys.includes(key))) : undefined
+            AgentJson.isJsonObject(value) ? Object.fromEntries(Object.entries(value).filter(([key]) => keys.includes(key))) : undefined
         const currentAnalysis = measured.find(entry => entry.label === MixVariations.CurrentLabel)?.analysis
-        const currentMixLufs = finite(CodexJson.isJsonObject(currentAnalysis?.mix) ? currentAnalysis.mix.lufs : undefined)
+        const currentMixLufs = finite(AgentJson.isJsonObject(currentAnalysis?.mix) ? currentAnalysis.mix.lufs : undefined)
         const currentSeconds = rendered.find(entry => entry.label === MixVariations.CurrentLabel && isDefined(entry.render))?.seconds
         const images: Array<string> = []
         const clips: Array<string> = []
@@ -470,7 +470,7 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
                 continue
             }
             const lufs = unitLufsOf(analysis)
-            const mixLufs = finite(CodexJson.isJsonObject(analysis.mix) ? analysis.mix.lufs : undefined)
+            const mixLufs = finite(AgentJson.isJsonObject(analysis.mix) ? analysis.mix.lufs : undefined)
             const gain = muted
                 ? isDefined(mixLufs) && isDefined(currentMixLufs) ? Math.round((currentMixLufs - mixLufs) * 10) / 10 : null
                 : isDefined(lufs) && isDefined(reference) ? Math.round((reference - lufs) * 10) / 10 : null
@@ -580,7 +580,7 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
         const compared = isDefined(reference) ? await compareReference(result, reference) : undefined
         if (isDefined(compared) && compared.isFailure()) {notes.push(compared.failureReason())}
         const density = analysed.status === "success" ? analysed.value.density : undefined
-        const partial: JsonObject = Array.isArray(effectiveStems) && CodexJson.isJsonObject(density) && !isDefined(density.note)
+        const partial: JsonObject = Array.isArray(effectiveStems) && AgentJson.isJsonObject(density) && !isDefined(density.note)
             ? {density: {...density, note: "over the rendered stems only; omit 'stems' for all"}} : {}
         const analysis: JsonValue = analysed.status === "success"
             ? {...analysed.value, ...partial, ...(isDefined(compared) && compared.isSuccess() ? {reference: compared.result()} : {})}

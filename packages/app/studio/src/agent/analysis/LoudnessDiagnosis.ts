@@ -1,5 +1,5 @@
 import {int, isDefined, Optional} from "@opendaw/lib-std"
-import type {JsonObject} from "@opendaw/studio-codex"
+import type {JsonObject} from "@/agent/AgentTool"
 import {AgentRender, AgentRenderStem} from "@/agent/listen/AgentRender"
 import type {ReductionSeries} from "@/agent/listen/DynamicsMeter"
 import {MeasureMath} from "./descriptors/dsp/MeasureMath"

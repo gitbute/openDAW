@@ -1,6 +1,6 @@
 import {int, isDefined, Optional} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
-import type {JsonObject} from "@opendaw/studio-codex"
+import type {JsonObject} from "@/agent/AgentTool"
 import type {PresetEntry} from "@opendaw/studio-core"
 import type {Sample} from "@opendaw/studio-adapters"
 import type {CommunityScript, CommunityScriptTarget} from "@/opendaw-api/CommunityIndex"

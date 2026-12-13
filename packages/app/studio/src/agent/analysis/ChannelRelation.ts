@@ -1,6 +1,6 @@
 import {int, isDefined, Nullable, Optional} from "@opendaw/lib-std"
 import {AudioMetrics, BiquadCoeff, BiquadMono} from "@opendaw/lib-dsp"
-import type {JsonObject, JsonValue} from "@opendaw/studio-codex"
+import type {JsonObject, JsonValue} from "@/agent/AgentTool"
 import {MeasureMath} from "./descriptors/dsp/MeasureMath"
 
 /** Low and high edge in Hz. */

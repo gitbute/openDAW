@@ -1,6 +1,6 @@
 import {int, isDefined, Optional} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
-import {AgentTool, AgentToolResult, JsonObject, JsonValue} from "@opendaw/studio-codex"
+import {AgentTool, AgentToolResult, JsonObject, JsonValue} from "@/agent/AgentTool"
 import {AssetCatalog, AssetKind, AssetKinds, AssetOrigin, AssetOrigins, AssetSources} from "./AssetCatalog"
 import {CardSection, CardSections, DeviceCatalog} from "./DeviceCatalog"
 import {CatalogCards} from "./CatalogCards"

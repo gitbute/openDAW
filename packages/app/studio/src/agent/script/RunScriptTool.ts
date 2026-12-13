@@ -1,5 +1,5 @@
 import {isDefined, isNull} from "@opendaw/lib-std"
-import {AgentTool, AgentToolResult, JsonObject} from "@opendaw/studio-codex"
+import {AgentTool, AgentToolResult, JsonObject} from "@/agent/AgentTool"
 import {AgentScriptRunner, ScriptRunError, ScriptRunResult} from "./AgentScriptRunner"
 
 const Description = [

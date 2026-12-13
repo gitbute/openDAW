@@ -3,7 +3,7 @@ import {AudioSinkDeviceBox, AudioUnitBox, WclapInstrumentBox} from "@opendaw/stu
 import {InstrumentFactories, ProjectSkeleton} from "@opendaw/studio-adapters"
 import {ApiImpl, InstrumentAudioUnit, ProjectImpl, ScriptHostProtocol, StockInstrumentKey} from "@opendaw/studio-scripting"
 import {Project, ProjectEnv} from "@opendaw/studio-core"
-import type {JsonObject, JsonValue} from "@opendaw/studio-codex"
+import type {JsonObject, JsonValue} from "@/agent/AgentTool"
 import type {AgentRender} from "@/agent/listen/AgentRender"
 import {AgentRenderer} from "@/agent/listen/AgentRenderer"
 import {AuditionSandbox} from "./AuditionSandbox"

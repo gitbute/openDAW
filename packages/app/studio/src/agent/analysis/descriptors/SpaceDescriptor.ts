@@ -1,5 +1,5 @@
 import {int, isDefined, Optional} from "@opendaw/lib-std"
-import type {JsonObject, JsonValue} from "@opendaw/studio-codex"
+import type {JsonObject, JsonValue} from "@/agent/AgentTool"
 import type {SoundDescriptor, SoundNote, SoundTarget} from "../SoundTarget"
 import {DecayTime} from "./dsp/DecayTime"
 import {MeasureMath} from "./dsp/MeasureMath"

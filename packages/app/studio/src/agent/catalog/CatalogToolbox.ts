@@ -1,6 +1,6 @@
 import {Option} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
-import type {AgentToolbox} from "@opendaw/studio-codex"
+import type {AgentToolbox} from "@/agent/AgentTool"
 import {TubularCartridges} from "@/ui/devices/instruments/TubularDeviceEditor/TubularCartridges"
 import {SpotlightCreate} from "@/ui/spotlight/SpotlightCreate"
 import type {StudioService} from "@/service/StudioService"

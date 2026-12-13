@@ -1,6 +1,6 @@
 import {describe, expect, it} from "vitest"
 import {Option, UUID} from "@opendaw/lib-std"
-import {JsonObject, validateCodexToolboxes} from "@opendaw/studio-codex"
+import {JsonObject} from "@/agent/AgentTool"
 import type {PresetEntry} from "@opendaw/studio-core"
 import type {Sample} from "@opendaw/studio-adapters"
 import type {CommunityScript} from "@/opendaw-api/CommunityIndex"
@@ -573,8 +573,8 @@ describe("DeviceCatalog", () => {
 describe("CatalogTools", () => {
     const tools = [CatalogTools.browse(sources), CatalogTools.deviceReference(devices, cards), CatalogTools.apiReference(reference)]
 
-    it("declares Codex compatible schemas", () => {
-        expect(() => validateCodexToolboxes([{namespace: "catalog", description: "test", tools}])).not.toThrow()
+    it("declares object schemas", () => {
+        expect(tools.every(tool => tool.inputSchema.type === "object")).toBe(true)
     })
 
     it("executes", async () => {

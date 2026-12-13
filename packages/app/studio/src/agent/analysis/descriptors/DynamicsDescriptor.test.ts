@@ -1,5 +1,5 @@
 import {describe, expect, it} from "vitest"
-import type {JsonObject} from "@opendaw/studio-codex"
+import type {JsonObject} from "@/agent/AgentTool"
 import type {SoundTarget} from "../SoundTarget"
 import {DynamicsDescriptor} from "./DynamicsDescriptor"
 

@@ -5,7 +5,6 @@ import {createElement, DomElement, Group, replaceChildren} from "@opendaw/lib-js
 import {RadioGroup} from "@/ui/components/RadioGroup.tsx"
 import {SampleBrowser} from "@/ui/browse/SampleBrowser.tsx"
 import {BrowseScope} from "@/ui/browse/BrowseScope"
-import {CodexAgentPanel} from "@/ui/browse/CodexAgentPanel"
 import {Html} from "@opendaw/lib-dom"
 import {SoundfontBrowser} from "@/ui/browse/SoundfontBrowser"
 import {TourAnchors} from "@/ui/tour/TourAnchors"
@@ -36,8 +35,6 @@ export const BrowserPanel = ({lifecycle, service}: Construct) => {
                                              service={service}
                                              background
                                              fontSize="0.75em"/>
-                case BrowseScope.Agent:
-                    return <CodexAgentPanel lifecycle={contentLifecycle} service={service}/>
                 default:
                     return <span>Unknown</span>
             }
@@ -46,8 +43,7 @@ export const BrowserPanel = ({lifecycle, service}: Construct) => {
     const tabs: HTMLElement = (
         <RadioGroup lifecycle={lifecycle} elements={[
             {value: BrowseScope.Samples, element: <span>Samples</span>},
-            {value: BrowseScope.Soundfonts, element: <span>Soundfonts</span>},
-            ...(import.meta.env.DEV ? [{value: BrowseScope.Agent, element: <span>Agent</span>}] : [])
+            {value: BrowseScope.Soundfonts, element: <span>Soundfonts</span>}
         ]} model={scope} appearance={{color: Colors.shadow, activeColor: Colors.orange}}
                     style={{fontSize: "11px", columnGap: "8px", padding: "0.5em 0.75em"}}/>
     )

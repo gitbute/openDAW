@@ -1,5 +1,5 @@
 import {Attempt, Attempts, int, isDefined, Optional} from "@opendaw/lib-std"
-import type {JsonObject, JsonValue} from "@opendaw/studio-codex"
+import type {JsonObject, JsonValue} from "@/agent/AgentTool"
 
 export type ParamValue = number | boolean | string
 

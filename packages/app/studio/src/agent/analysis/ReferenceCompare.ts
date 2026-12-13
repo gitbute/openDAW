@@ -1,6 +1,6 @@
 import {int, isDefined} from "@opendaw/lib-std"
 import {AudioMetrics} from "@opendaw/lib-dsp"
-import type {JsonObject, JsonValue} from "@opendaw/studio-codex"
+import type {JsonObject, JsonValue} from "@/agent/AgentTool"
 import {ChannelRelation} from "./ChannelRelation"
 import {MeasureMath} from "./descriptors/dsp/MeasureMath"
 

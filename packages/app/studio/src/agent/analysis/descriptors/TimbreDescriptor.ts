@@ -1,5 +1,5 @@
 import {clamp, int, isDefined, Nullable} from "@opendaw/lib-std"
-import type {JsonValue} from "@opendaw/studio-codex"
+import type {JsonValue} from "@/agent/AgentTool"
 import type {SoundDescriptor, SoundNote, SoundTarget} from "../SoundTarget"
 import {FftCache} from "./dsp/FftCache"
 import {HarmonicSpectrum} from "./dsp/HarmonicSpectrum"

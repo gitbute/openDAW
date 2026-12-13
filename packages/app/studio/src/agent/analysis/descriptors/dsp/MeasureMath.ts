@@ -1,6 +1,6 @@
 import {clamp, int, isDefined, Maybe, Nullable, Optional} from "@opendaw/lib-std"
 import {AudioMetrics, SILENCE_DB} from "@opendaw/lib-dsp"
-import type {JsonObject, JsonValue} from "@opendaw/studio-codex"
+import type {JsonObject, JsonValue} from "@/agent/AgentTool"
 import type {SoundNote} from "../../SoundTarget"
 
 /** Numeric, statistics and JSON helpers shared by the sound descriptors (and the listen views). */

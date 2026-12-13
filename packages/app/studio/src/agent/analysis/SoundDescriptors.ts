@@ -1,6 +1,6 @@
 import {tryCatch} from "@opendaw/lib-std"
 import {AudioMetrics} from "@opendaw/lib-dsp"
-import type {JsonObject} from "@opendaw/studio-codex"
+import type {JsonObject} from "@/agent/AgentTool"
 import type {SoundDescriptor, SoundNote, SoundTarget} from "./SoundTarget"
 import {NotesDescriptor} from "./descriptors/NotesDescriptor"
 import {EnvelopeDescriptor} from "./descriptors/EnvelopeDescriptor"

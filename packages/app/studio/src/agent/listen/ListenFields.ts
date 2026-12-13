@@ -1,5 +1,5 @@
 import {Attempt, Attempts, isDefined, Optional} from "@opendaw/lib-std"
-import type {JsonObject, JsonValue} from "@opendaw/studio-codex"
+import type {JsonObject, JsonValue} from "@/agent/AgentTool"
 import {PitchFlag, PitchNote} from "@/agent/analysis/descriptors/PitchDescriptor"
 import {ChannelRelation} from "@/agent/analysis/ChannelRelation"
 import {ReferenceCompare} from "@/agent/analysis/ReferenceCompare"

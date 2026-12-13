@@ -1,7 +1,7 @@
 import {int, isDefined, Optional} from "@opendaw/lib-std"
 import {AudioMetrics, FFT} from "@opendaw/lib-dsp"
-import type {JsonObject, JsonValue} from "@opendaw/studio-codex"
-import {CodexJson} from "@opendaw/studio-codex"
+import type {JsonObject, JsonValue} from "@/agent/AgentTool"
+import {AgentJson} from "@/agent/AgentTool"
 
 export type DensityStem = { readonly label: string, readonly channels: AudioMetrics.Channels, readonly onsets: ReadonlyArray<number> }
 
@@ -659,7 +659,7 @@ export namespace MixDensity {
     const numberOf = (value: Optional<JsonValue>): Optional<number> =>
         typeof value === "number" && Number.isFinite(value) ? value : undefined
 
-    const objectOf = (value: Optional<JsonValue>): Optional<JsonObject> => CodexJson.isJsonObject(value) ? value : undefined
+    const objectOf = (value: Optional<JsonValue>): Optional<JsonObject> => AgentJson.isJsonObject(value) ? value : undefined
 
     /** Change of the summarised density from `current` to `variation` (negative = less dense). */
     export const delta = (current: Optional<JsonValue>, variation: Optional<JsonValue>): Optional<JsonObject> => {

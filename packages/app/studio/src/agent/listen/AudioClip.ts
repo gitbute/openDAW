@@ -8,9 +8,6 @@ export namespace AudioClip {
     export const MaxSecondsPerCall = 90
     export const Hearing = "You hear a 24 kHz mono downmix: no stereo image, nothing above about 11 kHz, and absolute pitch "
         + "and key by ear are unreliable (intervals hold). Check stereo, air, sub and notes with listen and inspect_notes."
-    export const CodeCell = "From a code cell the result is one string: the JSON, then one data:audio URL per line. Call "
-        + "audio(line) for each line that starts with \"data:audio\" and text(line) for the rest; never pass the whole "
-        + "result to text(), otherwise you hear nothing."
     const HalfTaps = 16
     const CutoffShare = 0.92
     const TableResolution = 512

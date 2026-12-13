@@ -1,45 +1,31 @@
+import {AgentToolQueue} from "./AgentToolQueue"
 import {isDefined, Option} from "@opendaw/lib-std"
 import {
-    AgentToolQueue,
-    CodexJson,
+    AgentJson,
     type AgentTool,
     type AgentToolContent,
     type JsonObject,
     type JsonValue
-} from "@opendaw/studio-codex"
+} from "@/agent/AgentTool"
 import type {StudioService} from "@/service/StudioService"
 import {AgentToolboxes} from "@/agent/AgentToolboxes"
-import {AudioClip} from "@/agent/listen/AudioClip"
 
 // our toolset for an outside agent over upstream's MCP relay
 export class AgentMcp {
-    static readonly HearsOnly = "Only if you can hear audio input (for example GPT-6.3 Astra); otherwise measure with listen."
+    static readonly HearsOnly = "Only if you can hear audio input; otherwise measure with listen."
 
     static failure(text: string): AgentMcp.Result {return {content: [{type: "inputText", text}], isError: true}}
-
-    // the Codex code-cell wording does not apply, MCP clients get images and audio as content blocks
-    static #plain(text: string): string {return text.split(` ${AudioClip.CodeCell}`).join("")}
-
-    static #plainJson(value: JsonValue): JsonValue {
-        if (typeof value === "string") {return AgentMcp.#plain(value)}
-        if (Array.isArray(value)) {return value.map(entry => AgentMcp.#plainJson(entry))}
-        if (CodexJson.isJsonObject(value)) {
-            return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, AgentMcp.#plainJson(entry)]))
-        }
-        return value
-    }
 
     static #describe(tool: AgentTool): AgentMcp.Tool {
         const hears = tool.requires?.includes("audio") ?? false
         const options = Object.entries(tool.requiresFor ?? {})
             .flatMap(([property, inputs]) => inputs.includes("audio") ? [`'${property}'`] : [])
-        const schema = AgentMcp.#plainJson(tool.inputSchema)
         const note = hears ? ` ${AgentMcp.HearsOnly}`
             : options.length > 0 ? ` The ${options.join(", ")} option: ${AgentMcp.HearsOnly}` : ""
         return {
             name: tool.name,
-            description: `${AgentMcp.#plain(tool.description)}${note}`,
-            inputSchema: CodexJson.isJsonObject(schema) ? schema : tool.inputSchema
+            description: `${tool.description}${note}`,
+            inputSchema: tool.inputSchema
         }
     }
 
@@ -49,7 +35,7 @@ export class AgentMcp {
     constructor(service: StudioService) {this.#service = service}
 
     async agent(): Promise<AgentMcp.Agent> {
-        const instructions = await AgentToolboxes.developerInstructions(this.#service, "mcp")
+        const instructions = await AgentToolboxes.developerInstructions(this.#service)
         return {instructions, tools: this.#tools().map(tool => AgentMcp.#describe(tool))}
     }
 
@@ -59,7 +45,7 @@ export class AgentMcp {
         const tool = this.#tools().find(candidate => candidate.name === name)
         if (!isDefined(tool)) {return AgentMcp.failure(`Unknown tool ${name}`)}
         const parsed: JsonValue = JSON.parse(JSON.stringify(args ?? {}))
-        const input: JsonObject = CodexJson.isJsonObject(parsed) ? parsed : {}
+        const input: JsonObject = AgentJson.isJsonObject(parsed) ? parsed : {}
         const queue = this.#queueOf()
         const result = await queue.schedule(queue.isConcurrent(tool, input), () => AgentToolQueue.run(tool, input))
         return {content: result.content, isError: !result.ok}

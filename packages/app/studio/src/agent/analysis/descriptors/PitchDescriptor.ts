@@ -1,7 +1,7 @@
 import {clamp, int, isDefined, Nullable, Optional} from "@opendaw/lib-std"
 import {hzToMidi, midiToHz} from "@opendaw/lib-dsp"
 import {NoteNames} from "@/agent/NoteNames"
-import type {JsonValue} from "@opendaw/studio-codex"
+import type {JsonValue} from "@/agent/AgentTool"
 import type {SoundDescriptor, SoundNote, SoundTarget} from "../SoundTarget"
 import {MeasureMath} from "./dsp/MeasureMath"
 import {ModulationRate} from "./dsp/ModulationRate"

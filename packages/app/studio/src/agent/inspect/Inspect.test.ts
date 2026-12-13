@@ -17,7 +17,7 @@ import {
 } from "@opendaw/studio-boxes"
 import {WclapPresetMemory} from "@/agent/catalog/WclapPresetMemory"
 import {AudioSendRouting, AudioUnitType, Colors} from "@opendaw/studio-enums"
-import type {AgentToolResult, JsonObject} from "@opendaw/studio-codex"
+import type {AgentToolResult, JsonObject} from "@/agent/AgentTool"
 
 if (!isDefined(Reflect.get(globalThis, "AudioWorkletNode"))) {
     Reflect.set(globalThis, "AudioWorkletNode", class {})
