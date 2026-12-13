@@ -224,10 +224,11 @@ export default defineConfig(({command}) => {
             {
                 name: "spa",
                 configureServer(server) {
+                    const routes = ["/manuals", "/@vite/", ...Object.keys(server.config.server.proxy ?? {})]
                     server.middlewares.use((req, res, next) => {
-                        const url: string | undefined = req.url
-                        if (url !== undefined && (url.startsWith("/manuals") || url.startsWith("/agent/"))) {return next()}
-                        if (url !== undefined && url.indexOf(".") === -1 && !url.startsWith("/@vite/")) {
+                        const url = req.url ?? ""
+                        if (url.length === 0 || routes.some(prefix => url.startsWith(prefix))) {return next()}
+                        if (!url.includes(".")) {
                             if (url === "/overlay-preview") {
                                 const previewPath = resolve(__dirname, "overlay-preview.html")
                                 res.end(readFileSync(previewPath))
