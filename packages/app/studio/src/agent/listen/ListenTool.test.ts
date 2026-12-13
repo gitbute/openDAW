@@ -413,7 +413,20 @@ describe("listen tool", () => {
         expect(withSound[1].unit).toBeUndefined()
         const failing = await auditionTool(createDeps({buildVariation: async () => {throw new Error("'Bass' is no instrument unit")}}))
             .execute({swap: {unit: "Bass", variations: [{label: "x", device: "Nano"}]}})
+        expect(failing.ok).toBe(true)
         expect((payloadOf(failing).variations as ReadonlyArray<JsonObject>)[1]).toEqual({label: "x", error: "Setup failed: 'Bass' is no instrument unit"})
+    })
+    it("flags a swap when none of the renders succeed and keeps the error details", async () => {
+        const tool = auditionTool(createDeps({
+            buildVariation: async () => {throw new Error("missing device")},
+            render: async () => {throw new Error("offline")}
+        }))
+        const result = await tool.execute({swap: {unit: "Bass", variations: [{label: "nano", device: "Nano"}]}})
+        expect(result.ok).toBe(false)
+        expect(payloadOf(result).variations).toMatchObject([
+            {label: "current", error: "Render failed: offline"},
+            {label: "nano", error: "Setup failed: missing device"}
+        ])
     })
     it("runs the removal test: the mix without the unit, matched on mix loudness, with the density change", async () => {
         const muted: Array<string> = []

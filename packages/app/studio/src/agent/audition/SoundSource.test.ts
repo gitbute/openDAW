@@ -265,6 +265,7 @@ describe("audition rendering", () => {
         expect(nanos).toEqual([{sample: uuid, fixed: true, oneShot: true}])
         expect(variationsOf(result)[0].hints).toBeUndefined()
         const unknown = await tool.execute({sound: {device: "sample:nope"}})
+        expect(unknown.ok).toBe(false)
         expect(String(variationsOf(unknown)[0].error)).toMatch(/Unknown sample 'sample:nope'/)
         expect(AuditionSpec.parseArguments({sound: {device: `sample:${uuid}`, preset: "x"}}).failureReason()).toMatch(/takes no 'preset'/)
     })

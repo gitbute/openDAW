@@ -235,11 +235,8 @@ export namespace SoundSource {
         const startTime = performance.now()
         const outcomes = await Promise.all(request.variations.map(variation => renderVariation(deps, variation, request)))
         const renderSeconds = (performance.now() - startTime) / 1000
-        const measured = outcomes.map(outcome => {
-            const attempt = tryCatch(() => measure(outcome))
-            return attempt.status === "success" ? attempt.value : Option.None
-        })
-        const reference = referenceOf(measured.flatMap(entry => entry.mapOr(value => [value], [])))
+        const measured = outcomes.map(outcome => tryCatch(() => measure(outcome)))
+        const reference = referenceOf(measured.flatMap(entry => entry.status === "success" ? entry.value.mapOr(value => [value], []) : []))
         const images: Array<string> = []
         const clips: Array<string> = []
         const clipSeconds: Array<number> = []
@@ -248,7 +245,12 @@ export namespace SoundSource {
         const variations: Array<JsonValue> = []
         let focusInfo: Optional<JsonObject> = undefined
         for (const [index, outcome] of outcomes.entries()) {
-            const optEntry = measured[index]
+            const attempt = measured[index]
+            if (attempt.status === "failure") {
+                variations.push(failed({...outcome, error: "Analysis failed: " + AgentJson.errorMessage(attempt.error)}))
+                continue
+            }
+            const optEntry = attempt.value
             if (optEntry.isEmpty()) {
                 variations.push(failed(outcome))
                 continue
@@ -316,6 +318,8 @@ export namespace SoundSource {
             renderSeconds: Math.round(renderSeconds * 100) / 100,
             ...(notes.length > 0 ? {notes} : {})
         }
-        return AgentToolResult.withAudio(AgentToolResult.withImages(AgentToolResult.json(ListenFields.withLegends(payload)), images), clips)
+        const result = AgentToolResult.json(ListenFields.withLegends(payload))
+        if (measured.every(entry => entry.status === "failure" || entry.value.isEmpty())) {return {...result, ok: false}}
+        return AgentToolResult.withAudio(AgentToolResult.withImages(result, images), clips)
     }
 }

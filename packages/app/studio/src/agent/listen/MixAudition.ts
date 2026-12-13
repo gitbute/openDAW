@@ -180,8 +180,9 @@ export namespace MixAudition {
                 variations: summaries,
                 ...(notes.length > 0 ? {notes} : {})
             }
-            return AgentToolResult.withAudio(AgentToolResult.withImages(
-                AgentToolResult.json(ListenFields.withLegends(ListenFields.applyVariations(payload, fields))), images), clips)
+            const result = AgentToolResult.json(ListenFields.withLegends(ListenFields.applyVariations(payload, fields)))
+            if (measured.every(entry => !isDefined(entry.analysis))) {return {...result, ok: false}}
+            return AgentToolResult.withAudio(AgentToolResult.withImages(result, images), clips)
         }
     }
 }
