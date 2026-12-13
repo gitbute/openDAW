@@ -4,7 +4,7 @@ import {AgentScriptRunner, ScriptRunError, ScriptRunResult} from "./AgentScriptR
 
 const Description = "Type-checked TypeScript. const project = await openDAW.getProject() gets a copy. Top-level await and return work. "
     + "apply commits in one undo step. Use a fresh editId per commit. Identical retries reuse the last 64 receipts in the open project. "
-    + "After reload inspect before retrying. A pending plugin is already added. See reference() for API topics."
+    + "After reload inspect before retrying. A pending plugin is already added. See reference() for API topics. For a new style brief, hear a reference or ask for a YouTube link before composing."
 
 const InputSchema: JsonObject = {
     type: "object",
