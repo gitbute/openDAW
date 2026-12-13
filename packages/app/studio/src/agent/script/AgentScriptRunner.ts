@@ -2,14 +2,14 @@ import {int, isDefined, isNull, Nullable, Option, Optional, Procedure, Terminabl
 import {Promises} from "@opendaw/lib-runtime"
 import type {UpdateTask} from "@opendaw/lib-box"
 import type {BoxIO} from "@opendaw/studio-boxes"
-import type {JsonObject, JsonValue} from "@/agent/AgentTool"
+import type {JsonObject, JsonValue, ToolProgress} from "@/agent/AgentTool"
 import type {AgentScriptOutcome, ScriptExecutionContext} from "@opendaw/studio-scripting"
 import type {ScriptCompilation} from "@/script/ScriptCompiler"
 import type {ScriptDiagnostic} from "@/script/ScriptDiagnostics"
 import {ScriptEdits} from "@/script/ScriptEdits"
 import {ScriptExcerpt} from "@/script/ScriptExcerpt"
 
-export type ScriptRunRequest = { code: string, apply: boolean, editId?: string, committed?: Procedure<ScriptRunResult> }
+export type ScriptRunRequest = { code: string, apply: boolean, editId?: string, progress?: ToolProgress, committed?: Procedure<ScriptRunResult> }
 
 export type ScriptRunStage = "typecheck" | "runtime" | "apply" | "done"
 
@@ -104,7 +104,7 @@ export class AgentScriptRunner implements Terminable {
 
     terminate(): void {this.#environment.terminate()}
 
-    async #run({code, apply, editId, committed}: ScriptRunRequest, signal?: AbortSignal): Promise<ScriptRunResult> {
+    async #run({code, apply, editId, committed, progress}: ScriptRunRequest, signal?: AbortSignal): Promise<ScriptRunResult> {
         signal?.throwIfAborted()
         const original = this.#environment.target().map(target => target.boxGraph).unwrapOrNull()
         const receipt = apply && isDefined(editId) && !isNull(original) ? this.#receipts.get(original)?.get(editId) : undefined
@@ -114,6 +114,7 @@ export class AgentScriptRunner implements Terminable {
             committed?.(result)
             return result
         }
+        progress?.("compile")
         const compiled = await Promises.tryCatch(untilAbort(this.#environment.compile(code, signal), signal))
         signal?.throwIfAborted()
         if (compiled.status === "rejected") {return failure("typecheck", `Could not type-check: ${messageOf(compiled.error)}`)}
@@ -128,6 +129,7 @@ export class AgentScriptRunner implements Terminable {
         const watch = this.#environment.target().map(({boxGraph}) => new ScriptEdits.Watch(boxGraph)).unwrapOrUndefined()
         const execution = Promise.resolve().then(() => {
             signal?.throwIfAborted()
+            progress?.("execute")
             return this.#environment.execute(js, this.#environment.context(), signal)
         })
         const executed = await Promises.tryCatch(untilAbort(execution, signal).finally(() => watch?.terminate()))
@@ -151,6 +153,7 @@ export class AgentScriptRunner implements Terminable {
         if (target.isEmpty()) {return refuse("No project is open, nothing was applied")}
         signal?.throwIfAborted()
         if (original !== target.unwrap().boxGraph) {return refuse("The open project changed, nothing was applied")}
+        progress?.("apply")
         const applied = tryCatch(() => ScriptEdits.apply(target.unwrap(), edits.updates, edits.checksum, watch))
         if (applied.status === "failure") {return refuse(applyFailure(applied.error))}
         if (!applied.value) {

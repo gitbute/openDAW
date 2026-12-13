@@ -4,6 +4,7 @@ import {
 } from "@opendaw/lib-std"
 import {Browser} from "@opendaw/lib-dom"
 import type {StudioService} from "@/service/StudioService"
+import type {ToolProgress} from "@/agent/AgentTool"
 import {AgentMcp} from "@/agent/AgentMcp"
 
 export type AgentConnectionState = "off" | "waiting" | "connected"
@@ -41,7 +42,7 @@ export class AgentConnection {
     // a self-hosted dev server runs its own relay: tabs through its /agent proxy, agents over plain HTTP on port 8791
     static readonly ServerUrl = import.meta.env.SELF_HOSTED ? `wss://${window.location.host}/agent/studio`
         : Browser.isLocalHost() ? "ws://127.0.0.1:8791/agent/studio" : "wss://live.opendaw.studio/agent/studio"
-    static readonly ServerMcpUrl = import.meta.env.SELF_HOSTED ? `http://${window.location.hostname}:8791/agent/mcp`
+    static readonly ServerMcpUrl = import.meta.env.SELF_HOSTED ? `http://${window.location.hostname === "localhost" ? "127.0.0.1" : window.location.hostname}:8791/agent/mcp`
         : Browser.isLocalHost() ? "http://127.0.0.1:8791/agent/mcp" : "https://live.opendaw.studio/agent/mcp"
     static readonly TokenKey = "agent-relay-token"
     static readonly ModeKey = "agent-relay-mode"
@@ -131,7 +132,12 @@ export class AgentConnection {
             if (!isToolCall(request)) {return}
             const controller = new AbortController()
             calls.set(request.id, controller)
-            const result = await this.#mcp.call(request.name, request.arguments, controller.signal)
+            const progress: ToolProgress = phase => {
+                if (controller.signal.aborted || socket.readyState !== WebSocket.OPEN) {return}
+                socket.send(JSON.stringify({type: "tool-stage", id: request.id, phase, hidden: document.hidden}))
+            }
+            progress("received")
+            const result = await this.#mcp.call(request.name, request.arguments, controller.signal, progress)
                 .catch(error => AgentMcp.failure(String(error)))
             calls.delete(request.id)
             if (controller.signal.aborted || socket.readyState !== WebSocket.OPEN) {return}

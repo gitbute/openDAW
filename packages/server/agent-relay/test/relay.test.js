@@ -82,6 +82,28 @@ describe("agent relay", () => {
         studio.socket.close()
     })
 
+    it("correlates the last browser stage with the timeout without logging payloads", async context => {
+        const events = []
+        const isolated = await startRelay({callTimeout: 300, trace: event => events.push(event)})
+        context.after(() => isolated.relay.close())
+        const studio = await connectStudio(isolated.port, {answer: false})
+        studio.socket.on("message", data => {
+            const {kind, id} = JSON.parse(String(data))
+            if (kind !== "tool") {return}
+            for (const phase of ["received", "running"]) {
+                studio.socket.send(JSON.stringify({type: "tool-stage", id, phase, hidden: true}))
+            }
+        })
+        const result = await call(isolated.port, studio.token, "private-script")
+        assert.match(result.body.result.content[0].text, /last stage: running/)
+        assert.deepEqual(events.map(event => event.phase), ["request", "received", "running", "timeout"])
+        assert.equal(events[1].hidden, true)
+        assert.ok(events.every(event => event.id === studio.calls[0].id && event.ms >= 0))
+        assert.ok(!JSON.stringify(events).includes(studio.token))
+        assert.ok(!JSON.stringify(events).includes("private-script"))
+        studio.socket.close()
+    })
+
     it("rejects missing and unknown tokens", async () => {
         assert.equal((await call(port, null, "x", {"X-Forwarded-For": "10.0.0.1"})).status, 401)
         assert.equal((await call(port, "made-up-token", "x", {"X-Forwarded-For": "10.0.0.1"})).status, 401)
@@ -114,7 +136,7 @@ describe("agent relay", () => {
         const studio = await connectStudio(port, {answer: false})
         await wait(50)
         const silent = await call(port, studio.token, "x")
-        assert.equal(silent.body.result.content[0].text, "The studio did not answer in time.")
+        assert.match(silent.body.result.content[0].text, /did not answer in time.*last stage: sent/)
         const pending = call(port, studio.token, "y")
         await wait(50)
         studio.socket.close()

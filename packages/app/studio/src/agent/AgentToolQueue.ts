@@ -1,5 +1,5 @@
 import {isDefined} from "@opendaw/lib-std"
-import {AgentToolResult, type AgentTool, AgentJson, type JsonObject} from "./AgentTool"
+import {AgentToolResult, type AgentTool, AgentJson, type JsonObject, type ToolProgress} from "./AgentTool"
 
 export class AgentToolQueue {
     readonly tools: ReadonlyArray<AgentTool>
@@ -8,7 +8,7 @@ export class AgentToolQueue {
 
     constructor(tools: ReadonlyArray<AgentTool>) {this.tools = tools}
 
-    async dispatch(tool: AgentTool, args: JsonObject, signal: AbortSignal): Promise<AgentToolResult> {
+    async dispatch(tool: AgentTool, args: JsonObject, signal: AbortSignal, progress?: ToolProgress): Promise<AgentToolResult> {
         const resource = typeof tool.resource === "function" ? tool.resource(args) : tool.resource
         const active = resource === "sandbox" ? this.#sandbox : this.#project
         const capacity = resource === "sandbox" ? 2 : 1
@@ -25,7 +25,11 @@ export class AgentToolQueue {
             }
             const task = Promise.resolve().then(() => {
                 signal.throwIfAborted()
-                return tool.execute(args, signal, outcome => {state.committed = outcome})
+                progress?.("running")
+                return tool.execute(args, signal, outcome => {
+                    state.committed = outcome
+                    progress?.("committed")
+                }, progress)
             }).catch(error => state.committed ?? AgentToolResult.failure(AgentJson.errorMessage(error)))
             const result = Promise.race([task, stopped])
             if (isDefined(resource)) {

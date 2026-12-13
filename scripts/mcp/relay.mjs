@@ -83,6 +83,8 @@ server.on("connection", socket => {
             agentWaiters.forEach(done => done())
             agentWaiters = []
             toolsChanged()
+        } else if (message.type === "tool-stage") {
+            pending.get(message.id)?.stage(message)
         } else if (message.type === "tool-result") {
             const call = pending.get(message.id)
             pending.delete(message.id)
@@ -105,6 +107,9 @@ const callTool = ({name, arguments: args}, requestId) => new Promise(resolve => 
     }
     const id = ++nextId
     const socket = studio
+    const started = Date.now()
+    const report = phase => log(JSON.stringify({id, tool: name, phase, ms: Date.now() - started}))
+    report("request")
     const cancel = message => {
         if (!pending.has(id)) {return}
         pending.delete(id)
@@ -114,9 +119,10 @@ const callTool = ({name, arguments: args}, requestId) => new Promise(resolve => 
     const timer = setTimeout(() => cancel("The studio did not answer in time."), 60_000)
     const finish = result => {
         clearTimeout(timer)
+        report(result.isError ? "error" : "ok")
         resolve(result)
     }
-    pending.set(id, {requestId, finish, cancel})
+    pending.set(id, {requestId, finish, cancel, stage: message => report(message.phase)})
     studio.send(JSON.stringify({id, kind: "tool", name, arguments: args ?? {}}))
 })
 const handle = async ({id, method, params}) => {

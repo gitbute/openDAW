@@ -1,6 +1,6 @@
 import {Attempt, Attempts, int, isDefined, Optional, Provider, tryCatch} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
-import type {AgentTool, JsonObject} from "@/agent/AgentTool"
+import type {AgentTool, JsonObject, ToolProgress} from "@/agent/AgentTool"
 import {AgentToolResult, AgentJson} from "@/agent/AgentTool"
 import type {Project} from "@opendaw/studio-core"
 import {SoundDescriptors} from "@/agent/analysis/SoundDescriptors"
@@ -58,7 +58,7 @@ export namespace AudioTools {
             return compared.status === "success" ? Attempts.ok(compared.value) : Attempts.err(`Reference comparison failed: ${ListenTool.describeError(compared.error)}`)
         }
         const listenProject = async (listened: ProjectListen, focus: Optional<ListenFocus>, viewKeys: ReadonlyArray<string>,
-                                     detail: ListenDetail, hear: boolean, signal?: AbortSignal): Promise<AgentToolResult> => {
+                                     detail: ListenDetail, hear: boolean, signal?: AbortSignal, progress?: ToolProgress): Promise<AgentToolResult> => {
             signal?.throwIfAborted()
             const {bars: requestedBars, stems: listedStems, viewOf, relate, band, reference, swap, fields} = listened
             const viewStems = [...viewOf.filter(label => label.toLowerCase() !== ListenTool.MixTarget), ...ListenTool.relateStems(relate)]
@@ -89,9 +89,11 @@ export namespace AudioTools {
             const budgetNote = !mixOnly && !isDefined(stems) && !withinBudget
                 ? [`Stems skipped: ${stemTotal} stems x ${Math.round(seconds)} s exceeds ${ListenTool.StemBudgetSeconds} stem-seconds; pass fewer bars or a list of stem labels.`] : []
             const dynamics = !isDefined(fields) || fields.includes("dynamics") || fields.includes("diagnosis")
+            progress?.("render")
             const rendered = await Promises.tryCatch(render(source, {bars, stems: effectiveStems, dynamics}, signal))
             if (rendered.status === "rejected") {return AgentToolResult.failure(`Render failed: ${ListenTool.describeError(rendered.error)}`)}
             signal?.throwIfAborted()
+            progress?.("rendered")
             const result = rendered.value
             const noteChannel = viewStems.at(0) ?? (Array.isArray(listedStems) ? listedStems.at(0) : undefined) ?? ListenTool.MixTarget
             const noteSource = focus?.kind === "note" ? ListenTool.viewTarget(result, noteChannel) : undefined
@@ -168,23 +170,23 @@ export namespace AudioTools {
             const answer = ListenFields.withLegends(ListenFields.apply(payload, selected))
             return AgentToolResult.withImages(AgentToolResult.json(answer), images)
         }
-        const listen = ({source, focus, views: viewKeys, detail, hear}: ListenArguments, signal?: AbortSignal): Promise<AgentToolResult> => {
+        const listen = ({source, focus, views: viewKeys, detail, hear}: ListenArguments, signal?: AbortSignal, progress?: ToolProgress): Promise<AgentToolResult> => {
             if (source.kind === "sound") {
                 if (!isDefined(sandbox)) {return Promise.resolve(AgentToolResult.failure("Listening to a 'sound' is not available here"))}
                 return SoundSource.listen({...sandbox, signal}, source.request, {views: viewsOf(viewKeys), focus, supportsImages: supportsImages(), detail, audio: hear})
             }
-            return listenProject(source, focus, viewKeys, detail, hear, signal)
+            return listenProject(source, focus, viewKeys, detail, hear, signal, progress)
         }
         const audition = name === "audition"
         const inputSchema = ListenTool.inputSchema(audition, views)
         return {
             name, inputSchema,
             description: audition
-                ? "Compare isolated sound variations OR swap one unit in a copy of the mix. Returns measurements by default. No edits."
+                ? "Compare isolated sound variations OR swap one unit in a copy of the mix. Omit fields for sound. Returns measurements by default. No edits."
                 : "Measure the mix, stems, masking, density or channel interaction. Select fields or request full detail. No edits.",
             ...(audition ? {requiresFor: {hear: ["audio"] as const}} : {}),
             resource: args => ListenTool.usesSound(args) ? "sandbox" : "project",
-            execute: async (args: JsonObject, signal?: AbortSignal): Promise<AgentToolResult> => {
+            execute: async (args, signal, _committed, progress): Promise<AgentToolResult> => {
                 if (audition && !isDefined(args.sound) && !isDefined(args.swap)) {
                     return AgentToolResult.failure("Specify sound or swap. Use analyze for the project.")
                 }
@@ -193,7 +195,7 @@ export namespace AudioTools {
                 if (isDefined(unknown)) {return AgentToolResult.failure(`Unknown ${name} option '${unknown}'`)}
                 return ListenTool.parseArguments(args, views.map(({key}) => key)).match({
                     err: message => Promise.resolve(AgentToolResult.failure(message)),
-                    ok: parsed => listen(parsed, signal)
+                    ok: parsed => listen(parsed, signal, progress)
                 })
             }
         }

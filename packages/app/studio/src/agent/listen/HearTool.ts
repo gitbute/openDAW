@@ -1,7 +1,7 @@
 import {Attempt, Attempts, int, isDefined, Optional, Provider, tryCatch} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
 import {AudioMetrics, dbToGain} from "@opendaw/lib-dsp"
-import type {AgentTool, JsonObject, JsonValue} from "@/agent/AgentTool"
+import type {AgentTool, JsonObject, JsonValue, ToolProgress} from "@/agent/AgentTool"
 import {AgentToolResult, AgentJson} from "@/agent/AgentTool"
 import type {Project} from "@opendaw/studio-core"
 import type {ReferenceAudio} from "@/agent/analysis/ReferenceCompare"
@@ -174,7 +174,7 @@ export namespace HearTool {
         return Attempts.ok({label: audio.name, channels: audio.channels.map(channel => channel.subarray(start, end)), sampleRate: audio.sampleRate})
     }
 
-    export const run = async (deps: HearToolDeps, request: HearRequest, signal?: AbortSignal): Promise<AgentToolResult> => {
+    export const run = async (deps: HearToolDeps, request: HearRequest, signal?: AbortSignal, progress?: ToolProgress): Promise<AgentToolResult> => {
         const {bars, beats, stems, without, reference, referenceAt} = request
         const render = deps.render ?? ((source: Project, renderRequest: AgentRenderRequest) => AgentRenderer.render(source, renderRequest, signal))
         const resolveSpan = deps.resolveSpan ?? ((source: Project, range: Optional<BarRange>) =>
@@ -204,10 +204,12 @@ export namespace HearTool {
         const built = without.length > 0 ? tryCatch(() => buildWithout(source, without)) : undefined
         if (built?.status === "failure") {return AgentToolResult.failure(AgentJson.errorMessage(built.error))}
         const target = built?.status === "success" ? built.value : source
+        progress?.("render")
         const rendered = await Promises.tryCatch(render(target,
             {bars: {from: span.bars.from - preRoll, to: span.bars.to}, stems: stems.length > 0 ? stems : "none", dynamics: false}))
         if (target !== source) {target.terminate()}
         if (rendered.status === "rejected") {return AgentToolResult.failure(`Render failed: ${AgentJson.errorMessage(rendered.error)}`)}
+        progress?.("rendered")
         const full = rendered.value
         const framesPerBeat = beatSeconds * full.sampleRate
         const startFrame = (full.barStartFrames[preRoll] ?? 0) + (isDefined(beats) ? Math.round(beats.start * framesPerBeat) : 0)
@@ -252,8 +254,8 @@ export const createHearTool = (deps: HearToolDeps): AgentTool => ({
     inputSchema: HearTool.inputSchema,
     resource: "project",
     requires: ["audio"],
-    execute: (args: JsonObject, signal?: AbortSignal): Promise<AgentToolResult> => HearTool.parseArguments(args).match({
+    execute: (args, signal, _committed, progress): Promise<AgentToolResult> => HearTool.parseArguments(args).match({
         err: (message: string) => Promise.resolve(AgentToolResult.failure(message)),
-        ok: (request: HearRequest) => HearTool.run(deps, request, signal)
+        ok: (request: HearRequest) => HearTool.run(deps, request, signal, progress)
     })
 })

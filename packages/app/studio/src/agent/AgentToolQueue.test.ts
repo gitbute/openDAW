@@ -42,12 +42,14 @@ describe("AgentToolQueue", () => {
     it("reports an applied edit even if enrichment times out", async () => {
         const queue = new AgentToolQueue([])
         const controller = new AbortController()
+        const stages: Array<string> = []
         const receipt = AgentToolResult.json({applied: true})
         const result = await queue.dispatch({...project, execute: async (_args, _signal, committed) => {
             committed?.(receipt)
             controller.abort()
             return AgentToolResult.failure("late")
-        }}, {}, controller.signal)
+        }}, {}, controller.signal, stage => stages.push(stage))
+        expect(stages).toEqual(["running", "committed"])
         expect(result).toEqual(receipt)
     })
 })

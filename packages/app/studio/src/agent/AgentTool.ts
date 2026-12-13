@@ -19,6 +19,8 @@ export type AgentToolResult = {
     readonly content: ReadonlyArray<AgentToolContent>
 }
 
+export type ToolProgress = Procedure<"received" | "running" | "committed" | "compile" | "execute" | "apply" | "render" | "rendered">
+
 export type ToolResource = "project" | "sandbox"
 
 export interface AgentTool {
@@ -28,7 +30,7 @@ export interface AgentTool {
     readonly resource?: ToolResource | Func<JsonObject, ToolResource>
     readonly requires?: ReadonlyArray<"text" | "image" | "audio">
     readonly requiresFor?: Readonly<Record<string, ReadonlyArray<"text" | "image" | "audio">>>
-    execute(args: JsonObject, signal?: AbortSignal, committed?: Procedure<AgentToolResult>): Promise<AgentToolResult>
+    execute(args: JsonObject, signal?: AbortSignal, committed?: Procedure<AgentToolResult>, progress?: ToolProgress): Promise<AgentToolResult>
 }
 
 export namespace AgentToolResult {

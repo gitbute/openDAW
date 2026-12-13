@@ -4,6 +4,7 @@ import {
     AgentJson,
     type AgentTool,
     type AgentToolContent,
+    type ToolProgress,
     type JsonObject
 } from "@/agent/AgentTool"
 import type {StudioService} from "@/service/StudioService"
@@ -45,7 +46,7 @@ export class AgentMcp {
             ? `${instructions}\n${AgentRoom.Instructions}` : instructions, tools}
     }
 
-    async call(name: string, args: unknown, outer?: AbortSignal): Promise<AgentMcp.Result> {
+    async call(name: string, args: unknown, outer?: AbortSignal, progress?: ToolProgress): Promise<AgentMcp.Result> {
         const tool = this.#tools().find(candidate => candidate.name === name)
         if (!isDefined(tool)) {return AgentMcp.failure(`Unknown tool ${name}`)}
         const input: JsonObject = AgentJson.isJsonObject(args) ? args : {}
@@ -56,7 +57,7 @@ export class AgentMcp {
             if (original !== this.#service.optProject.unwrapOrNull()) {changed.abort(new Error("The open project changed"))}
         })
         const signal = AbortSignal.any(isDefined(outer) ? [outer, limit, changed.signal] : [limit, changed.signal])
-        const result = await this.#queueOf().dispatch(tool, input, signal).finally(() => watch.terminate())
+        const result = await this.#queueOf().dispatch(tool, input, signal, progress).finally(() => watch.terminate())
         if (outer?.aborted || this.#service.chatService.isEmpty()) {return {content: result.content, isError: !result.ok}}
         const content = this.#roomOf().digest()
             .mapOr(text => [...result.content, {type: "inputText" as const, text}], result.content)

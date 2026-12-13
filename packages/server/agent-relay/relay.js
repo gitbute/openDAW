@@ -27,6 +27,23 @@ const contentOf = message => Array.isArray(message.content)
     : [{type: "text", text: String(message.text ?? "")}]
 const textResult = (text, isError) => ({content: [{type: "text", text}], isError})
 
+const resultInfo = (tool, result) => {
+    const text = result.content[0]?.text ?? ""
+    if (tool === "chat") {return {}}
+    if (tool === "edit" && text.startsWith("{")) {
+        const stage = /"stage":"(typecheck|runtime|apply|done)"/.exec(text)?.[1]
+        return {stage}
+    }
+    if (result.isError) {
+        return {reason: text.split("\n", 1)[0].replace(/Bearer\s+\S+|https?:\/\/\S+/gi, "[redacted]").slice(0, 240)}
+    }
+    if (tool === "browse" && text.includes('"unavailable"')) {
+        const unavailable = /"unavailable":"([^"]{1,200})"/.exec(text)?.[1]
+        return {unavailable}
+    }
+    return {}
+}
+
 const ReplacedCode = 4000
 const fallbackInstructions = "These tools reach an openDAW studio in the browser. If no tools are listed or the studio is not " +
     "connected, ask the user to open openDAW and connect the agent: openDAW menu > Connect Agent."
@@ -37,7 +54,7 @@ export const createRelay = ({
                                 host = "127.0.0.1", port = 8790, tokenFile = null, origins,
                                 tokenTtl = 30 * 24 * 60 * 60 * 1000, callTimeout = 60_000, maxPending = 8,
                                 maxBody = 1024 * 1024, maxMessage = 4 * 1024 * 1024, helloTimeout = 10_000, now = Date.now,
-                                failureLimit = 10, failureWindow = 60_000, blockDuration = 10 * 60_000, log = () => {}
+                                failureLimit = 10, failureWindow = 60_000, blockDuration = 10 * 60_000, log = () => {}, trace = () => {}
                             }) => {
     const tokens = new TokenStore({file: tokenFile, ttl: tokenTtl, now})
     const limiter = new RateLimit({limit: failureLimit, window: failureWindow, block: blockDuration, now})
@@ -52,7 +69,7 @@ export const createRelay = ({
     const closeStudio = (studio, code, reason) => {
         studio.pending.forEach(({resolve, timer}) => {
             clearTimeout(timer)
-            resolve(textResult("The studio disconnected.", true))
+            resolve(textResult("The studio disconnected.", true), "disconnected")
         })
         studio.pending.clear()
         studio.socket.close(code, reason)
@@ -102,12 +119,14 @@ export const createRelay = ({
                 studio.hash = hash
                 studios.set(hash, studio)
                 sendToken(socket, hash, token)
+            } else if (message.type === "tool-stage") {
+                studio.pending.get(message.id)?.stage(message)
             } else if (message.type === "tool-result") {
                 const call = studio.pending.get(message.id)
                 if (call === undefined) {return}
                 studio.pending.delete(message.id)
                 clearTimeout(call.timer)
-                call.resolve({content: contentOf(message), isError: message.isError === true})
+                call.resolve({content: contentOf(message), isError: message.isError === true}, message.isError ? "error" : "ok")
             }
         })
         socket.on("close", () => {
@@ -116,32 +135,48 @@ export const createRelay = ({
             if (studios.get(studio.hash) === studio) {studios.delete(studio.hash)}
             studio.pending.forEach(({resolve, timer}) => {
                 clearTimeout(timer)
-                resolve(textResult("The studio disconnected.", true))
+                resolve(textResult("The studio disconnected.", true), "disconnected")
             })
             studio.pending.clear()
             log("studio disconnected")
         })
     })
     const callStudio = (hash, name, args, abandoned, requestId) => new Promise(resolve => {
+        const id = ++nextId
+        const started = now()
+        const tool = typeof name === "string" ? name.slice(0, 48) : "unknown"
+        const event = (phase, extra = {}) => trace({id, tool, phase, ms: now() - started, ...extra})
         const studio = studios.get(hash)
+        const detail = tool === "browse" ? args?.kind : tool === "reference" ? args?.topic ?? args?.device : undefined
+        event("request", {rpc: typeof requestId === "number" ? requestId : undefined,
+            detail: typeof detail === "string" ? detail.slice(0, 64) : undefined, pending: studio?.pending.size})
+        const finish = (result, phase) => {
+            event(phase, resultInfo(tool, result))
+            resolve(result)
+        }
         if (studio === undefined) {
-            resolve(textResult(notConnected, true))
+            finish(textResult(notConnected, true), "offline")
             return
         }
         if (studio.pending.size >= maxPending) {
-            resolve(textResult("Too many calls at once, wait for the running ones.", true))
+            finish(textResult("Too many calls at once, wait for the running ones.", true), "busy")
             return
         }
-        const id = ++nextId
-        const cancel = message => {
+        let last = "sent"
+        const stage = ({phase, hidden}) => {
+            if (!["received", "running", "committed", "render", "rendered", "compile", "execute", "apply"].includes(phase)) {return}
+            last = phase
+            event(phase, {hidden: hidden === true})
+        }
+        const cancel = (message, phase = "cancelled") => {
             if (!studio.pending.delete(id)) {return}
             clearTimeout(timer)
-            resolve(textResult(message, true))
+            finish(textResult(message, true), phase)
             if (studio.socket.readyState === studio.socket.OPEN) {studio.socket.send(JSON.stringify({type: "cancel", id}))}
         }
-        const timer = setTimeout(() => cancel("The studio did not answer in time."), callTimeout)
-        studio.pending.set(id, {resolve, timer, requestId, cancel})
-        abandoned?.addEventListener("abort", () => cancel("The agent stopped waiting."), {once: true})
+        const timer = setTimeout(() => cancel(`The studio did not answer in time. Call #${id}, last stage: ${last}.`, "timeout"), callTimeout)
+        studio.pending.set(id, {resolve: finish, timer, requestId, cancel, stage})
+        abandoned?.addEventListener("abort", () => cancel("The agent stopped waiting.", "abandoned"), {once: true})
         studio.socket.send(JSON.stringify({id, kind: "tool", name, arguments: args ?? {}}))
     })
     const handleRpc = async (hash, {id, method, params}, abandoned) => {

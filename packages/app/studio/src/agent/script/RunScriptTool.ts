@@ -4,7 +4,7 @@ import {AgentScriptRunner, ScriptRunError, ScriptRunResult} from "./AgentScriptR
 
 const Description = "Type-checked TypeScript. const project = await openDAW.getProject() gets a copy. Top-level await and return work. "
     + "apply commits in one undo step. Use a fresh editId per commit. Identical retries reuse the last 64 receipts in the open project. "
-    + "After reload inspect before retrying. A pending plugin is already added."
+    + "After reload inspect before retrying. A pending plugin is already added. See reference() for API topics."
 
 const InputSchema: JsonObject = {
     type: "object",
@@ -48,7 +48,7 @@ export const createRunScriptTool = (runner: AgentScriptRunner): AgentTool => ({
     name: "edit",
     description: Description,
     inputSchema: InputSchema,
-    execute: async (args, signal, committed): Promise<AgentToolResult> => {
+    execute: async (args, signal, committed, progress): Promise<AgentToolResult> => {
         const {code, apply, editId} = args
         if (typeof code !== "string" || typeof apply !== "boolean") {
             return AgentToolResult.failure("edit expects {code: string, apply: boolean}")
@@ -60,7 +60,7 @@ export const createRunScriptTool = (runner: AgentScriptRunner): AgentTool => ({
         const response = (result: ScriptRunResult): AgentToolResult => ({
             ...AgentToolResult.json({...toJson(result), ...(isDefined(id) ? {editId: id} : {})}), ok: result.ok
         })
-        const result = await runner.run({code, apply, editId: id, committed: value => committed?.(response(value))}, signal)
+        const result = await runner.run({code, apply, editId: id, progress, committed: value => committed?.(response(value))}, signal)
         return response(result)
     }
 })
