@@ -30,6 +30,7 @@ const awaitTypeScript = async (monaco: Monaco): Promise<void> => {
 export namespace AgentScriptStudio {
     // Type-checks on a hidden Monaco model and runs in a dedicated worker against the open project.
     export const createRunner = (service: StudioService, timeoutMillis: int = 45_000): AgentScriptRunner => {
+        loadMonacoSetup().catch(error => console.warn("MCP editor preload failed", error))
         const host = StudioScriptHost.createHeadless(service)
         const client = new AgentScriptWorkerClient(host, agentScriptWorkerUrl, timeoutMillis, () => host.abortMixdowns())
         return new AgentScriptRunner({

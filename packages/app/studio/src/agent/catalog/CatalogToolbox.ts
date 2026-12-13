@@ -5,7 +5,6 @@ import {Option} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
 import type {AgentTool} from "@/agent/AgentTool"
 import {TubularCartridges} from "../../../../../../crates/stock-devices/device-tubular/editor/TubularCartridges"
-import {SpotlightCreate} from "@/ui/spotlight/SpotlightCreate"
 import type {StudioService} from "@/service/StudioService"
 import {ApiReference} from "./ApiReference"
 import {DeviceCatalog} from "./DeviceCatalog"
@@ -32,7 +31,7 @@ export namespace CatalogToolbox {
             community: () => CommunitySampleAPI.get().all(),
             user: () => SampleStorage.get().list()
         },
-        pluginPresets: async ({wclap}) => WclapInspection.presets(await SpotlightCreate.storeWclap(wclap), wclap.info.clapId),
+        pluginPresets: async ({wclap}) => WclapInspection.presets(await CatalogSources.storeWclap(wclap), wclap.info.clapId),
         soundfonts: CatalogSources.soundfonts,
         scripts: CatalogSources.scripts,
         wclaps: CatalogSources.wclaps,
@@ -42,7 +41,7 @@ export namespace CatalogToolbox {
     // an instance of its own (the bundle stored as openDAW.add stores it), else what the open project's engine reported
     const describePlugin = async (service: StudioService, {wclap}: WclapSource): Promise<Option<PluginDescription>> => {
         const {clapId} = wclap.info
-        const inspected = await Promises.tryCatch(SpotlightCreate.storeWclap(wclap).then(async url => {
+        const inspected = await Promises.tryCatch(CatalogSources.storeWclap(wclap).then(async url => {
             const params = (await WclapInspection.describe(url, clapId)).filter(({flags}) => (flags & NotAutomatable) === 0)
             const parameters = WclapPlugins.describe(params, new Map(params.map(param => [param.id, param])))
             return {parameters, presets: await WclapInspection.presets(url, clapId)}

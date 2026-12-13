@@ -1,3 +1,4 @@
+import {isDefined} from "@opendaw/lib-std"
 import {ScriptCompiler} from "@opendaw/studio-adapters"
 import {CommunityAPI} from "@/opendaw-api/CommunityAPI"
 import {CommunityScript} from "@/opendaw-api/CommunityIndex"
@@ -31,7 +32,17 @@ export namespace CatalogSources {
         return ScriptCompiler.create(ScriptCompilers[SpotlightCreate.scriptConfigs[script.target]]).stripHeader(source)
     }
 
+    const downloads = new Map<string, Promise<string>>()
+    export const storeWclap: ResolverSources["storeWclap"] = wclap => {
+        const {id} = wclap
+        const pending = downloads.get(id)
+        if (isDefined(pending)) {return pending}
+        const download = SpotlightCreate.storeWclap(wclap, AbortSignal.timeout(60_000)).finally(() => downloads.delete(id))
+        downloads.set(id, download)
+        return download
+    }
+
     export const resolver = (fetchPreset: ResolverSources["fetchPreset"]): ResolverSources => ({
-        fetchPreset, soundfonts, wclaps, scripts, loadScript, storeWclap: SpotlightCreate.storeWclap
+        fetchPreset, soundfonts, wclaps, scripts, loadScript, storeWclap
     })
 }

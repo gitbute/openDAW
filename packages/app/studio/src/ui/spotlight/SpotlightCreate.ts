@@ -1,4 +1,4 @@
-import {asInstanceOf, DefaultObservableValue, Errors, Option, RuntimeNotifier} from "@opendaw/lib-std"
+import {asInstanceOf, DefaultObservableValue, Errors, isDefined, Option, RuntimeNotifier} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
 import {Box} from "@opendaw/lib-box"
 import {
@@ -165,14 +165,15 @@ export namespace SpotlightCreate {
         return [...cloud, ...local]
     }
 
-    export const storeWclap = async ({id, name}: Pick<Wclap, "id" | "name">): Promise<string> => {
+    export const storeWclap = async ({id, name}: Pick<Wclap, "id" | "name">, signal?: AbortSignal): Promise<string> => {
         if (await WclapStorage.exists(id)) {return WclapStorage.urlOf(id)}
         const progress = new DefaultObservableValue(0.0)
         const controller = new AbortController()
         const dialog = RuntimeNotifier.progress({
             headline: `Downloading ${name}`, progress, cancel: () => controller.abort(Errors.AbortError)
         })
-        const result = await Promises.tryCatch(WclapCatalog.get().load(id, value => progress.setValue(value), controller.signal)
+        const cancel = isDefined(signal) ? AbortSignal.any([controller.signal, signal]) : controller.signal
+        const result = await Promises.tryCatch(WclapCatalog.get().load(id, value => progress.setValue(value), cancel)
             .then(archive => WclapStorage.store(archive)))
         dialog.terminate()
         if (result.status === "rejected") {throw result.error}
