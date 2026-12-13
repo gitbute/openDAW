@@ -290,51 +290,51 @@ pub fn render(state: &mut PlayfieldSlotState, events: &[EventRecord], out_left: 
 // ---- The device ABI: shared with the engine, called wasm-to-wasm. ----
 
 /// What the host wires this device as (read at load): an instrument that voices notes into audio.
-#[no_mangle]
+#[cfg_attr(target_arch = "wasm32", no_mangle)]
 pub extern "C" fn kind() -> u32 {
     abi::DEVICE_KIND_INSTRUMENT
 }
 
 /// Bytes the engine must allocate (zeroed) for one instance's state block. The voice pool is fixed, so the
 /// size does not depend on `sample_rate`.
-#[no_mangle]
+#[cfg_attr(target_arch = "wasm32", no_mangle)]
 pub extern "C" fn state_size(_sample_rate: f32) -> u32 {
     core::mem::size_of::<PlayfieldSlotState>() as u32
 }
 
 /// The box field keys hosting this device's OWN midi / audio fx chains when it runs as a composite child. The
 /// composite reads these to observe each chain and fold it around the device, so the keys live with the device.
-#[no_mangle]
+#[cfg_attr(target_arch = "wasm32", no_mangle)]
 pub extern "C" fn midi_effects_field() -> u32 {
     MIDI_EFFECTS_FIELD
 }
 
-#[no_mangle]
+#[cfg_attr(target_arch = "wasm32", no_mangle)]
 pub extern "C" fn audio_effects_field() -> u32 {
     AUDIO_EFFECTS_FIELD
 }
 
-#[no_mangle]
+#[cfg_attr(target_arch = "wasm32", no_mangle)]
 pub extern "C" fn process(desc_ptr: u32) {
     let ports = unsafe { Ports::<PlayfieldSlotState>::from_descriptor(desc_ptr) };
     abi::render_instrument::<PlayfieldSlot>(ports);
 }
 
 /// Boot hook: bind this device's parameters + its sample reference with the host, and stash the sample rate.
-#[no_mangle]
+#[cfg_attr(target_arch = "wasm32", no_mangle)]
 pub extern "C" fn init(state_ptr: u32, sample_rate: f32) {
     unsafe { abi::with_state(state_ptr, |state| <PlayfieldSlot as Instrument>::init(state, sample_rate)) }
 }
 
 /// Apply a parameter value the host resolved (initial / edit / automation, or the sample handle under the
 /// tagged sample id), by the id `init` got back.
-#[no_mangle]
+#[cfg_attr(target_arch = "wasm32", no_mangle)]
 pub extern "C" fn parameter_changed(state_ptr: u32, id: u32, kind: u32, value: f32, modulation: f32) {
     unsafe { abi::with_state(state_ptr, |state| <PlayfieldSlot as Instrument>::parameter_changed(state, id, ParamValue::from_wire(kind, value, modulation))) }
 }
 
 /// Parity probe: the REAL value stored for a UNIT automation value, ids in `init` bind order.
-#[no_mangle]
+#[cfg_attr(target_arch = "wasm32", no_mangle)]
 pub extern "C" fn map_parameter(id: u32, unit: f32) -> f32 {
     let value = ParamValue::Unit(unit);
     match id {
@@ -351,20 +351,20 @@ pub extern "C" fn map_parameter(id: u32, unit: f32) -> f32 {
 /// Apply an observed plain field's value (its `index`), by the id `observe_field` returned. Driven by the
 /// host's `catchup_and_subscribe`, only inside a transaction. The wire `(kind, bits, len)` decodes to a typed
 /// `FieldValue` (`len` is the string length for `FIELD_KIND_STRING`, unused otherwise).
-#[no_mangle]
+#[cfg_attr(target_arch = "wasm32", no_mangle)]
 pub extern "C" fn field_changed(state_ptr: u32, id: u32, kind: u32, bits: u32, len: u32) {
     unsafe { abi::with_state(state_ptr, |state| <PlayfieldSlot as Instrument>::field_changed(state, id, FieldValue::from_wire(kind, bits, len))) }
 }
 
 /// Transport STOP: drop every voice so the slot starts silent.
-#[no_mangle]
+#[cfg_attr(target_arch = "wasm32", no_mangle)]
 pub extern "C" fn reset(state_ptr: u32) {
     unsafe { abi::with_state(state_ptr, |state| <PlayfieldSlot as Instrument>::reset(state)) }
 }
 
 /// Apply an observed sample reference (its `file` pointer), by the id `observe_sample` returned. Driven by the
 /// host's pointer observer; `present != 0` means a resident `handle`, `0` means the pointer is unbound.
-#[no_mangle]
+#[cfg_attr(target_arch = "wasm32", no_mangle)]
 pub extern "C" fn sample_changed(state_ptr: u32, id: u32, handle: u32, present: u32) {
     let sample = if present != 0 {Some(handle)} else {None};
     unsafe { abi::with_state(state_ptr, |state| <PlayfieldSlot as Instrument>::sample_changed(state, id, sample)) }
