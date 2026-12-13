@@ -18,7 +18,7 @@ import {base64Credentials, OpenDAWHeaders} from "./OpenDAWHeaders"
 import {OpenDAWHosts} from "./OpenDAWHosts"
 import {SampleIndex} from "./SampleIndex"
 import {fetchIndex} from "./IndexFetch"
-import {z} from "zod"
+import * as z from "zod"
 import {AudioData, WavFile} from "@opendaw/lib-dsp"
 
 const SampleError = z.object({error: z.string()})

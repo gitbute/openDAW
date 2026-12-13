@@ -29,13 +29,7 @@ export interface AgentTool {
     readonly requires?: ReadonlyArray<"text" | "image" | "audio">
     // input properties offered only to models that accept these inputs
     readonly requiresFor?: Readonly<Record<string, ReadonlyArray<"text" | "image" | "audio">>>
-    execute(args: JsonObject): Promise<AgentToolResult>
-}
-
-export interface AgentToolbox {
-    readonly namespace: string
-    readonly description: string
-    readonly tools: ReadonlyArray<AgentTool>
+    execute(args: JsonObject, signal?: AbortSignal): Promise<AgentToolResult>
 }
 
 export namespace AgentToolResult {

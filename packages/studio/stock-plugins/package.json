@@ -1,0 +1,31 @@
+{
+  "name": "@opendaw/stock-plugins",
+  "version": "0.0.5",
+  "license": "AGPL-3.0-or-later",
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "files": [
+    "dist/**/*"
+  ],
+  "scripts": {
+    "build": "tsc --noEmit && tsx scripts/build.ts",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@opendaw/lib-box": "^0.0.109",
+    "@opendaw/lib-dom": "^0.0.99",
+    "@opendaw/lib-dsp": "^0.0.105",
+    "@opendaw/lib-jsx": "^0.0.101",
+    "@opendaw/lib-std": "^0.0.92",
+    "@opendaw/plugin-ui": "^0.0.5",
+    "@opendaw/studio-adapters": "^0.7.2",
+    "@opendaw/studio-boxes": "^0.0.129",
+    "@opendaw/studio-enums": "^0.2.1",
+    "@opendaw/typescript-config": "^0.0.32",
+    "esbuild": "^0.28.0",
+    "sass": "^1.108.2",
+    "spessasynth_core": "4.4.10"
+  }
+}

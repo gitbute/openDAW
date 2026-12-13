@@ -26,7 +26,7 @@ export type ListenToolDeps = {
     readonly analyze: (render: AgentRender, window: Optional<FrameWindow>, describe: boolean, options: AnalyzeOptions) => JsonObject
     readonly supportsImages: Provider<boolean>
     readonly sandbox?: SoundSourceDeps
-    readonly render?: (project: Project, request: AgentRenderRequest) => Promise<AgentRender>
+    readonly render?: (project: Project, request: AgentRenderRequest, signal?: AbortSignal) => Promise<AgentRender>
     readonly resolveSpan?: (project: Project, bars: Optional<BarRange>) => RenderSpan
     readonly views?: ReadonlyArray<ListenView>
     readonly stemCount?: (project: Project) => int
@@ -354,7 +354,7 @@ export namespace ListenTool {
 
 export const createListenTool = (deps: ListenToolDeps): AgentTool => {
     const {project, analyze, supportsImages, sandbox} = deps
-    const render = deps.render ?? ((source: Project, request: AgentRenderRequest) => AgentRenderer.render(source, request))
+    const render = deps.render ?? AgentRenderer.render
     const resolveSpan = deps.resolveSpan ?? ((source: Project, bars: Optional<BarRange>) =>
         AgentRenderer.resolveSpan(source, {bars}, AgentRenderer.DefaultSampleRate))
     const views = deps.views ?? ListenViews.all()
@@ -377,7 +377,8 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
         : undefined)
     const buildMuted = deps.buildMuted ?? MixVariations.buildMuted
     const listenSwap = async (swap: MixSwap, {bars: requestedBars, stems: listedStems, viewOf, relate, band, fields}: ProjectListen,
-                              viewStems: ReadonlyArray<string>, viewKeys: ReadonlyArray<string>, hear: boolean): Promise<AgentToolResult> => {
+                              viewStems: ReadonlyArray<string>, viewKeys: ReadonlyArray<string>, hear: boolean, signal?: AbortSignal): Promise<AgentToolResult> => {
+        signal?.throwIfAborted()
         if (!isDefined(buildVariation) && swap.variations.some(({kind}) => kind === "sound")) {return AgentToolResult.failure("'swap' is not available here")}
         const source = project()
         const planned = tryCatch(() => resolveSpan(source, requestedBars))
@@ -417,7 +418,7 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
             }
             const target = built?.status === "resolved" ? built.value : source
             const started = performance.now()
-            const result = await Promises.tryCatch(render(target, {bars, stems}))
+            const result = await Promises.tryCatch(render(target, {bars, stems}, signal))
             if (target !== source) {target.terminate()}
             const elapsed = (performance.now() - started) / 1000
             rendered.push(result.status === "resolved"
@@ -532,11 +533,12 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
             AgentToolResult.json(ListenFields.withLegends(ListenFields.applyVariations(payload, fields))), images), clips)
     }
     const listenProject = async (listened: ProjectListen, focus: Optional<ListenFocus>, viewKeys: ReadonlyArray<string>,
-                                 detail: ListenDetail, hear: boolean): Promise<AgentToolResult> => {
+                                 detail: ListenDetail, hear: boolean, signal?: AbortSignal): Promise<AgentToolResult> => {
+        signal?.throwIfAborted()
         const {bars: requestedBars, stems: listedStems, viewOf, relate, band, reference, swap, fields} = listened
         const viewStems = [...viewOf.filter(label => label.toLowerCase() !== ListenTool.MixTarget), ...ListenTool.relateStems(relate)]
             .filter((label, index, array) => array.indexOf(label) === index)
-        if (isDefined(swap)) {return listenSwap(swap, listened, viewStems, viewKeys, hear)}
+        if (isDefined(swap)) {return listenSwap(swap, listened, viewStems, viewKeys, hear, signal)}
         const stems: Optional<StemRequest> = viewStems.length === 0 ? listedStems
             : Array.isArray(listedStems) ? [...listedStems, ...viewStems.filter(label => !listedStems.includes(label))]
                 : listedStems === "none" ? viewStems : listedStems
@@ -560,7 +562,7 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
         const effectiveStems: StemRequest = stems ?? (withinBudget ? "all" : viewStems.length > 0 ? viewStems : "none")
         const budgetNote = !isDefined(stems) && !withinBudget
             ? [`Stems skipped: ${stemTotal} stems x ${Math.round(seconds)} s exceeds ${ListenTool.StemBudgetSeconds} stem-seconds; pass fewer bars or a list of stem labels.`] : []
-        const rendered = await Promises.tryCatch(render(source, {bars, stems: effectiveStems}))
+        const rendered = await Promises.tryCatch(render(source, {bars, stems: effectiveStems}, signal))
         if (rendered.status === "rejected") {return AgentToolResult.failure(`Render failed: ${ListenTool.describeError(rendered.error)}`)}
         const result = rendered.value
         const noteChannel = viewStems.at(0) ?? (Array.isArray(listedStems) ? listedStems.at(0) : undefined) ?? ListenTool.MixTarget
@@ -635,12 +637,12 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
         }
         return AgentToolResult.withImages(AgentToolResult.json(ListenFields.withLegends(ListenFields.apply(payload, fields))), images)
     }
-    const listen = ({source, focus, views: viewKeys, detail, hear}: ListenArguments): Promise<AgentToolResult> => {
+    const listen = ({source, focus, views: viewKeys, detail, hear}: ListenArguments, signal?: AbortSignal): Promise<AgentToolResult> => {
         if (source.kind === "sound") {
             if (!isDefined(sandbox)) {return Promise.resolve(AgentToolResult.failure("Listening to a 'sound' is not available here"))}
-            return SoundSource.listen(sandbox, source.request, {views: viewsOf(viewKeys), focus, supportsImages: supportsImages(), detail, audio: hear})
+            return SoundSource.listen({...sandbox, signal}, source.request, {views: viewsOf(viewKeys), focus, supportsImages: supportsImages(), detail, audio: hear})
         }
-        const next = queue.then(() => listenProject(source, focus, viewKeys, detail, hear))
+        const next = queue.then(() => listenProject(source, focus, viewKeys, detail, hear, signal))
         queue = next.catch(() => undefined)
         return next
     }
@@ -650,9 +652,9 @@ export const createListenTool = (deps: ListenToolDeps): AgentTool => {
         inputSchema: ListenTool.inputSchema(views),
         requiresFor: {hear: ["audio"]},
         concurrent: ListenTool.usesSound,
-        execute: (args: JsonObject): Promise<AgentToolResult> => ListenTool.parseArguments(args, views.map(({key}) => key)).match({
+        execute: (args: JsonObject, signal?: AbortSignal): Promise<AgentToolResult> => ListenTool.parseArguments(args, views.map(({key}) => key)).match({
             err: (message: string) => Promise.resolve(AgentToolResult.failure(message)),
-            ok: (parsed: ListenArguments) => listen(parsed)
+            ok: (parsed: ListenArguments) => listen(parsed, signal)
         })
     }
 }

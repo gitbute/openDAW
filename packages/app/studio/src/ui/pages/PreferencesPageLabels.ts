@@ -1,9 +1,14 @@
 import {NestedLabels} from "@/ui/PreferencePanel"
-import {FpsOptions, OverlappingRegionsBehaviourOptions, StudioSettings, WclapZoomOptions} from "@opendaw/studio-core"
+import {
+    FpsOptions, OverlappingRegionsBehaviourOptions, RegionStyleOptions, StudioSettings, WclapZoomOptions
+} from "@opendaw/studio-core"
 import {EngineSettings} from "@opendaw/studio-adapters"
 import {ColorSchemes} from "@opendaw/studio-enums"
+import {ColorMenu} from "@/ui/timeline/ColorMenu"
 
 export namespace PreferencesPageLabels {
+    const RegionColorOptions = ColorMenu.Colors.map(({label, hue}) => ({value: hue, label}))
+
     export const StudioSettingsLabels: NestedLabels<StudioSettings> = {
         "visibility": {
             label: "Visibility",
@@ -25,7 +30,16 @@ export namespace PreferencesPageLabels {
                 "key": "Show key track",
                 "chords": "Show chords track",
                 "clips": "Show clips",
-                "follow-cursor": "Follow cursor"
+                "follow-cursor": "Follow cursor",
+                "region-style": "Region style"
+            }
+        },
+        "region-colors": {
+            label: "Default Region & Clip Colors",
+            fields: {
+                "audio": "Audio tracks",
+                "notes": "Note tracks",
+                "automation": "Automation tracks"
             }
         },
         "appearance": {
@@ -89,14 +103,23 @@ export namespace PreferencesPageLabels {
                 "footer-show-samples-memory": "Show samples in memory",
                 "footer-show-build-infos": "Show Build Information",
                 "enable-beta-features": "Enable Experimental Features",
-                "enable-debug-menu": "Enable Debug Menu"
+                "enable-debug-menu": "Enable Debug Menu",
+                "plugin-editors-in-frames": "Plugin editors in a frame"
             }
         }
     }
 
     export const StudioSettingsOptions = {
+        "region-colors": {
+            "audio": RegionColorOptions,
+            "notes": RegionColorOptions,
+            "automation": RegionColorOptions
+        },
         "time-display": {
             fps: FpsOptions.map(value => ({value, label: `${value}`}))
+        },
+        "timeline": {
+            "region-style": RegionStyleOptions.map(value => ({value, label: value === "classic" ? "Classic" : "Modern"}))
         },
         "editing": {
             "overlapping-regions-behaviour": OverlappingRegionsBehaviourOptions.map(value => ({

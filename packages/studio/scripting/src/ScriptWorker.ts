@@ -5,7 +5,7 @@ import {ScriptHostSender} from "./ScriptHostSender"
 import {ScriptResult} from "./ScriptResult"
 import {Nullable} from "@opendaw/lib-std"
 
-const messenger: Messenger = Messenger.for(self)
+const messenger: Messenger = Messenger.for(self, "script worker (worker side)")
 
 const hostProtocol = ScriptHostSender.create(messenger.channel("scripting-host"))
 

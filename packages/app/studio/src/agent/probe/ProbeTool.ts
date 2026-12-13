@@ -230,8 +230,8 @@ export const createProbeTool = (deps: ProbeToolDeps): AgentTool => ({
     description: ProbeTool.Description,
     inputSchema: ProbeTool.InputSchema,
     concurrent: true,
-    execute: (args: JsonObject): Promise<AgentToolResult> => ProbeTool.parseArguments(args).match({
+    execute: (args: JsonObject, signal?: AbortSignal): Promise<AgentToolResult> => ProbeTool.parseArguments(args).match({
         err: (message: string) => Promise.resolve(AgentToolResult.failure(message)),
-        ok: (request: ProbeRequest) => ProbeTool.run(deps, request)
+        ok: (request: ProbeRequest) => ProbeTool.run({...deps, signal}, request)
     })
 })

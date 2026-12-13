@@ -28,10 +28,10 @@ describe("ScriptMixdowns", () => {
         const mixdowns = new ScriptMixdowns()
         const project = throwaway()
         const outcome = mixdowns.run(project, 5, () => new Promise<never>(() => {})).then(() => null, (error: Error) => error)
-        await vi.advanceTimersByTimeAsync(89_000)
+        await vi.advanceTimersByTimeAsync(14_000)
         expect(project.terminate).not.toHaveBeenCalled()
         await vi.advanceTimersByTimeAsync(1_000)
-        expect((await outcome)?.message).toMatch(/^render did not finish within 90 s: a sample or plugin did not load; /)
+        expect((await outcome)?.message).toMatch(/^render did not finish within 15 s/)
         expect(project.terminate).toHaveBeenCalledTimes(1)
     })
 

@@ -1,8 +1,11 @@
 import {AudioData} from "@opendaw/lib-dsp"
-import {ProjectSkeleton} from "@opendaw/studio-adapters"
+import * as path from "node:path"
+import {pathToFileURL} from "node:url"
+import {PluginCatalogue, PluginScriptModules, ProjectSkeleton} from "@opendaw/studio-adapters"
+import {PluginScripts} from "../impl/devices/PluginScripts"
 import {applyUpdateTasks, BoxGraph, UpdateTask} from "@opendaw/lib-box"
 import {BoxIO} from "@opendaw/studio-boxes"
-import {Arrays, Nullable, Option, UUID} from "@opendaw/lib-std"
+import {Arrays, isAbsent, Nullable, Option, panic, UUID} from "@opendaw/lib-std"
 import {Api, Project, Sample} from "../Api"
 import {
     DialogRequest, DialogValue, MixdownRequest, ScriptAddition, ScriptHostProtocol, ScriptPreset, ScriptWclapAnswer,
@@ -89,6 +92,16 @@ export class FakeHost implements ScriptHostProtocol {
     async queryWclap(query: ScriptWclapQuery): Promise<ScriptWclapAnswer> {
         this.wclapQueries.push(query)
         return this.wclap(query)
+    }
+}
+
+// every stock plugin's script module, as built by @opendaw/stock-plugins
+export const installStockScripts = async (): Promise<void> => {
+    for (const {id, boxType, script} of PluginCatalogue.stock) {
+        if (isAbsent(script)) {continue}
+        const module: unknown = await import(pathToFileURL(path.resolve(__dirname, `../../../stock-plugins/dist/plugins/${id}/${script}`)).href)
+        if (!PluginScriptModules.isModule(module)) {return panic(`${id}: ${script} is no script module`)}
+        PluginScripts.install(boxType, module)
     }
 }
 

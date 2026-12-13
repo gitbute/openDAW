@@ -1,13 +1,14 @@
-import {DefaultObservableValue, Option, Optional, panic, RuntimeNotifier, UUID} from "@opendaw/lib-std"
-import {Promises} from "@opendaw/lib-runtime"
 import {Files} from "@opendaw/lib-dom"
 import {RouteLocation} from "@opendaw/lib-jsx"
+import {DefaultObservableValue, isDefined, Option, Optional, panic, RuntimeNotifier, UUID} from "@opendaw/lib-std"
+import {Promises} from "@opendaw/lib-runtime"
+import {PluginScriptRef, ScriptHost} from "@opendaw/studio-scripting"
+import {AudioContexts, PluginLoader, PluginPackages, PluginSandbox, Project, SampleStorage} from "@opendaw/studio-core"
 import {AudioData, WavFile} from "@opendaw/lib-dsp"
+import {PluginCatalogue, PluginResolver, ProjectSkeleton, Sample} from "@opendaw/studio-adapters"
 import {BoxGraph, UpdateTask} from "@opendaw/lib-box"
 import {BoxIO} from "@opendaw/studio-boxes"
-import {ProjectSkeleton, Sample} from "@opendaw/studio-adapters"
-import {AudioContexts, Project, SampleStorage} from "@opendaw/studio-core"
-import {MixdownRequest, ScriptHost, ScriptHostProtocol} from "@opendaw/studio-scripting"
+import {MixdownRequest, ScriptHostProtocol} from "@opendaw/studio-scripting"
 import scriptWorkerUrl from "@opendaw/studio-scripting/ScriptWorker.js?worker&url"
 import type {StudioService} from "@/service/StudioService"
 import {ScriptFormDialog} from "@/script/ScriptFormDialog"
@@ -47,7 +48,8 @@ const resources = (service: StudioService): Resources => ({
 })
 
 export namespace StudioScriptHost {
-    export const create = (service: StudioService): ScriptHost => new ScriptHost(protocol(service), scriptWorkerUrl)
+    export const create = (service: StudioService): ScriptHost => new ScriptHost(protocol(service), scriptWorkerUrl,
+        script => pluginScripts(service, script), Option.wrap(sandbox))
 
     // The code editor's host: opens or edits the studio project, then shows it.
     export const protocol = (service: StudioService): ScriptHostProtocol => {
@@ -64,6 +66,7 @@ export namespace StudioScriptHost {
                 return sample
             },
             renderMixdown: async (buffer: ArrayBufferLike, request: MixdownRequest): Promise<AudioData> => {
+                await PluginLoader.ensureForGraph(ProjectSkeleton.graphChunk(buffer))
                 const project = Project.load(service, buffer as ArrayBuffer)
                 const abortController = new AbortController()
                 const progress = new DefaultObservableValue(0.0)
@@ -82,6 +85,8 @@ export namespace StudioScriptHost {
             },
             openProject: async (buffer: ArrayBufferLike, name?: string): Promise<void> => {
                 if (!await service.projectProfileService.approveLosingChanges()) {return}
+                await PluginResolver.resolve(buffer)
+                await PluginLoader.ensureForGraph(buffer)
                 const boxGraph = new BoxGraph<BoxIO.TypeMap>(Option.wrap(BoxIO.create))
                 boxGraph.fromArrayBuffer(buffer, false)
                 const mandatoryBoxes = ProjectSkeleton.findMandatoryBoxes(boxGraph)
@@ -90,8 +95,9 @@ export namespace StudioScriptHost {
                 pendingSamples.clear()
                 service.projectProfileService.setProject(project, name ?? "Scripted Project")
             },
-            applyUpdates: (updates: ReadonlyArray<UpdateTask<BoxIO.TypeMap>>, checksum: Int8Array): void =>
-                service.optProject.match({
+            applyUpdates: async (updates: ReadonlyArray<UpdateTask<BoxIO.TypeMap>>, checksum: Int8Array): Promise<void> => {
+                await PluginLoader.ensure(PluginLoader.idsOf(updates.flatMap(task => task.type === "new" ? [String(task.name)] : [])))
+                return service.optProject.match({
                     none: () => RuntimeNotifier.notify({message: "No project to apply the script to.", icon: "Warning"}),
                     some: project => {
                         if (!ScriptEdits.apply(project, updates, checksum)) {
@@ -100,7 +106,8 @@ export namespace StudioScriptHost {
                         }
                         RouteLocation.get().navigateTo("/create")
                     }
-                }),
+                })
+            },
             showInfo: (headline: string, message: string): Promise<void> => RuntimeNotifier.info({headline, message}),
             showDialog: request => ScriptFormDialog.show(request)
         }
@@ -129,12 +136,36 @@ export namespace StudioScriptHost {
                 await ledger.discardUnused(uuid => service.optProject.mapOr(project => project.boxGraph.findBox(uuid).nonEmpty(), false))
             },
             renderMixdown: async (buffer: ArrayBufferLike, request: MixdownRequest): Promise<AudioData> => {
+                await PluginLoader.ensureForGraph(ProjectSkeleton.graphChunk(buffer))
                 const project = Project.load(service, buffer as ArrayBuffer)
                 return mixdowns.run(project, ScriptMixdown.seconds(project, request),
-                    signal => ScriptMixdown.render(project, request, new DefaultObservableValue(0.0), signal))
+                    (signal, observe) => ScriptMixdown.render(project, request, new DefaultObservableValue(0.0), signal, observe))
             },
             abortMixdowns: (): void => mixdowns.abort(),
             saveFile: async (): Promise<void> => panic("Headless scripts cannot save files; return data from the script instead")
         }
+    }
+
+    const sandbox: ScriptHost.Sandbox = {
+        needs: ({boxType}) => PluginPackages.byBoxType(boxType).mapOr(({manifest: {id}}) => !PluginPackages.isStock(id), false),
+        open: () => import("@opendaw/studio-scripting/ScriptWorker.bundle.js?raw")
+            .then(({default: code}) => PluginSandbox.scriptWorker(code))
+    }
+
+    // the script modules a script runs with: the plugins whose key its text names and those in the open project
+    export const stockScripts = (): ReadonlyArray<PluginScriptRef> =>
+        PluginCatalogue.stock.flatMap(({id, boxType, script}) => isDefined(script)
+            ? PluginPackages.byId(id).mapOr(({url}) => [{boxType, url: url(script)}], [])
+            : [])
+
+    const pluginScripts = (service: StudioService, script: string): ReadonlyArray<PluginScriptRef> => {
+        const inProject = service.optProject.mapOr(project =>
+            PluginLoader.idsOf(project.boxGraph.boxes().map(box => box.name)), [])
+        return [...PluginCatalogue.stock, ...PluginCatalogue.added].flatMap(({id, key, boxType, script: module}): ReadonlyArray<PluginScriptRef> => {
+            if (!isDefined(module)) {return []}
+            const named = new RegExp(`["'\`]${key}["'\`]`).test(script)
+            if (!named && !inProject.includes(id)) {return []}
+            return PluginPackages.byId(id).mapOr(({url}) => [{boxType, url: url(module)}], [])
+        })
     }
 }

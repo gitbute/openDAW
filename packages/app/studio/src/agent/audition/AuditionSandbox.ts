@@ -16,7 +16,7 @@ import {
     ScriptHostProtocol,
     WerkstattEffect
 } from "@opendaw/studio-scripting"
-import {Project, ProjectEnv} from "@opendaw/studio-core"
+import {PluginLoader, Project, ProjectEnv} from "@opendaw/studio-core"
 import {AuditionNote, AuditionSpec, EffectSpec, ParamSetting, SoundSpec} from "./AuditionSpec"
 
 export type SandboxSpec = {
@@ -181,8 +181,13 @@ export namespace AuditionSandbox {
                 : await stockUnit(host, scripted, sound, warnings)
         for (const [index, effect] of effects.entries()) {await addEffect(host, unit, effect, index, warnings)}
         addNotes(unit, notes, bars)
-        const skeleton = ProjectSkeleton.decode(ProjectSkeleton.encode(scripted.context.skeleton.boxGraph))
-        return Project.fromSkeleton(env, skeleton)
+        return materialize(env, scripted)
+    }
+
+    export const materialize = async (env: ProjectEnv, scripted: ProjectImpl): Promise<Project> => {
+        const graph = scripted.context.skeleton.boxGraph
+        await PluginLoader.ensure(PluginLoader.idsOf(graph.boxes().map(box => box.name)))
+        return Project.fromSkeleton(env, ProjectSkeleton.decode(ProjectSkeleton.encode(graph)))
     }
 
     const scriptOf = (box: unknown): ReadonlyArray<ScriptKind> => {

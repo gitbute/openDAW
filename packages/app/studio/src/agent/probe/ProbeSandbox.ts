@@ -41,8 +41,7 @@ export namespace ProbeSandbox {
             track.addRegion({position: 0, duration: bars * PPQN.Bar})
                 .addEvents([{pitch: 60, velocity: 1, position: 0, duration: bars * PPQN.Bar}])
         }
-        const skeleton = ProjectSkeleton.decode(ProjectSkeleton.encode(scripted.context.skeleton.boxGraph))
-        return Project.fromSkeleton(env, skeleton)
+        return AuditionSandbox.materialize(env, scripted)
     }
 
     const splitWarnings = (warnings: ReadonlyArray<string>, labels: ReadonlyArray<string>): { deviceErrors: ReadonlyArray<string>, warnings: ReadonlyArray<string> } => {
@@ -62,7 +61,7 @@ export namespace ProbeSandbox {
         return {deviceErrors: [...deviceErrors], warnings: [...rest]}
     }
 
-    export const render = async ({host, env, engine}: SoundSourceDeps, {label, effects}: ProbeChain,
+    export const render = async ({host, env, engine, signal}: SoundSourceDeps, {label, effects}: ProbeChain,
                                  plans: ReadonlyArray<ProbePlan>, bpm: number): Promise<ProbeOutcome> => {
         const failure = (error: string): ProbeOutcome => ({label, stems: undefined, error, deviceErrors: [], warnings: []})
         const seconds = Math.max(...plans.map(plan => plan.seconds))
@@ -77,7 +76,7 @@ export namespace ProbeSandbox {
         }
         const labels = plans.map(({test}) => unitLabel(test))
         const rendered = await Promises.tryCatch(AgentRenderer.render(project, {bars: {from: 1, to: bars}, stems: labels, tailSeconds: 0},
-            undefined, {engine: engine ?? AgentRenderer.offlineEngine}))
+            signal, {engine: engine ?? AgentRenderer.offlineEngine}))
         project.terminate()
         if (rendered.status === "rejected") {return failure(`Render failed: ${AuditionSandbox.describeError(rendered.error)}`)}
         const {sampleRate, durationSeconds, stems, warnings} = rendered.value

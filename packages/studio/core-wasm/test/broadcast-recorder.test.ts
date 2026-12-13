@@ -2,8 +2,9 @@
 // quantum by quantum without any UI subscription, other devices are not recorded.
 import {describe, expect, it} from "vitest"
 import {UUID} from "@opendaw/lib-std"
-import {ApparatDeviceBox, AudioUnitBox, CaptureMidiBox, CompressorDeviceBox, GateDeviceBox, MaximizerDeviceBox, NoteEventBox, NoteEventCollectionBox, NoteRegionBox, TrackBox} from "@opendaw/studio-boxes"
-import {ProjectSkeleton, ScriptCompiler, TrackType} from "@opendaw/studio-adapters"
+import {ApparatDeviceBox, AudioUnitBox, CaptureMidiBox, NoteEventBox, NoteEventCollectionBox, NoteRegionBox, TrackBox} from "@opendaw/studio-boxes"
+import {DeviceFields, Float32Field} from "@opendaw/lib-box"
+import {PluginDevices, ProjectSkeleton, ScriptCompiler, TrackType} from "@opendaw/studio-adapters"
 import {BroadcastRecorder} from "../src/broadcast-recorder"
 import {loadFullEngine} from "./helpers/load-full-engine"
 import {connectSyncToEngine} from "./helpers/connect-sync"
@@ -36,14 +37,14 @@ describe("broadcast recorder", () => {
         const apparat = ApparatDeviceBox.create(source, UUID.generate(), box => {
             box.host.refer(unit.input); box.code.setValue("// @apparat js 1 1\n" + SYNTH)
         })
-        const compressor = CompressorDeviceBox.create(source, UUID.generate(), box => {
-            box.host.refer(unit.audioEffects); box.index.setValue(0); box.threshold.setValue(-40)
+        const compressor = PluginDevices.createEffect(source, "CompressorDeviceBox", UUID.generate(), box => {
+            box.host.refer(unit.audioEffects); box.index.setValue(0); DeviceFields.typed(box, "threshold", Float32Field).setValue(-40)
         })
-        const gate = GateDeviceBox.create(source, UUID.generate(), box => {
-            box.host.refer(unit.audioEffects); box.index.setValue(1); box.threshold.setValue(-60)
+        const gate = PluginDevices.createEffect(source, "GateDeviceBox", UUID.generate(), box => {
+            box.host.refer(unit.audioEffects); box.index.setValue(1); DeviceFields.typed(box, "threshold", Float32Field).setValue(-60)
         })
-        const maximizer = MaximizerDeviceBox.create(source, UUID.generate(), box => {
-            box.host.refer(unit.audioEffects); box.index.setValue(2); box.threshold.setValue(-24)
+        const maximizer = PluginDevices.createEffect(source, "MaximizerDeviceBox", UUID.generate(), box => {
+            box.host.refer(unit.audioEffects); box.index.setValue(2); DeviceFields.typed(box, "threshold", Float32Field).setValue(-24)
         })
         const track = TrackBox.create(source, UUID.generate(), box => {
             box.type.setValue(TrackType.Notes); box.enabled.setValue(true); box.index.setValue(0); box.target.refer(unit); box.tracks.refer(unit.tracks)

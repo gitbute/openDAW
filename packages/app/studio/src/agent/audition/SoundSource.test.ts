@@ -1,8 +1,11 @@
+import {PluginBoxes} from "@opendaw/studio-adapters"
+import {Float32Field, SchemaBox, BooleanField, PointerField} from "@opendaw/lib-box"
+import {asInstanceOf} from "@opendaw/lib-std"
 import {describe, expect, it} from "vitest"
 import {isDefined, Option, Terminable, UUID} from "@opendaw/lib-std"
 import {PPQN} from "@opendaw/lib-dsp"
 import {AgentToolResult, JsonObject} from "@/agent/AgentTool"
-import {ApparatDeviceBox, NanoDeviceBox, NoteEventBox, ReverbDeviceBox, VaporisateurDeviceBox} from "@opendaw/studio-boxes"
+import {ApparatDeviceBox, NoteEventBox} from "@opendaw/studio-boxes"
 import type {ScriptHostProtocol} from "@opendaw/studio-scripting"
 import type {Project, ProjectEnv} from "@opendaw/studio-core"
 import type {AgentRenderEngine} from "@/agent/listen/AgentRenderer"
@@ -45,6 +48,9 @@ type Captured = {
     frames: number, notes: number, cutoff: number, effects: ReadonlyArray<string>, apparatCode: string, decays: ReadonlyArray<number>
 }
 
+const plugins = (project: Project, name: string) => project.boxGraph.boxes()
+    .filter((box): box is SchemaBox => box instanceof SchemaBox && box.name === name)
+
 const boxesOf = <T>(source: Project, type: new (...args: never[]) => T): ReadonlyArray<T> =>
     source.boxGraph.boxes().filter((box): box is T & typeof box => box instanceof type)
 
@@ -52,13 +58,13 @@ const boxesOf = <T>(source: Project, type: new (...args: never[]) => T): Readonl
 // 'throw' reports a runtime error and renders silence, 'NaN' puts NaNs into the output.
 const fakeEngine = (captured: Array<Captured>): AgentRenderEngine =>
     async (source, configuration, _startPpqn, numberOfFrames, sampleRate, _abort, onDeviceMessage) => {
-        const cutoff = boxesOf(source, VaporisateurDeviceBox).at(0)?.cutoff.getValue() ?? 5000
+        const cutoff = plugins(source, "VaporisateurDeviceBox").map(box => asInstanceOf(PluginBoxes.fieldAt(box, "cutoff"), Float32Field).getValue())[0] ?? 5000
         const apparat = boxesOf(source, ApparatDeviceBox).at(0)
         const apparatCode = apparat?.code.getValue() ?? ""
         captured.push({
             frames: numberOfFrames, notes: boxesOf(source, NoteEventBox).length, cutoff, apparatCode,
-            effects: source.boxGraph.boxes().filter(box => box instanceof ReverbDeviceBox).map(box => box.name),
-            decays: boxesOf(source, ReverbDeviceBox).map(box => box.decay.getValue())
+            effects: source.boxGraph.boxes().filter(box => box.name === "ReverbDeviceBox").map(box => box.name),
+            decays: plugins(source, "ReverbDeviceBox").map(box => asInstanceOf(PluginBoxes.fieldAt(box, "decay"), Float32Field).getValue())
         })
         const throws = apparatCode.includes("throw")
         if (throws && isDefined(apparat)) {onDeviceMessage(UUID.toString(apparat.address.uuid), "Runtime error: Error: boom")}
@@ -249,9 +255,9 @@ describe("audition rendering", () => {
         const captured: Array<Captured> = []
         const nanos: Array<{ sample: string, fixed: boolean, oneShot: boolean }> = []
         const engine: AgentRenderEngine = async (source, ...rest) => {
-            boxesOf(source, NanoDeviceBox).forEach(box => nanos.push({
-                sample: box.file.targetVertex.mapOr(vertex => UUID.toString(vertex.box.address.uuid), "none"),
-                fixed: box.fixedPitch.getValue(), oneShot: box.oneShot.getValue()
+            plugins(source, "NanoDeviceBox").forEach(box => nanos.push({
+                sample: asInstanceOf(PluginBoxes.fieldAt(box, "file"), PointerField).targetVertex.mapOr(vertex => UUID.toString(vertex.box.address.uuid), "none"),
+                fixed: asInstanceOf(PluginBoxes.fieldAt(box, "fixedPitch"), BooleanField).getValue(), oneShot: asInstanceOf(PluginBoxes.fieldAt(box, "oneShot"), BooleanField).getValue()
             }))
             return fakeEngine(captured)(source, ...rest)
         }

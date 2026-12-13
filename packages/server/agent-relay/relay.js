@@ -122,7 +122,7 @@ export const createRelay = ({
             log("studio disconnected")
         })
     })
-    const callStudio = (hash, name, args, abandoned) => new Promise(resolve => {
+    const callStudio = (hash, name, args, abandoned, requestId) => new Promise(resolve => {
         const studio = studios.get(hash)
         if (studio === undefined) {
             resolve(textResult(notConnected, true))
@@ -133,21 +133,18 @@ export const createRelay = ({
             return
         }
         const id = ++nextId
-        const timer = setTimeout(() => {
-            studio.pending.delete(id)
-            resolve(textResult("The studio did not answer in time.", true))
-        }, callTimeout)
-        studio.pending.set(id, {resolve, timer})
-        // an agent that stops waiting frees its slot at once, the tab drops the call if it has not started
-        abandoned?.addEventListener("abort", () => {
+        const cancel = message => {
             if (!studio.pending.delete(id)) {return}
             clearTimeout(timer)
-            resolve(textResult("The agent stopped waiting.", true))
+            resolve(textResult(message, true))
             if (studio.socket.readyState === studio.socket.OPEN) {studio.socket.send(JSON.stringify({type: "cancel", id}))}
-        }, {once: true})
+        }
+        const timer = setTimeout(() => cancel("The studio did not answer in time."), callTimeout)
+        studio.pending.set(id, {resolve, timer, requestId, cancel})
+        abandoned?.addEventListener("abort", () => cancel("The agent stopped waiting."), {once: true})
         studio.socket.send(JSON.stringify({id, kind: "tool", name, arguments: args ?? {}}))
     })
-    const handleRpc = async (hash, {method, params}, abandoned) => {
+    const handleRpc = async (hash, {id, method, params}, abandoned) => {
         switch (method) {
             case "initialize":
                 return {
@@ -161,7 +158,7 @@ export const createRelay = ({
             case "tools/list":
                 return {tools: tokens.tools(hash)}
             case "tools/call": {
-                return callStudio(hash, params?.name, params?.arguments, abandoned)
+                return callStudio(hash, params?.name, params?.arguments, abandoned, id)
             }
             default:
                 throw {code: -32601, message: `Unknown method ${method}`}
@@ -213,7 +210,14 @@ export const createRelay = ({
         if (message === null || typeof message !== "object" || Array.isArray(message)) {
             return respond(response, 400, {jsonrpc: "2.0", id: null, error: {code: -32600, message: "Invalid request"}})
         }
-        if (message.id === undefined) {return respond(response, 202)}
+        if (message.id === undefined) {
+            if (message.method === "notifications/cancelled" && message.params?.requestId !== undefined) {
+                const pending = Array.from(studios.get(hash)?.pending.values() ?? [])
+                const calls = pending.filter(call => call.requestId === message.params.requestId)
+                if (calls.length === 1) {calls[0].cancel("The agent cancelled the call.")}
+            }
+            return respond(response, 202)
+        }
         const abandon = new AbortController()
         response.on("close", () => {if (!response.writableFinished) {abandon.abort()}})
         try {

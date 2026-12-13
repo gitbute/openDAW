@@ -11,16 +11,20 @@ import {
     Nullable,
     Option,
     Optional,
+    Procedure,
     SyncStream,
     Terminable,
+    Terminator,
     TimeSpan,
     tryCatch,
-    UUID
+    UUID,
+    VitalSigns
 } from "@opendaw/lib-std"
-import {Communicator, Messenger, Wait} from "@opendaw/lib-runtime"
+import {Communicator, Messenger, Port, Wait} from "@opendaw/lib-runtime"
 import {AudioAnalyser, AudioData, dbToGain, PcmData, ppqn, RenderQuantum} from "@opendaw/lib-dsp"
 import {LiveStreamBroadcaster} from "@opendaw/lib-fusion"
-import {UpdateTask} from "@opendaw/lib-box"
+import {SchemaRegistry, UpdateTask} from "@opendaw/lib-box"
+import {isPlaceholderSchema, registerBoxSchema} from "./device-linker"
 import {BoxIO} from "@opendaw/studio-boxes"
 import {
     ClipSequencingUpdates,
@@ -53,13 +57,23 @@ import {
     WclapStatus
 } from "@opendaw/studio-adapters"
 import {EngineExports, settleCompensation, takeNotices, takeReportMessage} from "./engine-exports"
-import {createEngineMemory, ExtraDevice, loadEngineModules} from "./engine-modules"
+import {compileDeviceModule, createEngineMemory, fetchDeviceModule, loadEngineModules, pluginModuleAt} from "./engine-modules"
+import {isWasmOfflineVariant} from "./protocol"
+import {JobBridges} from "./job-bridge"
+import {answerJobRequests, JobLifetime, JobWorkers} from "./job-workers"
 import {serializeUpdateTasks} from "./sync/serialize-update-tasks"
 import {WasmMidiDrain} from "./midi-drain"
 import {QuantumStepper} from "./quantum-stepper"
 import {SilenceTail} from "./silence-tail"
 import {FadeOut} from "./fade-out"
-import {createWclapBridges, describeEngineTrap, drainResourceRequests, instantiateWasmEngine} from "./boot"
+import {
+    createWclapBridges,
+    describeEngineTrap,
+    drainDeviceRequests,
+    drainResourceRequests,
+    instantiateWasmEngine,
+    settleResources
+} from "./boot"
 import {ScriptLoadMeter} from "./script-load-meter"
 import {BroadcastRecorder} from "./broadcast-recorder"
 // TYPE-ONLY: the module computes its peak decay and RMS window from the `sampleRate` global when it is
@@ -84,6 +98,7 @@ type EngineState = {
     readonly broadcasts: ReadonlyArray<Terminable>
     readonly scriptLoadMeter: Nullable<ScriptLoadMeter>
     readonly broadcastRecorder: Nullable<BroadcastRecorder>
+    readonly jobs: JobBridges
     totalFrames: int
     running: boolean
     // frames still to drop from the start: the settled delay compensation latency (-1 until settled)
@@ -113,13 +128,14 @@ let state: Option<EngineState> = Option.None
 const ScriptLoadWarmupSeconds = 0.1
 
 const renderQuantum = (engineState: EngineState, out: Float32Array[]): void => {
-    const {engine, memory, stems, midi, analyser, peaks, broadcaster} = engineState
+    const {engine, memory, stems, midi, analyser, peaks, broadcaster, jobs} = engineState
     const rendered = tryCatch(() => engine.render())
     if (rendered.status === "failure") {
         // A wasm trap is an anonymous RuntimeError; the panic handler left the real message in its buffer.
         throw describeEngineTrap(engine, memory, rendered.error)
     }
     engineState.scriptLoadMeter?.endQuantum()
+    jobs.releaseDead()
     takeReportMessage(engine, memory).ifSome(message => {throw new Error(`engine: ${message}`)})
     takeNotices(engine, memory).forEach(notice => console.warn("engine notice", notice))
     midi.drain(engine, memory, 0)
@@ -149,18 +165,25 @@ const renderQuantum = (engineState: EngineState, out: Float32Array[]): void => {
     broadcaster.flush()
 }
 
-// In this worker `self` is a DedicatedWorkerGlobalScope; the studio tsconfig types it as Window,
-// hence the cast onto the Messenger's structural Port.
+// the worker scope as the messenger's port, the DOM lib types `self` as a Window
+const workerScope: Port = {
+    postMessage: (message: unknown, transfer?: Array<Transferable>): void => self.postMessage(message, {transfer}),
+    get onmessage() {return self.onmessage},
+    set onmessage(listener: Nullable<Procedure<MessageEvent>>) {self.onmessage = listener},
+    get onmessageerror() {return self.onmessageerror},
+    set onmessageerror(listener: Nullable<Procedure<MessageEvent>>) {self.onmessageerror = listener}
+}
+
 Communicator.executor<OfflineEngineProtocol>(
-    Messenger.for(self as unknown as Parameters<typeof Messenger.for>[0]).channel("offline-engine"), {
+    Messenger.for(workerScope, "offline engine worker (worker side)").channel("offline-engine"), {
         async initialize(enginePort: MessagePort, config: OfflineEngineInitializeConfig) {
-            // User scripts read the `sampleRate` global (an AudioWorkletGlobalScope built-in); provide it
-            // in this worker so the scriptable devices behave exactly as in the worklet.
-            ;(globalThis as unknown as {sampleRate: number}).sampleRate = config.sampleRate
-            const variant = config.variant as {wasmUrl: string, extraDevices?: ReadonlyArray<ExtraDevice>}
+            // user scripts read the `sampleRate` global of the worklet scope
+            Object.assign(globalThis, {sampleRate: config.sampleRate})
+            const variant = config.variant
+            if (!isWasmOfflineVariant(variant)) {throw new Error("the offline engine got no wasm url")}
             const modules = await loadEngineModules(variant.wasmUrl, variant.extraDevices)
             const memory = createEngineMemory()
-            const messenger = Messenger.for(enginePort)
+            const messenger = Messenger.for(enginePort, "offline engine (worker side)")
             const engineToClient = Communicator.sender<EngineToClient>(
                 messenger.channel("engine-to-client"),
                 dispatcher => new class implements EngineToClient {
@@ -215,8 +238,15 @@ Communicator.executor<OfflineEngineProtocol>(
                 ? new ScriptLoadMeter(() => performance.now(), config.sampleRate, RenderQuantum,
                     Math.ceil(ScriptLoadWarmupSeconds * config.sampleRate / RenderQuantum))
                 : null
-            const {engine} = instantiateWasmEngine(modules, memory, config.sampleRate, engineToClient,
-                createWclapBridges(memory, config.sampleRate, engineToClient, track), () => null, scriptLoadMeter)
+            // an offline render starts the plugin workers it needs itself, its own instances
+            // the render's worker ports, they end with the worker
+            const renderLifetime: JobLifetime = {owner: new Terminator(), vitals: new VitalSigns()}
+            const jobWorkers = new JobWorkers(variant.jobWorkerUrl ?? null,
+                (boxType, index) => variant.pluginWorkers?.[boxType]?.[index] ?? null)
+            const jobs: JobBridges = new JobBridges(memory, answerJobRequests(jobWorkers, () => jobs, renderLifetime),
+                message => engineToClient.log(message))
+            const {engine, link} = instantiateWasmEngine(modules, memory, config.sampleRate, engineToClient,
+                createWclapBridges(memory, config.sampleRate, engineToClient, track), () => null, jobs, track, scriptLoadMeter)
             // nothing here has a quantum to keep, and a render must not start without its samples
             engine.set_sample_float_budget(0xFFFFFFFF)
             // The metronome is OFF unless the export configuration asks for it: a mixdown must never pick up a
@@ -251,6 +281,10 @@ Communicator.executor<OfflineEngineProtocol>(
                 setClickSound(0, metronomeConfig?.clickSounds?.downbeat)
                 setClickSound(1, metronomeConfig?.clickSounds?.beat)
             }
+            // The project's plugin schemas first: this realm decodes the boxes and its engine reads them.
+            config.schemas?.forEach(schema => SchemaRegistry.register(schema))
+            config.placeholders?.forEach(placeholder => SchemaRegistry.registerPlaceholder(placeholder))
+            SchemaRegistry.engineSchemas().forEach(schema => registerBoxSchema(engine, memory, schema, isPlaceholderSchema(schema)))
             // The project snapshot as ONE full-dump transaction (the SyncSource initialize analog).
             const {boxGraph} = ProjectSkeleton.decode(config.project)
             const tasks: Array<UpdateTask<BoxIO.TypeMap>> = boxGraph.boxes().map(box =>
@@ -313,8 +347,16 @@ Communicator.executor<OfflineEngineProtocol>(
                     waveform.set(analyser.waveform())
                 })
             ]
-            drainResourceRequests(engine, memory, engineToClient, pending, config.sampleRate,
-                reason => engineToClient.error(describeEngineTrap(engine, memory, reason)), config.fetchSample === true)
+            const onError = (reason: unknown): void => engineToClient.error(describeEngineTrap(engine, memory, reason))
+            const drainRequests = (): void => {
+                drainResourceRequests(engine, memory, engineToClient, pending, config.sampleRate, onError,
+                    config.fetchSample === true)
+                drainDeviceRequests(engine, memory,
+                    boxType => compileDeviceModule(fetchDeviceModule(variant.wasmUrl, boxType, variant.extraDevices,
+                        pluginModuleAt(plugin => variant.pluginModules?.[plugin] ?? null))),
+                    link, pending, onError, drainRequests, message => engineToClient.log(message))
+            }
+            drainRequests()
             const stateSender = SyncStream.writer(EngineStateSchema(), config.syncStreamBuffer, engineState => {
                 const statePtr = engine.engine_state_ptr()
                 const view = new DataView(memory.buffer, statePtr, engine.engine_state_len())
@@ -351,7 +393,7 @@ Communicator.executor<OfflineEngineProtocol>(
                 },
                 prepareRecordingState: (_countIn: boolean, _generation: int): void => {},
                 stopRecording: (): void => {},
-                queryLoadingComplete: (): Promise<boolean> => Promise.all(pending).then(() => true),
+                queryLoadingComplete: (): Promise<boolean> => settleResources(pending).then(() => true),
                 panic: (): void => {},
                 loadClickSound: (_index: 0 | 1, _data: AudioData): void => {},
                 setFrozenAudio: (_uuid: UUID.Bytes, _audioData: Nullable<AudioData>): void => {},
@@ -386,7 +428,7 @@ Communicator.executor<OfflineEngineProtocol>(
                 ? new BroadcastRecorder(engine, memory, recordBroadcasts, RenderQuantum) : null
             state = Option.wrap({
                 engine, memory, stateSender, pending, midi, broadcaster, analyser, peaks, broadcasts, scriptLoadMeter,
-                broadcastRecorder,
+                broadcastRecorder, jobs,
                 sampleRate: config.sampleRate,
                 numberOfChannels,
                 stems: stemPairs,
@@ -407,12 +449,16 @@ Communicator.executor<OfflineEngineProtocol>(
         async step(numSamples: int): Promise<Float32Array[]> {
             const engineState = state.unwrap("state.step")
             const {stateSender, pending} = engineState
-            await Promise.all(pending) // resources may resolve lazily after loading was queried
+            await settleResources(pending) // resources may resolve lazily after loading was queried
             // The loop stays fully SYNCHRONOUS (like the TS offline worker's step): every resource resolved
             // above, and a per-second `setTimeout(0)` yield would cost more than the render itself (~4ms
             // clamped, ×60 — measured as 260ms of a 297ms empty render).
             settle(engineState)
-            return engineState.stepper.step(numSamples, outputChannels => {
+            await settleResources(pending) // the settle quanta may deliver a model and start a lazy module load
+            // the settle quanta let devices hand work to their plugin workers, the render starts when it is done
+            await engineState.jobs.settled()
+            return engineState.stepper.stepWaiting(numSamples,
+                () => engineState.jobs.running > 0 ? engineState.jobs.settled() : null, outputChannels => {
                 renderQuantum(engineState, outputChannels)
                 engineState.broadcastRecorder?.record()
                 stateSender.tryWrite()
@@ -432,8 +478,12 @@ Communicator.executor<OfflineEngineProtocol>(
             engine.running = true
             await Wait.timeSpan(TimeSpan.seconds(0))
             settle(engine)
+            await settleResources(engine.pending) // the settle quanta may deliver a model and start a lazy module load
+            await engine.jobs.settled()
             let endedInSilence = false
             while (engine.running && engine.totalFrames < maxFrames) {
+                // a job a device submitted in the last block is taken over in this one, as in every render
+                if (engine.jobs.running > 0) {await engine.jobs.settled()}
                 const outputChannels: Float32Array[] = Arrays.create(() => new Float32Array(RenderQuantum), numberOfChannels)
                 renderQuantum(engine, outputChannels)
                 const start = trimStart(engine)

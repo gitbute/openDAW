@@ -167,6 +167,25 @@ describe("agent relay", () => {
 })
 
 describe("agent relay limits", () => {
+    it("forwards explicit cancellation and timeouts to the right tool call", async () => {
+        const {relay, port} = await startRelay({maxPending: 1, callTimeout: 500})
+        const studio = await connectStudio(port, {answer: false})
+        const cancels = []
+        studio.socket.on("message", data => {
+            const message = JSON.parse(String(data))
+            if (message.type === "cancel") {cancels.push(message.id)}
+        })
+        const pending = call(port, studio.token, "cancel")
+        await wait(60)
+        await rpc(port, studio.token, {jsonrpc: "2.0", method: "notifications/cancelled", params: {requestId: 1}})
+        assert.match((await pending).body.result.content[0].text, /cancelled/)
+        assert.match((await call(port, studio.token, "timeout")).body.result.content[0].text, /in time/)
+        await wait(50)
+        assert.deepEqual(cancels, studio.calls.map(entry => entry.id))
+        studio.socket.close()
+        await relay.close()
+    })
+
     // an agent's client gave up after 60 s while its call kept a slot for the relay's timeout: eight of them
     // locked every later call out with "Too many calls at once"
     it("frees the slot of a call the agent stopped waiting for and tells the studio", async () => {

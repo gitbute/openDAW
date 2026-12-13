@@ -10,7 +10,8 @@ import {ProjectImpl} from "./ProjectImpl"
 import {DeviceBoxes} from "./devices/DeviceBoxes"
 import {AudioEffectImpls} from "./devices/AudioEffects"
 import {MIDIEffectImpls} from "./devices/MIDIEffects"
-import {ApparatImpl, SoundfontImpl, WclapInstrumentImpl} from "./devices/Instruments"
+import {SoundfontImpl} from "./devices/PluginInstrumentImpls"
+import {ApparatImpl, WclapInstrumentImpl} from "./devices/Instruments"
 
 export type AdditionTarget = { readonly context: Context, readonly unit: Optional<AudioUnitFacade> }
 

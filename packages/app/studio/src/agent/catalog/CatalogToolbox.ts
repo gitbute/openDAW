@@ -1,7 +1,7 @@
 import {Option} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
-import type {AgentToolbox} from "@/agent/AgentTool"
-import {TubularCartridges} from "@/ui/devices/instruments/TubularDeviceEditor/TubularCartridges"
+import type {AgentTool} from "@/agent/AgentTool"
+import {TubularCartridges} from "../../../../../../crates/stock-devices/device-tubular/editor/TubularCartridges"
 import {SpotlightCreate} from "@/ui/spotlight/SpotlightCreate"
 import type {StudioService} from "@/service/StudioService"
 import {ApiReference} from "./ApiReference"
@@ -16,7 +16,6 @@ import {ScriptAssetHost} from "./ScriptAssetHost"
 import {WclapPlugins} from "./WclapPlugins"
 
 export namespace CatalogToolbox {
-    export const namespace = "catalog"
 
     const NotAutomatable = (1 << 2) | (1 << 3)
 
@@ -29,7 +28,7 @@ export namespace CatalogToolbox {
         soundfonts: CatalogSources.soundfonts,
         scripts: CatalogSources.scripts,
         wclaps: CatalogSources.wclaps,
-        cartridges: () => TubularCartridges.get().load()
+        cartridges: () => TubularCartridges.load()
     })
 
     // an instance of its own (the bundle stored as openDAW.add stores it), else what the open project's engine reported
@@ -53,14 +52,9 @@ export namespace CatalogToolbox {
     export const reference = (): ApiReference => CatalogKnowledge.reference()
     export const devices = (): DeviceCatalog => CatalogKnowledge.devices()
 
-    export const create = (service: StudioService): AgentToolbox => ({
-        namespace,
-        description: "Read-only knowledge: scripting API reference, device and plugin cards, manual topics, and the " +
-            "catalogue (stock devices, presets, WebCLAPs, community scripts, soundfonts, samples, DX7 cartridges) for scripts.",
-        tools: [
-            CatalogTools.browse(sources(service)),
-            CatalogTools.deviceReference(devices(), cards(service)),
-            CatalogTools.apiReference(reference())
-        ]
-    })
+    export const create = (service: StudioService): ReadonlyArray<AgentTool> => [
+        CatalogTools.browse(sources(service)),
+        CatalogTools.deviceReference(devices(), cards(service)),
+        CatalogTools.apiReference(reference())
+    ]
 }

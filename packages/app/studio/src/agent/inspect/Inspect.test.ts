@@ -1,14 +1,13 @@
+import {PluginBoxes} from "@opendaw/studio-adapters"
+import {BooleanField, EffectDeviceSchemaBox, Float32Field, Int32Field, PointerField} from "@opendaw/lib-box"
 import {describe, expect, it} from "vitest"
 import {asInstanceOf, isDefined, Option, Terminable, UUID} from "@opendaw/lib-std"
 import {PPQN} from "@opendaw/lib-dsp"
-import {AudioBusFactory, Euclid, InstrumentFactories, ProjectSkeleton} from "@opendaw/studio-adapters"
+import {AudioBusFactory, PluginDevices, InstrumentFactories, ProjectSkeleton} from "@opendaw/studio-adapters"
 import {
     AudioUnitBox,
     AuxSendBox,
-    CompressorDeviceBox,
-    EuclidDeviceBox,
     MarkerBox,
-    PitchDeviceBox,
     SignatureEventBox,
     WclapDeviceBox,
     WclapParameterBox,
@@ -85,7 +84,7 @@ const setup = async () => {
         mix("Mix", 0.25)
         mix("Size", 0.5)
         const compressor = api.insertEffect(bass2.audioUnitBox.audioEffects, EffectFactories.Compressor)
-        if (compressor instanceof CompressorDeviceBox) {compressor.sideChain.refer(drums.audioUnitBox)}
+        asInstanceOf(PluginBoxes.fieldAt(asInstanceOf(compressor, EffectDeviceSchemaBox), "sideChain"), PointerField).refer(drums.audioUnitBox)
         const reverb = AudioBusFactory.create(project.skeleton, "Reverb", "AudioBus", AudioUnitType.Aux, Colors.blue)
         AuxSendBox.create(boxGraph, UUID.generate(), box => {
             box.routing.setValue(AudioSendRouting.Pre)
@@ -285,21 +284,16 @@ describe("inspect_notes", () => {
         const {EuclidHits} = await import("./EuclidHits")
         const unit = asInstanceOf(leadTrack.tracks.targetVertex.unwrap().box, AudioUnitBox)
         project.editing.modify(() => {
-            const euclid = EuclidDeviceBox.create(project.boxGraph, UUID.generate(), box => {
-                box.label.setValue("Euclid")
-                box.host.refer(unit.midiEffects)
-            })
-            Euclid.createLane(project.boxGraph, euclid, 36)
-            const hat = Euclid.createLane(project.boxGraph, euclid, 42)
-            hat.chance.setValue(0.5)
-            Euclid.rhythmOf(hat, 0).pulses.setValue(16)
-            const muted = Euclid.createLane(project.boxGraph, euclid, 50)
-            Euclid.rhythmOf(muted, 0).mute.setValue(true)
-            PitchDeviceBox.create(project.boxGraph, UUID.generate(), box => {
-                box.label.setValue("Pitch")
-                box.index.setValue(1)
-                box.host.refer(unit.midiEffects)
-            })
+            const targets = PluginDevices.projectTargets(project.boxGraph)
+            const euclid = PluginDevices.createStockEffect(project.boxGraph, "EuclidDeviceBox", unit.midiEffects, 0, "Euclid", targets)
+            const lane = (note: number) => PluginBoxes.append(project.boxGraph, ["EuclidLaneBox"], "EuclidLaneBox",
+                PluginBoxes.fieldAt(euclid, "lanes"), box => asInstanceOf(PluginBoxes.fieldAt(box, "note"), Int32Field).setValue(note))
+            lane(36)
+            const hat = lane(42)
+            asInstanceOf(PluginBoxes.fieldAt(hat, "chance"), Float32Field).setValue(0.5)
+            asInstanceOf(PluginBoxes.fieldAt(hat, "pulsesA"), Int32Field).setValue(16)
+            asInstanceOf(PluginBoxes.fieldAt(lane(50), "muteA"), BooleanField).setValue(true)
+            PluginDevices.createStockEffect(project.boxGraph, "PitchDeviceBox", unit.midiEffects, 1, "Pitch", targets)
         })
         const tool = createInspectNotesTool(() => project)
         const lines = textOf(await tool.execute({unit: "Lead", bars: {from: 2, to: 2}})).split("\n")

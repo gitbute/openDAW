@@ -10,7 +10,7 @@ cd "$ROOT/crates"
 TARGET=wasm32-unknown-unknown
 OUT="target/$TARGET/release"
 SIMD="-C target-feature=+simd128"
-PIC_RUSTFLAGS="-C relocation-model=pic $SIMD -C link-arg=--experimental-pic -C link-arg=-shared -C link-arg=--no-check-features -Zunstable-options -Cpanic=immediate-abort -Zdefault-visibility=hidden"
+PIC_RUSTFLAGS="-C relocation-model=pic $SIMD -C link-arg=--experimental-pic -C link-arg=-shared -C link-arg=--no-check-features -Zunstable-options -Cpanic=${DEVICE_PANIC:-immediate-abort} -Zdefault-visibility=hidden"
 RUSTFLAGS="$SIMD" cargo build -p matchering --release --target "$TARGET"
 RUSTFLAGS="$PIC_RUSTFLAGS" cargo "+${DEVICE_TOOLCHAIN:-nightly}" build -p device-mastering --release --target "$TARGET" -Zbuild-std=core
 if command -v wasm-opt >/dev/null 2>&1; then

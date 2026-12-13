@@ -1,5 +1,5 @@
 import {Optional, Provider, UUID} from "@opendaw/lib-std"
-import type {AgentTool, AgentToolbox} from "@/agent/AgentTool"
+import type {AgentTool} from "@/agent/AgentTool"
 import {type Project, SampleStorage} from "@opendaw/studio-core"
 import type {StudioService} from "@/service/StudioService"
 import {agentInstructions} from "@/agent/AgentInstructions"
@@ -12,7 +12,7 @@ import type {ReferenceAudio} from "@/agent/analysis/ReferenceCompare"
 import {CatalogToolbox} from "@/agent/catalog/CatalogToolbox"
 import {CatalogPalette} from "@/agent/catalog/CatalogPalette"
 import {AgentScriptStudio} from "@/agent/script/AgentScriptStudio"
-import type {AgentScriptRunner} from "@/agent/script/AgentScriptRunner"
+import {PluginScriptLoader} from "@opendaw/studio-scripting"
 import {createRunScriptTool} from "@/agent/script/RunScriptTool"
 import {createProbeTool} from "@/agent/probe/ProbeTool"
 import {StudioScriptHost} from "@/script/StudioScriptHost"
@@ -28,6 +28,7 @@ also: presets, soundfonts, samples and Tubular DX7 cartridges (browse)`
 
     // loads the catalogue once; an incomplete one (a source failed) is loaded again for the next session
     export const developerInstructions = async (service: StudioService): Promise<string> => {
+        await PluginScriptLoader.install(StudioScriptHost.stockScripts())
         const pending = palette ??= CatalogPalette.load(CatalogToolbox.devices(), CatalogToolbox.sources(service))
             .then(({text, complete}) => {
                 if (!complete) {palette = undefined}
@@ -36,13 +37,9 @@ also: presets, soundfonts, samples and Tubular DX7 cartridges (browse)`
         return instructionsWith(await pending)
     }
 
-    let runner: Optional<AgentScriptRunner> = undefined
-
-    const runnerFor = (service: StudioService): AgentScriptRunner => runner ??= AgentScriptStudio.createRunner(service)
-
     const concurrent = (tool: AgentTool): AgentTool => ({
         name: tool.name, description: tool.description, inputSchema: tool.inputSchema, concurrent: true,
-        execute: args => tool.execute(args)
+        execute: (args, signal) => tool.execute(args, signal)
     })
 
     const pianoRoll = (project: Provider<Project>): PianoRollRenderer => (notes, {from, to}) => {
@@ -58,20 +55,16 @@ also: presets, soundfonts, samples and Tubular DX7 cartridges (browse)`
         return {name: meta.name, channels: audio.frames, sampleRate: audio.sampleRate}
     }
 
-    export const create = (service: StudioService, project: Provider<Project>): ReadonlyArray<AgentToolbox> => {
+    export const create = (service: StudioService, project: Provider<Project>): ReadonlyArray<AgentTool> => {
         const sandbox = {host: StudioScriptHost.createHeadless(service), env: () => service}
-        return [{
-            namespace: "daw",
-            description: "Produce music in the open openDAW project: inspect, script, listen, probe, browse.",
-            tools: [
-                concurrent(createInspectProjectTool(project)),
-                createRunScriptTool(runnerFor(service)),
-                concurrent(createInspectNotesTool(project, pianoRoll(project))),
-                createListenTool({project, analyze: ListenAnalysis.analyze, supportsImages: () => true, sandbox, loadReference}),
-                createHearTool({project, loadReference}),
-                createProbeTool({...sandbox, supportsImages: () => true}),
-                ...CatalogToolbox.create(service).tools.map(concurrent)
-            ]
-        }]
+        return [
+            concurrent(createInspectProjectTool(project)),
+            createRunScriptTool(AgentScriptStudio.createRunner(service)),
+            concurrent(createInspectNotesTool(project, pianoRoll(project))),
+            createListenTool({project, analyze: ListenAnalysis.analyze, supportsImages: () => true, sandbox, loadReference}),
+            createHearTool({project, loadReference}),
+            createProbeTool({...sandbox, supportsImages: () => true}),
+            ...CatalogToolbox.create(service).map(concurrent)
+        ]
     }
 }

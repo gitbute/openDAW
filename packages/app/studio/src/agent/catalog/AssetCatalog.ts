@@ -6,7 +6,7 @@ import type {Sample} from "@opendaw/studio-adapters"
 import type {CommunityScript, CommunityScriptTarget} from "@/opendaw-api/CommunityIndex"
 import type {DeviceCatalog as BrowserCatalog} from "@/ui/browse/DeviceCatalog"
 import type {SpotlightCreate} from "@/ui/spotlight/SpotlightCreate"
-import type {TubularCartridge} from "@/ui/devices/instruments/TubularDeviceEditor/TubularCartridges"
+import type {TubularCartridge} from "../../../../../../crates/stock-devices/device-tubular/editor/TubularCartridges"
 
 export type AssetKind =
     "instrument" | "audio-effect" | "midi-effect" | "preset" | "sample" | "soundfont" | "script" | "wclap" | "cartridge"

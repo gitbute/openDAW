@@ -27,14 +27,26 @@ export class AgentScriptWorkerClient implements Terminable {
         this.#connection = null
     }
 
-    execute(script: string, context: ScriptExecutionContext): Promise<AgentScriptOutcome> {
+    async execute(script: string, context: ScriptExecutionContext, signal?: AbortSignal): Promise<AgentScriptOutcome> {
+        signal?.throwIfAborted()
         const {executor} = this.#connect()
         return new Promise<AgentScriptOutcome>((resolve, reject) => {
+            const cleanup = (): void => {
+                clearTimeout(timer)
+                signal?.removeEventListener("abort", cancel)
+            }
+            const cancel = (): void => {
+                cleanup()
+                this.terminate()
+                reject(signal?.reason)
+            }
+            signal?.addEventListener("abort", cancel, {once: true})
             const timer = setTimeout(() => {
+                cleanup()
                 this.terminate()
                 reject(new Error(`Script did not finish within ${Math.round(this.#timeoutMillis / 1000)}s and was stopped`))
             }, this.#timeoutMillis)
-            executor.executeAgentScript(script, context).then(resolve, reject).finally(() => clearTimeout(timer))
+            executor.executeAgentScript(script, context).then(resolve, reject).finally(cleanup)
         })
     }
 

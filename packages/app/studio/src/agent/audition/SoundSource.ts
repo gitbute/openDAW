@@ -1,3 +1,4 @@
+import {AudioClip} from "@/agent/listen/AudioClip"
 import {Attempt, Attempts, int, isDefined, Nullable, Option, Optional, Provider, tryCatch} from "@opendaw/lib-std"
 import {AudioMetrics, dbToGain, hzToMidi} from "@opendaw/lib-dsp"
 import {Promises} from "@opendaw/lib-runtime"
@@ -21,6 +22,7 @@ export type SoundSourceDeps = {
     readonly host: ScriptHostProtocol
     readonly env: Provider<ProjectEnv>
     readonly engine?: AgentRenderEngine
+    readonly signal?: AbortSignal
 }
 
 export type SoundListenOptions = {
@@ -167,7 +169,7 @@ export namespace SoundSource {
     export const failed = ({label, error, deviceErrors}: AuditionOutcome): JsonObject =>
         ({label, error: error ?? "not rendered", ...(deviceErrors.length > 0 ? {deviceErrors: [...deviceErrors]} : {})})
 
-    const renderVariation = async ({host, env, engine}: SoundSourceDeps, {label, sound, effects}: AuditionVariation,
+    const renderVariation = async ({host, env, engine, signal}: SoundSourceDeps, {label, sound, effects}: AuditionVariation,
                                    request: AuditionRequest): Promise<AuditionOutcome> => {
         const {notes, bpm, bars} = request
         const timer = {started: performance.now()}
@@ -185,7 +187,7 @@ export namespace SoundSource {
         }
         timer.started = performance.now()
         const rendered = await Promises.tryCatch(AgentRenderer.render(project,
-            {bars: {from: 1, to: bars}, stems: "none", tailSeconds: TailSeconds}, undefined,
+            {bars: {from: 1, to: bars}, stems: "none", tailSeconds: TailSeconds}, signal,
             {engine: engine ?? AgentRenderer.offlineEngine}))
         project.terminate()
         if (rendered.status === "rejected") {return failure(`Render failed: ${AuditionSandbox.describeError(rendered.error)}`)}

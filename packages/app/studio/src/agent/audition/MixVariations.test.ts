@@ -1,6 +1,9 @@
+import {PluginBoxes} from "@opendaw/studio-adapters"
+import {Float32Field, SchemaBox} from "@opendaw/lib-box"
+import {asInstanceOf} from "@opendaw/lib-std"
 import {describe, expect, it} from "vitest"
 import {isDefined, Option, Terminable, UUID} from "@opendaw/lib-std"
-import {NanoDeviceBox, NoteEventBox, ReverbDeviceBox, VaporisateurDeviceBox} from "@opendaw/studio-boxes"
+import {NoteEventBox} from "@opendaw/studio-boxes"
 import type {ScriptHostProtocol} from "@opendaw/studio-scripting"
 import type {Project, ProjectEnv} from "@opendaw/studio-core"
 import type {AgentRender} from "@/agent/listen/AgentRender"
@@ -38,6 +41,9 @@ const host: ScriptHostProtocol = {
     queryWclap: unavailable
 }
 
+const plugins = (project: Project, name: string) => project.boxGraph.boxes()
+    .filter((box): box is SchemaBox => box instanceof SchemaBox && box.name === name)
+
 const boxesOf = <T>(source: Project, type: new (...args: never[]) => T): ReadonlyArray<T> =>
     source.boxGraph.boxes().filter((box): box is T & typeof box => box instanceof type)
 
@@ -53,19 +59,19 @@ describe("MixVariations", () => {
         const source = await sourceProject()
         const copy = await MixVariations.build(host, createEnv(), source, AuditionSandbox.UnitLabel,
             {device: "Nano", preset: undefined, code: undefined, params: []})
-        expect(boxesOf(copy, NanoDeviceBox)).toHaveLength(1)
-        expect(boxesOf(copy, VaporisateurDeviceBox)).toHaveLength(0)
+        expect(plugins(copy, "NanoDeviceBox")).toHaveLength(1)
+        expect(plugins(copy, "VaporisateurDeviceBox")).toHaveLength(0)
         expect(boxesOf(copy, NoteEventBox)).toHaveLength(2)
-        expect(boxesOf(copy, ReverbDeviceBox)).toHaveLength(1)
-        expect(boxesOf(source, VaporisateurDeviceBox)).toHaveLength(1)
-        expect(boxesOf(source, NanoDeviceBox)).toHaveLength(0)
+        expect(plugins(copy, "ReverbDeviceBox")).toHaveLength(1)
+        expect(plugins(source, "VaporisateurDeviceBox")).toHaveLength(1)
+        expect(plugins(source, "NanoDeviceBox")).toHaveLength(0)
     })
     it("changes parameters of the current instrument and refuses unknown units and instruments", async () => {
         const source = await sourceProject()
         const copy = await MixVariations.build(host, createEnv(), source, AuditionSandbox.UnitLabel,
             {device: undefined, preset: undefined, code: undefined, params: [{path: "cutoff", value: 500}]})
-        expect(boxesOf(copy, VaporisateurDeviceBox)[0].cutoff.getValue()).toBe(500)
-        expect(boxesOf(source, VaporisateurDeviceBox)[0].cutoff.getValue()).toBe(2000)
+        expect(asInstanceOf(PluginBoxes.fieldAt(plugins(copy, "VaporisateurDeviceBox")[0], "cutoff"), Float32Field).getValue()).toBe(500)
+        expect(asInstanceOf(PluginBoxes.fieldAt(plugins(source, "VaporisateurDeviceBox")[0], "cutoff"), Float32Field).getValue()).toBe(2000)
         await expect(MixVariations.build(host, createEnv(), source, "Kick", {device: "Nano", preset: undefined, code: undefined, params: []}))
             .rejects.toThrow(/no instrument unit/)
         await expect(MixVariations.build(host, createEnv(), source, AuditionSandbox.UnitLabel, {device: "Moog", preset: undefined, code: undefined, params: []}))

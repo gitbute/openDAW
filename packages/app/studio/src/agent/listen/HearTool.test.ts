@@ -72,7 +72,7 @@ describe("hear tool", () => {
         const tool = createHearTool(createDeps())
         expect(tool.inputSchema.type).toBe("object")
         expect(tool.requires).toEqual(["audio"])
-        expect(tool.description).toContain("audio(line)")
+        expect(tool.description).not.toContain("audio(line)")
     })
 
     it("rejects malformed arguments before rendering", async () => {

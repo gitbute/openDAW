@@ -59,12 +59,12 @@ export const createRunScriptTool = (runner: AgentScriptRunner): AgentTool => ({
     name: "run_script",
     description: Description,
     inputSchema: InputSchema,
-    execute: async (args: JsonObject): Promise<AgentToolResult> => {
+    execute: async (args: JsonObject, signal?: AbortSignal): Promise<AgentToolResult> => {
         const {code, apply} = args
         if (typeof code !== "string" || typeof apply !== "boolean") {
             return AgentToolResult.failure("run_script expects {code: string, apply: boolean}")
         }
-        const result = await runner.run({code, apply})
+        const result = await runner.run({code, apply}, signal)
         return {...AgentToolResult.json(toJson(result)), ok: result.ok}
     }
 })

@@ -3,6 +3,14 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.0.109](https://github.com/andremichelle/openDAW/compare/@opendaw/lib-box@0.0.108...@opendaw/lib-box@0.0.109) (2026-12-10)
+
+**Note:** Version bump only for package @opendaw/lib-box
+
+## [0.0.108](https://github.com/andremichelle/openDAW/compare/@opendaw/lib-box@0.0.107...@opendaw/lib-box@0.0.108) (2026-12-09)
+
+**Note:** Version bump only for package @opendaw/lib-box
+
 ## [0.0.107](https://github.com/andremichelle/openDAW/compare/@opendaw/lib-box@0.0.106...@opendaw/lib-box@0.0.107) (2026-11-30)
 
 **Note:** Version bump only for package @opendaw/lib-box

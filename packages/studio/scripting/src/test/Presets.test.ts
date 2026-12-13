@@ -1,9 +1,13 @@
+import {createFixture} from "./Fixture"
 import {describe, expect, it} from "vitest"
 import {Box} from "@opendaw/lib-box"
-import {PresetEncoder, PresetHeader, TubularPreset} from "@opendaw/studio-adapters"
-import {TubularDeviceBox} from "@opendaw/studio-boxes"
-import {createFixture} from "./Fixture"
-import {InstrumentAudioUnit, Vaporisateur} from "../Api"
+import {PresetEncoder, PresetHeader} from "@opendaw/studio-adapters"
+import {asInstanceOf} from "@opendaw/lib-std"
+import {TubularImpl} from "../impl/devices/PluginInstrumentImpls"
+import {PluginScripts} from "../impl/devices/PluginScripts"
+import {TubularPreset} from "../impl/tubular/TubularPreset"
+import {InstrumentAudioUnit} from "../Api"
+import {Vaporisateur} from "../PluginApi"
 import {InstrumentAudioUnitImpl} from "../impl/AudioUnits"
 import {Facade} from "../impl/Common"
 
@@ -88,7 +92,8 @@ describe("Presets", () => {
         const source = project.addInstrumentUnit("Tubular").instrument
         source.algorithm = 17
         source.label = "BRASS 1"
-        host.voices.set("Cart/3", TubularPreset.read(boxOf(source) as TubularDeviceBox))
+        const device = asInstanceOf(source, TubularImpl)
+        host.voices.set("Cart/3", TubularPreset.read(PluginScripts.contextOf(device.context, device.box, []).fields))
         const target = project.addInstrumentUnit("Tubular").instrument
         await api.loadTubularVoice(target, "Cart", 3)
         expect(target.algorithm).toBe(17)

@@ -1,8 +1,11 @@
+import {PluginBoxes} from "@opendaw/studio-adapters"
+import {EffectDeviceSchemaBox, PointerField} from "@opendaw/lib-box"
+import {asInstanceOf} from "@opendaw/lib-std"
 import {afterEach, describe, expect, it, vi} from "vitest"
 import {Errors, isDefined, Option, Terminable, UUID} from "@opendaw/lib-std"
 import {PPQN} from "@opendaw/lib-dsp"
 import {AudioBusFactory, ExportConfiguration, InstrumentFactories, ProjectSkeleton} from "@opendaw/studio-adapters"
-import {AudioSinkDeviceBox, AuxSendBox, CompressorDeviceBox, WclapDeviceBox} from "@opendaw/studio-boxes"
+import {AudioSinkDeviceBox, AuxSendBox, WclapDeviceBox} from "@opendaw/studio-boxes"
 import {AudioUnitType, Colors, IconSymbol} from "@opendaw/studio-enums"
 import type {Project, ProjectEnv} from "@opendaw/studio-core"
 import type {AgentRenderEngine} from "./AgentRenderer"
@@ -203,10 +206,10 @@ describe("AgentRenderer", () => {
         const [bass, keys] = project.rootBoxAdapter.audioUnits.adapters().filter(unit => !unit.isOutput)
         const {compressor, maximizer} = project.editing.modify(() => {
             const compressor = project.api.insertEffect(keys.box.audioEffects, EffectFactories.Compressor)
-            if (compressor instanceof CompressorDeviceBox) {compressor.sideChain.refer(bass.box)}
+            asInstanceOf(PluginBoxes.fieldAt(asInstanceOf(compressor, EffectDeviceSchemaBox), "sideChain"), PointerField).refer(bass.box)
             const maximizer = project.api.insertEffect(project.primaryAudioUnitBox.audioEffects, EffectFactories.Maximizer)
             const bypassed = project.api.insertEffect(bass.box.audioEffects, EffectFactories.Compressor)
-            if (bypassed instanceof CompressorDeviceBox) {bypassed.enabled.setValue(false)}
+            bypassed.enabled.setValue(false)
             return {compressor, maximizer}
         }).unwrap()
         const quanta = Math.ceil(4 * 48_000 / 128)
@@ -272,14 +275,14 @@ describe("AgentRenderer", () => {
         }
         const rendering = AgentRenderer.render(project, {bars: {from: 1, to: 4}}, undefined, {engine: hanging})
         const outcome = rendering.then(() => "resolved", (error: unknown) => error)
-        await vi.advanceTimersByTimeAsync(107_000)
+        await vi.advanceTimersByTimeAsync(17_000)
         expect(signals).toHaveLength(1)
         expect(signals[0].aborted).toBe(false)
         await vi.advanceTimersByTimeAsync(1_000)
         vi.useRealTimers()
         const error = await outcome
         expect(error).toBeInstanceOf(Error)
-        expect((error as Error).message).toMatch(/^render did not finish within 108 s: a sample or plugin did not load; /)
+        expect((error as Error).message).toMatch(/^render did not finish within 18 s/)
         expect(signals[0].aborted, "the engine is told to stop").toBe(true)
         project.terminate()
     })

@@ -1,13 +1,12 @@
 import css from "./StageDialog.sass?inline"
-import {DefaultObservableValue, Lifecycle, MutableObservableValue, Option, RuntimeNotifier, Terminator, tryCatch} from "@opendaw/lib-std"
+import {DefaultObservableValue, Errors, Lifecycle, MutableObservableValue, Option, RuntimeNotifier, Terminator, tryCatch} from "@opendaw/lib-std"
 import {Clipboard, Html} from "@opendaw/lib-dom"
 import {createElement} from "@opendaw/lib-jsx"
 import {Promises} from "@opendaw/lib-runtime"
 import {Colors, IconSymbol} from "@opendaw/studio-enums"
 import {ProjectProfile} from "@opendaw/studio-core"
 import {Dialog} from "@/ui/components/Dialog"
-import {Button} from "@/ui/components/Button"
-import {Checkbox} from "@/ui/components/Checkbox"
+import {Button, Checkbox} from "@opendaw/plugin-ui"
 import {Icon} from "@/ui/components/Icon"
 import {Surface} from "@/ui/surface/Surface"
 import {openManual} from "@/ui/manuals"
@@ -23,7 +22,7 @@ export namespace StageDialog {
         lifecycle: Lifecycle, model: MutableObservableValue<boolean>, text: string
     }) => (
         <div className="toggle">
-            <Checkbox lifecycle={lifecycle} model={model} appearance={{color: Colors.black}}>
+            <Checkbox lifecycle={lifecycle} model={model}>
                 <Icon symbol={IconSymbol.Checkbox}/>
             </Checkbox>
             <span onclick={() => model.setValue(!model.getValue())}>{text}</span>
@@ -38,6 +37,7 @@ export namespace StageDialog {
             step => dialog.message = `${step}...`, value => progress.setValue(value)))
         dialog.terminate()
         if (status === "rejected") {
+            if (Errors.isAbort(error)) {return}
             return RuntimeNotifier.info({
                 headline: "Could Not Publish",
                 message: error instanceof Error ? error.message : String(error)

@@ -1,11 +1,14 @@
-import {describe, expect, it} from "vitest"
+import {beforeAll, describe, expect, it} from "vitest"
 import {UUID} from "@opendaw/lib-std"
 import {PresetEncoder, PresetHeader} from "@opendaw/studio-adapters"
 import {WclapInstrumentBox, WclapParameterBox} from "@opendaw/studio-boxes"
-import {createFixture, impl, sample} from "./Fixture"
-import {AnyAudioEffect, AnyInstrument, AnyMIDIEffect, InstrumentAudioUnit, Korpus, WclapDevice, WclapInstrument} from "../Api"
+import {createFixture, impl, installStockScripts, sample} from "./Fixture"
+import type {Korpus} from "../PluginApi"
+import {AnyAudioEffect, AnyInstrument, AnyMIDIEffect, InstrumentAudioUnit, WclapDevice, WclapInstrument} from "../Api"
 import {InstrumentAudioUnitImpl} from "../impl/AudioUnits"
 import {Facade} from "../impl/Common"
+
+beforeAll(installStockScripts)
 
 // What WclapParameters.reconcile writes once the engine reports the loaded plugin's parameters
 const reportParameters = (device: unknown, params: ReadonlyArray<{ label: string, min: number, max: number, value: number, flags?: number }>) => {

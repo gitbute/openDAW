@@ -3,17 +3,18 @@ import {ProjectSkeleton} from "@opendaw/studio-adapters"
 import {int, isDefined, isNull, Nullable, panic} from "@opendaw/lib-std"
 import {
     AnyAudioEffect, AnyAudioUnit, AnyDevice, AnyInstrument, AnyMIDIEffect, Api, Apparat, AudioEffectHost, AudioEffects,
-    DialogField, DialogSpec, DialogValues, Instruments, MIDIEffects, Project, Sample, Soundfont, SpielwerkEffect,
-    StockAudioEffectKey, StockInstrumentKey, StockMIDIEffectKey, Tubular, WclapEffect, WclapInstrument, WclapMIDIEffect,
+    DialogField, DialogSpec, DialogValues, Instruments, MIDIEffects, Project, Sample, SpielwerkEffect,
+    StockAudioEffectKey, StockInstrumentKey, StockMIDIEffectKey, WclapEffect, WclapInstrument, WclapMIDIEffect,
     WerkstattEffect
 } from "../Api"
+import type {Soundfont, Tubular} from "../PluginApi"
 import {ScriptHostProtocol} from "../ScriptHostProtocol"
 import {ProjectImpl} from "./ProjectImpl"
 import {Guard} from "./Guard"
 import {Facade} from "./Common"
 import {Presets} from "./Presets"
 import {Additions} from "./Additions"
-import {TubularImpl} from "./devices/Instruments"
+import {TubularImpl} from "./devices/PluginInstrumentImpls"
 import {DialogSpecs} from "./DialogSpecs"
 
 export class ApiImpl implements Api {

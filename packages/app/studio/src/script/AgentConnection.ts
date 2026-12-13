@@ -161,8 +161,15 @@ export class AgentConnection {
                 sendAgent()
             }
         }
+        const calls = new Map<number, AbortController>()
         socket.onmessage = async (event: MessageEvent) => {
+            if (this.#socket.unwrapOrNull() !== socket) {return}
             const request: unknown = JSON.parse(String(event.data))
+            if (argumentOf(request, "type") === "cancel") {
+                const id = argumentOf(request, "id")
+                if (typeof id === "number") {calls.get(id)?.abort()}
+                return
+            }
             if (isTokenMessage(request)) {
                 this.#storeToken(request.token, request.expires)
                 if (this.#state.getValue() !== "connected") {
@@ -172,12 +179,19 @@ export class AgentConnection {
                 return
             }
             if (!isToolCall(request)) {return}
-            const result = this.#mcp.has(request.name)
-                ? await this.#mcp.call(request.name, request.arguments)
-                : await this.#callTool(request.name, request.arguments)
+            const controller = new AbortController()
+            calls.set(request.id, controller)
+            const result = await (this.#mcp.has(request.name)
+                ? this.#mcp.call(request.name, request.arguments, controller.signal)
+                : this.#callTool(request.name, request.arguments))
+                .catch(error => AgentMcp.failure(String(error)))
+            calls.delete(request.id)
+            if (controller.signal.aborted || socket.readyState !== WebSocket.OPEN) {return}
             socket.send(JSON.stringify({type: "tool-result", id: request.id, ...result}))
         }
         socket.onclose = () => {
+            calls.forEach(controller => controller.abort())
+            calls.clear()
             if (this.#socket.unwrapOrNull() !== socket) {return}
             this.#socket = Option.None
             this.#endTask()

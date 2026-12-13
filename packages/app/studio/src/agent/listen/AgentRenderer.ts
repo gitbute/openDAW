@@ -11,7 +11,7 @@ import {
     TrackType
 } from "@opendaw/studio-adapters"
 import {AudioSinkDeviceBox, WclapDeviceBox} from "@opendaw/studio-boxes"
-import {OfflineEngineRenderer, Project} from "@opendaw/studio-core"
+import {OfflineEngineRenderer, Project, type RenderResource} from "@opendaw/studio-core"
 import {AgentRender, AgentRenderRequest} from "./AgentRender"
 import {RenderSpan, RenderTimeline} from "./RenderTimeline"
 import {InspectUnits} from "@/agent/inspect/InspectUnits"
@@ -27,7 +27,7 @@ export type AgentRenderEngine = (source: Project, configuration: ExportConfigura
                                  numberOfFrames: int, sampleRate: int, abortSignal: Optional<AbortSignal>,
                                  onDeviceMessage: (uuid: string, message: string) => void,
                                  onScriptLoad: Procedure<ScriptLoadReport>,
-                                 broadcasts: BroadcastRequest) => Promise<ReadonlyArray<Float32Array>>
+                                 broadcasts: BroadcastRequest, observe?: Procedure<RenderResource>) => Promise<ReadonlyArray<Float32Array>>
 
 export type LabeledUnit = { readonly unit: AudioUnitBoxAdapter, readonly label: string }
 
@@ -38,9 +38,9 @@ export namespace AgentRenderer {
 
     export const offlineEngine: AgentRenderEngine = async (source, configuration, startPpqn, numberOfFrames,
                                                            sampleRate, abortSignal, onDeviceMessage, onScriptLoad,
-                                                           broadcasts) => {
+                                                           broadcasts, observe) => {
         const renderer = await OfflineEngineRenderer
-            .create(source, Option.wrap(configuration), sampleRate, abortSignal, onDeviceMessage, true, broadcasts.devices)
+            .create(source, Option.wrap(configuration), sampleRate, abortSignal, onDeviceMessage, true, broadcasts.devices, observe)
         const channels = await renderer.renderFrames(startPpqn, numberOfFrames, abortSignal)
         renderer.scriptLoad.ifSome(onScriptLoad)
         broadcasts.onRecorded(renderer.recordedBroadcasts)
@@ -159,8 +159,8 @@ export namespace AgentRenderer {
                 if (box instanceof WclapDeviceBox) {box.enabled.setValue(false)}
             }))
             boxGraph.endTransaction()
-            const rendered = await Promises.tryCatch(RenderDeadline.run(deadline, abortSignal, signal =>
-                engine(copy, configuration, startPpqn, totalFrames, sampleRate, signal, onMessage, onLoad, broadcasts)))
+            const rendered = await Promises.tryCatch(RenderDeadline.run(deadline, abortSignal, (signal, observe) =>
+                engine(copy, configuration, startPpqn, totalFrames, sampleRate, signal, onMessage, onLoad, broadcasts, observe)))
             copy.terminate()
             return rendered
         }

@@ -4,8 +4,7 @@ import {
     AgentJson,
     type AgentTool,
     type AgentToolContent,
-    type JsonObject,
-    type JsonValue
+    type JsonObject
 } from "@/agent/AgentTool"
 import type {StudioService} from "@/service/StudioService"
 import {AgentToolboxes} from "@/agent/AgentToolboxes"
@@ -41,17 +40,22 @@ export class AgentMcp {
 
     has(name: string): boolean {return this.#tools().some(tool => tool.name === name)}
 
-    async call(name: string, args: unknown): Promise<AgentMcp.Result> {
+    async call(name: string, args: unknown, outer?: AbortSignal): Promise<AgentMcp.Result> {
         const tool = this.#tools().find(candidate => candidate.name === name)
         if (!isDefined(tool)) {return AgentMcp.failure(`Unknown tool ${name}`)}
-        const parsed: JsonValue = JSON.parse(JSON.stringify(args ?? {}))
-        const input: JsonObject = AgentJson.isJsonObject(parsed) ? parsed : {}
-        const queue = this.#queueOf()
-        const result = await queue.schedule(queue.isConcurrent(tool, input), () => AgentToolQueue.run(tool, input))
+        const input: JsonObject = AgentJson.isJsonObject(args) ? args : {}
+        const limit = AbortSignal.timeout(50_000)
+        const changed = new AbortController()
+        const original = this.#service.optProject.unwrapOrNull()
+        const watch = this.#service.projectProfileService.subscribe(() => {
+            if (original !== this.#service.optProject.unwrapOrNull()) {changed.abort(new Error("The open project changed"))}
+        })
+        const signal = AbortSignal.any(isDefined(outer) ? [outer, limit, changed.signal] : [limit, changed.signal])
+        const result = await this.#queueOf().dispatch(tool, input, signal).finally(() => watch.terminate())
         return {content: result.content, isError: !result.ok}
     }
 
-    #tools(): ReadonlyArray<AgentTool> {return this.#queueOf().toolboxes.flatMap(toolbox => toolbox.tools)}
+    #tools(): ReadonlyArray<AgentTool> {return this.#queueOf().tools}
 
     #queueOf(): AgentToolQueue {
         if (this.#queue.isEmpty()) {

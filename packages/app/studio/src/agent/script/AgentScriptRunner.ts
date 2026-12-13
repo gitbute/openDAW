@@ -1,4 +1,4 @@
-import {int, isDefined, isNull, Nullable, Option, Optional, Terminable, tryCatch, UUID} from "@opendaw/lib-std"
+import {int, isDefined, isNull, Nullable, Option, Optional, Terminable, TimeSpan, tryCatch, UUID} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
 import type {UpdateTask} from "@opendaw/lib-box"
 import type {BoxIO} from "@opendaw/studio-boxes"
@@ -31,13 +31,21 @@ export type ScriptRunResult = {
 }
 
 export interface AgentScriptEnvironment extends Terminable {
-    compile(code: string): Promise<ScriptCompilation>
-    execute(js: string, context: ScriptExecutionContext): Promise<AgentScriptOutcome>
+    compile(code: string, signal?: AbortSignal): Promise<ScriptCompilation>
+    execute(js: string, context: ScriptExecutionContext, signal?: AbortSignal): Promise<AgentScriptOutcome>
     target(): Option<ScriptEdits.Target>
     context(): ScriptExecutionContext
     discardUnusedSamples(): Promise<void>
     // waits for the WebCLAP plugins an applied run created and describes them
     settlePlugins(uuids: ReadonlyArray<UUID.Bytes>): Promise<ReadonlyArray<JsonObject>>
+}
+
+const untilAbort = <T>(pending: Promise<T>, signal?: AbortSignal): Promise<T> => {
+    if (!isDefined(signal)) {return pending}
+    const {promise, reject} = Promise.withResolvers<never>()
+    const abort = (): void => reject(signal.reason)
+    if (signal.aborted) {abort()} else {signal.addEventListener("abort", abort, {once: true})}
+    return Promise.race([pending, promise]).finally(() => signal.removeEventListener("abort", abort))
 }
 
 const Initial: ScriptRunResult = {
@@ -85,17 +93,21 @@ export class AgentScriptRunner implements Terminable {
         this.#queue = Promise.resolve()
     }
 
-    run(request: ScriptRunRequest): Promise<ScriptRunResult> {
-        const next = this.#queue.then(() => this.#run(request))
-            .finally(() => Promises.tryCatch(this.#environment.discardUnusedSamples()))
+    run(request: ScriptRunRequest, signal?: AbortSignal): Promise<ScriptRunResult> {
+        const next = this.#queue.then(() => this.#run(request, signal))
+            .finally(() => Promises.timeout(this.#environment.discardUnusedSamples(), TimeSpan.seconds(3),
+                "Timed out discarding unused samples").catch(error => console.warn(error)))
         this.#queue = next.then(() => undefined, () => undefined)
         return next
     }
 
     terminate(): void {this.#environment.terminate()}
 
-    async #run({code, apply}: ScriptRunRequest): Promise<ScriptRunResult> {
-        const compiled = await Promises.tryCatch(this.#environment.compile(code))
+    async #run({code, apply}: ScriptRunRequest, signal?: AbortSignal): Promise<ScriptRunResult> {
+        signal?.throwIfAborted()
+        const original = this.#environment.target().map(target => target.boxGraph).unwrapOrNull()
+        const compiled = await Promises.tryCatch(untilAbort(this.#environment.compile(code, signal), signal))
+        signal?.throwIfAborted()
         if (compiled.status === "rejected") {return failure("typecheck", `Could not type-check: ${messageOf(compiled.error)}`)}
         const {diagnostics, output} = compiled.value
         if (diagnostics.length > 0) {
@@ -104,9 +116,12 @@ export class AgentScriptRunner implements Terminable {
         }
         if (output.isEmpty()) {return failure("typecheck", "TypeScript produced no output")}
         const {js, sourceMap} = output.unwrap()
+        signal?.throwIfAborted()
         const watch = this.#environment.target().map(({boxGraph}) => new ScriptEdits.Watch(boxGraph)).unwrapOrUndefined()
-        const executed = await Promises.tryCatch(this.#environment.execute(js, this.#environment.context()))
+        const execution = this.#environment.execute(js, this.#environment.context(), signal)
+        const executed = await Promises.tryCatch(untilAbort(execution, signal))
         watch?.terminate()
+        signal?.throwIfAborted()
         if (executed.status === "rejected") {return failure("runtime", messageOf(executed.error))}
         const {logs, returned, error, invalid, edits, notices} = executed.value
         if (isDefined(error)) {
@@ -124,6 +139,8 @@ export class AgentScriptRunner implements Terminable {
         if (isDefined(invalid)) {return refuse(`The edited project is invalid, nothing was applied: ${invalid}`)}
         if (!apply || isNull(edits)) {return {...done, ok: true}}
         if (target.isEmpty()) {return refuse("No project is open, nothing was applied")}
+        signal?.throwIfAborted()
+        if (original !== target.unwrap().boxGraph) {return refuse("The open project changed, nothing was applied")}
         const applied = tryCatch(() => ScriptEdits.apply(target.unwrap(), edits.updates, edits.checksum, watch))
         if (applied.status === "failure") {return refuse(applyFailure(applied.error))}
         if (!applied.value) {
@@ -133,7 +150,9 @@ export class AgentScriptRunner implements Terminable {
         }
         const created = createdPlugins(edits.updates)
         if (created.length === 0) {return {...done, ok: true, applied: true}}
-        const plugins = await Promises.tryCatch(this.#environment.settlePlugins(created))
+        const plugins = await Promises.tryCatch(untilAbort(this.#environment.settlePlugins(created), signal))
+        signal?.throwIfAborted()
+        if (plugins.status === "rejected") {console.warn(plugins.error)}
         return {...done, ok: true, applied: true, plugins: plugins.status === "resolved" ? plugins.value : []}
     }
 }

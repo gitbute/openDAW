@@ -1,9 +1,10 @@
-import {int, Option} from "@opendaw/lib-std"
+import {asInstanceOf, int, Option} from "@opendaw/lib-std"
 import {ppqn, PPQN} from "@opendaw/lib-dsp"
-import {AudioUnitBoxAdapter, Euclid, Grooves} from "@opendaw/studio-adapters"
-import {EuclidDeviceBox} from "@opendaw/studio-boxes"
+import {AudioUnitBoxAdapter, Grooves, PluginBoxes} from "@opendaw/studio-adapters"
+import {BooleanField, EffectDeviceSchemaBox, Float32Field, Int32Field, PointerField, SchemaBox} from "@opendaw/lib-box"
 import {Project} from "@opendaw/studio-core"
-import {EuclidRhythm} from "@/ui/devices/midi-effects/Euclid/EuclidRhythm"
+import {Euclid} from "../../../../../../crates/stock-devices/device-euclid/editor/Euclid"
+import {EuclidRhythm} from "../../../../../../crates/stock-devices/device-euclid/editor/EuclidRhythm"
 
 type Hit = { readonly position: ppqn, readonly duration: ppqn, readonly pitch: int, readonly velocity: number }
 
@@ -22,9 +23,9 @@ export namespace EuclidHits {
         return Number(value >> 40n) / (1 << 24)
     }
 
-    export const devicesOf = (unit: AudioUnitBoxAdapter): ReadonlyArray<EuclidDeviceBox> => unit.midiEffects.mapOr(effects =>
+    export const devicesOf = (unit: AudioUnitBoxAdapter): ReadonlyArray<EffectDeviceSchemaBox> => unit.midiEffects.mapOr(effects =>
         effects.adapters().filter(effect => effect.enabledField.getValue()).map(effect => effect.box)
-            .filter((box): box is EuclidDeviceBox => box instanceof EuclidDeviceBox), [])
+            .filter((box): box is EffectDeviceSchemaBox => box instanceof EffectDeviceSchemaBox && box.name === "EuclidDeviceBox"), [])
 
     const distanceToNext = (steps: ReadonlyArray<EuclidRhythm.Step>, index: int, left: number, step: number): number => {
         for (let ahead = 1; ahead <= steps.length; ahead++) {
@@ -34,33 +35,43 @@ export namespace EuclidHits {
         return Math.min(steps.length * step, left)
     }
 
-    const generate = (project: Project, device: EuclidDeviceBox, pattern: int, from: ppqn, to: ppqn): ReadonlyArray<Hit> => {
-        const factor = Euclid.GlobalFactors[device.rate.getValue()] ?? 1
-        const period = device.length.getValue() > 0 ? device.length.getValue() * PPQN.SemiQuaver / factor : Infinity
-        const warp = device.patterns.fields()[pattern].groove.targetVertex.match({
+    const value = (box: SchemaBox, path: string): number => {
+        const field = PluginBoxes.fieldAt(box, path)
+        return field instanceof Float32Field ? field.getValue() : asInstanceOf(field, Int32Field).getValue()
+    }
+    const grooveOf = (device: EffectDeviceSchemaBox, pattern: int): PointerField =>
+        asInstanceOf(PluginBoxes.fieldAt(device, "patterns." + pattern + ".groove"), PointerField)
+
+    const generate = (project: Project, device: EffectDeviceSchemaBox, pattern: int, from: ppqn, to: ppqn): ReadonlyArray<Hit> => {
+        const factor = Euclid.GlobalFactors[value(device, "rate")] ?? 1
+        const period = value(device, "length") > 0 ? value(device, "length") * PPQN.SemiQuaver / factor : Infinity
+        const warp = grooveOf(device, pattern).targetVertex.match({
             none: () => (position: ppqn): ppqn => position,
             some: ({box}) => {
                 const adapter = Grooves.adapterOf(project, Grooves.asGrooveBox(box))
                 return (position: ppqn): ppqn => adapter.warp(position)
             }
         })
-        const lanes = Euclid.lanesOf(device)
-        const soloed = lanes.some(lane => Euclid.rhythmOf(lane, pattern).solo.getValue())
+        const lanes = PluginBoxes.collect(PluginBoxes.fieldAt(device, "lanes"))
+        const suffix = Euclid.suffixOf(pattern)
+        const flag = (lane: SchemaBox, key: string): boolean =>
+            asInstanceOf(PluginBoxes.fieldAt(lane, key + suffix), BooleanField).getValue()
+        const soloed = lanes.some(lane => flag(lane, "solo"))
         const low = Math.max(0, from - PPQN.Bar)
         const high = to + PPQN.Bar
         const hits: Array<Hit> = []
         lanes.forEach(lane => {
-            const rhythm = Euclid.rhythmOf(lane, pattern)
-            if (rhythm.mute.getValue() || (soloed && !rhythm.solo.getValue())) {return}
+            const rhythm = (key: string): number => value(lane, key + suffix)
+            if (flag(lane, "mute") || (soloed && !flag(lane, "solo"))) {return}
             const steps = EuclidRhythm.steps({
-                steps: rhythm.steps.getValue(), pulses: rhythm.pulses.getValue(), rotate: rhythm.rotate.getValue(),
-                accents: rhythm.accents.getValue(), accentRotate: rhythm.accentRotate.getValue(),
-                bursts: rhythm.bursts.getValue(), burstRotate: rhythm.burstRotate.getValue()
+                steps: rhythm("steps"), pulses: rhythm("pulses"), rotate: rhythm("rotate"),
+                accents: rhythm("accents"), accentRotate: rhythm("accentRotate"),
+                bursts: rhythm("bursts"), burstRotate: rhythm("burstRotate")
             })
-            const step = (Euclid.ValueQuarters[rhythm.rate.getValue()] ?? 0.25) * PPQN.Quarter / factor
-            const pitch = lane.note.getValue(), chance = lane.chance.getValue(), gate = lane.gate.getValue()
-            const repeats = Math.min(Euclid.MaxRepeats, Math.max(Euclid.MinRepeats, rhythm.repeats.getValue()))
-            const fade = rhythm.fade.getValue()
+            const step = (Euclid.ValueQuarters[rhythm("rate")] ?? 0.25) * PPQN.Quarter / factor
+            const pitch = value(lane, "note"), chance = value(lane, "chance"), gate = value(lane, "gate")
+            const repeats = Math.min(Euclid.MaxRepeats, Math.max(Euclid.MinRepeats, rhythm("repeats")))
+            const fade = rhythm("fade")
             let periodStart = Number.isFinite(period) ? Math.max(0, Math.floor((low - step) / period) * period) : 0
             while (periodStart < high) {
                 const periodEnd = periodStart + period
@@ -71,7 +82,7 @@ export namespace EuclidHits {
                     if (!hit || (chance < 1.0 && unitHash(pitch, Math.round(start / step)) >= chance)) {continue}
                     const triggers = burst ? repeats : 1
                     const spacing = step / triggers
-                    const base = accent ? 1.0 : lane.velocity.getValue()
+                    const base = accent ? 1.0 : value(lane, "velocity")
                     for (let trigger = 0; trigger < triggers; trigger++) {
                         const at = start + trigger * spacing
                         if (at >= periodEnd) {continue}
@@ -103,15 +114,15 @@ export namespace EuclidHits {
         const later = effects.slice(last + 1).filter(effect => effect.enabledField.getValue())
         const remarks: Array<string> = []
         const notes = devices.flatMap(device => {
-            const pattern = device.pattern.getValue()
+            const pattern = value(device, "pattern")
             const name = device.label.getValue()
-            const automated = device.pattern.pointerHub.nonEmpty() ? ", pattern automation not followed" : ""
+            const automated = PluginBoxes.fieldAt(device, "pattern").pointerHub.nonEmpty() ? ", pattern automation not followed" : ""
             if (pattern < 0) {
                 remarks.push(`${name}: pattern off, no hits${automated}`)
                 return []
             }
             const hits = generate(project, device, pattern, from, to)
-            const groove = device.patterns.fields()[pattern].groove.targetVertex.nonEmpty() ? ", groove applied" : ""
+            const groove = grooveOf(device, pattern).targetVertex.nonEmpty() ? ", groove applied" : ""
             remarks.push(`${name}: ${hits.length} generated hits of pattern ${pattern + 1} included (chance as the engine plays it${groove}${automated})`)
             return hits
         })

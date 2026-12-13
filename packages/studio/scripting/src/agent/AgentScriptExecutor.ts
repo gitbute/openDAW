@@ -5,10 +5,11 @@ import {UpdateTask} from "@opendaw/lib-box"
 import {BoxIO} from "@opendaw/studio-boxes"
 import {
     AnyAudioEffect, AnyAudioUnit, AnyDevice, AnyInstrument, AnyMIDIEffect, Api, Apparat, AudioEffectHost, AudioEffects,
-    DialogField, DialogSpec, DialogValues, Instruments, MIDIEffects, Project, Sample, Soundfont, SpielwerkEffect,
-    StockAudioEffectKey, StockInstrumentKey, StockMIDIEffectKey, Tubular, WclapEffect, WclapInstrument, WclapMIDIEffect,
+    DialogField, DialogSpec, DialogValues, Instruments, MIDIEffects, Project, Sample, SpielwerkEffect,
+    StockAudioEffectKey, StockInstrumentKey, StockMIDIEffectKey, WclapEffect, WclapInstrument, WclapMIDIEffect,
     WerkstattEffect
 } from "../Api"
+import type {Soundfont, Tubular} from "../PluginApi"
 import {
     DialogValue, MixdownRequest, ScriptAddition, ScriptHostProtocol, ScriptPreset, ScriptWclapAnswer, ScriptWclapQuery
 } from "../ScriptHostProtocol"

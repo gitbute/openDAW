@@ -1,7 +1,10 @@
+import {SchemaRegistry} from "@opendaw/lib-box"
 import {
     Arrays,
     DefaultObservableValue,
+    EmptyProcedure,
     Errors,
+    Procedure,
     int,
     isDefined,
     Nullable,
@@ -14,7 +17,8 @@ import {
     UUID
 } from "@opendaw/lib-std"
 import {AudioData, PcmData, ppqn} from "@opendaw/lib-dsp"
-import {ApparatDeviceBox, SpielwerkDeviceBox, WerkstattDeviceBox} from "@opendaw/studio-boxes"
+import {SoundfontLoading} from "./soundfont/SoundfontLoading"
+import {AudioFileBox, SoundfontFileBox, ApparatDeviceBox, SpielwerkDeviceBox, WerkstattDeviceBox} from "@opendaw/studio-boxes"
 import {Communicator, Messenger, Promises, Wait} from "@opendaw/lib-runtime"
 import {AnimationFrame} from "@opendaw/lib-dom"
 import {
@@ -46,7 +50,9 @@ import {WclapBundles} from "./wclap"
 import {AudioWorklets} from "./AudioWorklets"
 import {MIDIReceiver} from "./midi"
 import {MixdownSection} from "./MixdownSection"
+import {PluginPackages} from "./plugins/PluginPackages"
 import {RenderQuantum} from "./RenderQuantum"
+import {NamWasm} from "./NamWasm"
 
 // The engine worker every offline render runs in: the wasm engine, installed by `WasmEngine.install`.
 // studio-core cannot import studio-core-wasm (that package depends on THIS one), so the url + artifact
@@ -63,6 +69,8 @@ const abortable = <T>(promise: Promise<T>, abortSignal?: AbortSignal): Promise<T
     })
 }
 
+export type RenderResource = {readonly name: string, readonly loading: Promise<unknown>}
+
 export class OfflineEngineRenderer {
     // `attachment` travels to the worker as `config.variant` (the wasm artifacts base url).
     static install(url: string, attachment: Record<string, unknown>): void {
@@ -78,7 +86,8 @@ export class OfflineEngineRenderer {
                         abortSignal?: AbortSignal,
                         onDeviceMessage?: (uuid: string, message: string) => void,
                         profileScripts: boolean = false,
-                        recordBroadcasts: ReadonlyArray<string> = []
+                        recordBroadcasts: ReadonlyArray<string> = [],
+                        observe?: Procedure<RenderResource>
     ): Promise<OfflineEngineRenderer> {
         const numStems = ExportConfiguration.countStems(optExportConfiguration)
         if (numStems === 0) {return panic("Nothing to export")}
@@ -87,7 +96,7 @@ export class OfflineEngineRenderer {
         const numberOfChannels = numStems * 2
         const engine = engineWorker.unwrap("No engine worker installed (WasmEngine.install must run first)")
         const worker = new Worker(engine.url, {type: "module"})
-        const messenger = Messenger.for(worker)
+        const messenger = Messenger.for(worker, "offline engine worker (main side)")
         const protocol = Communicator.sender<OfflineEngineProtocol>(
             messenger.channel("offline-engine"),
             dispatcher => new class implements OfflineEngineProtocol {
@@ -117,32 +126,34 @@ export class OfflineEngineRenderer {
         const reader = SyncStream.reader<EngineState>(engineStateIO, () => {})
         const controlFlagsBuffer = new SharedArrayBuffer(4)
         const terminator = new Terminator()
-        const engineMessenger = Messenger.for(channel.port2)
+        const engineMessenger = Messenger.for(channel.port2, "offline engine (main side)")
+        const resource = <T>(name: string, loading: Promise<T>): Promise<T> => {
+            observe?.({name, loading})
+            return loading
+        }
+        const file = (kind: string, uuid: UUID.Bytes): string => {
+            const label = source.boxGraph.findBox(uuid).mapOr(box =>
+                box instanceof AudioFileBox || box instanceof SoundfontFileBox ? box.fileName.getValue() : "", "")
+            return [kind, label, UUID.toString(uuid)].filter(part => part.length > 0).join(" ")
+        }
+        const sample = (uuid: UUID.Bytes): SampleLoader => {
+            const loader = source.sampleManager.getOrCreate(uuid)
+            if (isDefined(observe) && loader.state.type === "error") {source.sampleManager.invalidate(uuid)}
+            return loader
+        }
         Communicator.executor<EngineToClient>(engineMessenger.channel("engine-to-client"), {
             log: (message: string): void => console.log("OFFLINE-ENGINE", message),
             error: (reason: unknown) => console.error("OFFLINE-ENGINE", reason),
             notice: (notice: EngineNotice): void => console.warn("OFFLINE-ENGINE", notice),
             ready: (): void => {},
-            fetchAudio: (uuid: UUID.Bytes): Promise<AudioData> => SampleLoader.frames(source.sampleManager.getOrCreate(uuid)),
-            fetchSample: (uuid: UUID.Bytes): Promise<PcmData> => SampleLoader.stored(source.sampleManager.getOrCreate(uuid)),
-            fetchSoundfont: (uuid: UUID.Bytes): Promise<SoundfontBank.Bank> => new Promise((resolve, reject) => {
-                const handler = source.soundfontManager.getOrCreate(uuid)
-                const subscription = handler.subscribe(state => {
-                    if (state.type === "error") {
-                        reject(new Error(state.reason))
-                        subscription.terminate()
-                    } else if (state.type === "loaded") {
-                        resolve(handler.soundfont.unwrap("handler.soundfont"))
-                        subscription.terminate()
-                    }
-                })
-            }),
-            fetchNamWasm: async (): Promise<ArrayBuffer> => {
-                const url = new URL("@opendaw/nam-wasm/nam.wasm", import.meta.url)
-                const response = await fetch(url)
-                return response.arrayBuffer()
-            },
-            fetchWclapBundle: (url: string): Promise<WclapBundle> => WclapBundles.fetch(url),
+            fetchAudio: (uuid: UUID.Bytes): Promise<AudioData> =>
+                resource(file("sample", uuid), SampleLoader.frames(sample(uuid))),
+            fetchSample: (uuid: UUID.Bytes): Promise<PcmData> =>
+                resource(file("sample", uuid), SampleLoader.stored(sample(uuid))),
+            fetchSoundfont: (uuid: UUID.Bytes): Promise<SoundfontBank.Bank> => resource(file("soundfont", uuid),
+                SoundfontLoading.bank(source.soundfontManager.getOrCreate(uuid), EmptyProcedure)),
+            fetchNamWasm: (): Promise<ArrayBuffer> => resource("NeuralAmp module", NamWasm.fetchBytes()),
+            fetchWclapBundle: (url: string): Promise<WclapBundle> => resource("WebCLAP " + url, WclapBundles.fetch(url)),
             wclapSend: (): void => {},
             wclapState: (): void => {},
             wclapParams: (): void => {},
@@ -250,8 +261,10 @@ export class OfflineEngineRenderer {
                 controlFlagsBuffer,
                 project: source.toArrayBuffer(),
                 exportConfiguration: optExportConfiguration.unwrapOrUndefined(),
-                variant: engine.attachment,
+                variant: {...engine.attachment, pluginModules: PluginPackages.moduleUrls(), pluginWorkers: PluginPackages.workerUrls()},
                 fetchSample: true,
+                schemas: SchemaRegistry.schemaList(),
+                placeholders: SchemaRegistry.placeholderList(),
                 profileScripts,
                 recordBroadcasts
             })
@@ -287,7 +300,8 @@ export class OfflineEngineRenderer {
                        optExportConfiguration: Option<ExportConfiguration>,
                        progress: DefaultObservableValue<number>,
                        abortSignal?: AbortSignal,
-                       sampleRate: int = 48_000
+                       sampleRate: int = 48_000,
+                       observe?: Procedure<RenderResource>
     ): Promise<AudioData> {
         const {timelineBox: {loopArea: {enabled}}, boxGraph} = source
         const wasEnabled = enabled.getValue()
@@ -304,7 +318,7 @@ export class OfflineEngineRenderer {
         const minDurationSeconds = source.tempoMap.intervalToSeconds(startPosition, endPosition)
         const maxDurationSeconds = minDurationSeconds + 30
         const result = await Promises.tryCatch(
-            this.create(source, optExportConfiguration, sampleRate, abortSignal).then(renderer =>
+            this.create(source, optExportConfiguration, sampleRate, abortSignal, undefined, false, [], observe).then(renderer =>
                 renderer.render({minDurationSeconds, maxDurationSeconds}, startPosition, endPosition, progress, abortSignal)))
         boxGraph.beginTransaction()
         enabled.setValue(wasEnabled)

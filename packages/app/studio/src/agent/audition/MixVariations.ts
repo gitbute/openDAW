@@ -150,8 +150,7 @@ export namespace MixVariations {
         }
         if (NotePlayers.includes(unit.instrument.key)) {return panic(`'${unitLabel}' plays audio regions (${unit.instrument.key}), it has no instrument to swap`)}
         await vary(host, scripted, unit, sound, warnings)
-        const skeleton = ProjectSkeleton.decode(ProjectSkeleton.encode(scripted.context.skeleton.boxGraph))
-        return Project.fromSkeleton(env, skeleton)
+        return AuditionSandbox.materialize(env, scripted)
     }
 
     /** The live project's copy without one unit: muted, its aux sends deleted and its audio sinks disabled. */

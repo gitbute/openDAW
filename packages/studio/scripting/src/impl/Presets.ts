@@ -3,7 +3,7 @@ import {Attempt, isDefined, Optional, panic} from "@opendaw/lib-std"
 import {AudioUnitBox, InstrumentCompositeCellBox} from "@opendaw/studio-boxes"
 import {AudioUnitType} from "@opendaw/studio-enums"
 import {
-    Dx7Sysex, EffectPointerType, InstrumentFactories, PresetDecoder, PresetHeader, TubularPreset
+    EffectPointerType, InstrumentFactories, PresetDecoder, PresetHeader
 } from "@opendaw/studio-adapters"
 import {AnyDevice} from "../Api"
 import {ScriptPreset} from "../ScriptHostProtocol"
@@ -12,7 +12,13 @@ import {Facade} from "./Common"
 import {Facades} from "./Facades"
 import {AudioUnitFacade, AudioUnitImpls, InstrumentAudioUnitImpl} from "./AudioUnits"
 import {EffectFacade} from "./devices/EffectChain"
-import {InstrumentFacade, InstrumentImpls, TubularImpl} from "./devices/Instruments"
+import {TubularPreset} from "./tubular/TubularPreset"
+import {Dx7Sysex} from "./tubular/Dx7Sysex"
+import {PluginScripts} from "./devices/PluginScripts"
+import {PluginMIDIEffectImpl} from "./devices/PluginMIDIEffectImpl"
+import {InstrumentFacade} from "./devices/InstrumentFacade"
+import {TubularImpl} from "./devices/PluginInstrumentImpls"
+import {InstrumentImpls} from "./devices/Instruments"
 import {AudioEffectImpls} from "./devices/AudioEffects"
 import {MIDIEffectFacade, MIDIEffectImpls} from "./devices/MIDIEffects"
 
@@ -85,7 +91,7 @@ export namespace Presets {
     }
 
     const applyToEffect = (context: Context, preset: ScriptPreset, effect: EffectFacade): AnyDevice => {
-        const isMidi = effect instanceof MIDIEffectFacade
+        const isMidi = effect instanceof MIDIEffectFacade || effect instanceof PluginMIDIEffectImpl
         const matches = (preset.category === "midi-effect" && isMidi) || (preset.category === "audio-effect" && !isMidi)
         if (!matches) {
             return preset.category === "instrument" || preset.category === "audio-unit"
@@ -121,7 +127,7 @@ export namespace Presets {
         }
         const label = ownLabel(target)
         target.context.edit(() => {
-            TubularPreset.apply(target.box, voice)
+            TubularPreset.apply(PluginScripts.contextOf(target.context, target.box, []).fields, voice)
             if (isDefined(label)) {target.box.label.setValue(label)}
         })
     }

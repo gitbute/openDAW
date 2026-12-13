@@ -9,19 +9,12 @@ const tool = (name: string, concurrent?: AgentTool["concurrent"]): AgentTool => 
 })
 
 describe("AgentToolQueue", () => {
-    const queue = new AgentToolQueue([{
-        namespace: "daw", description: "test",
-        tools: [tool("serial"), tool("parallel", true), tool("dry", args => args.apply !== true)]
-    }])
-    it("finds tools by namespace and name", () => {
-        expect(queue.find("daw", "serial")?.name).toBe("serial")
-        expect(queue.find("other", "serial")).toBeUndefined()
-    })
+    const queue = new AgentToolQueue([tool("serial"), tool("parallel", true), tool("dry", args => args.apply !== true)])
     it("decides concurrency from the tool flag or its predicate", () => {
-        expect(queue.isConcurrent(queue.find("daw", "serial"), {})).toBe(false)
-        expect(queue.isConcurrent(queue.find("daw", "parallel"), {})).toBe(true)
-        expect(queue.isConcurrent(queue.find("daw", "dry"), {apply: false})).toBe(true)
-        expect(queue.isConcurrent(queue.find("daw", "dry"), {apply: true})).toBe(false)
+        expect(queue.isConcurrent(queue.tools[0], {})).toBe(false)
+        expect(queue.isConcurrent(queue.tools[1], {})).toBe(true)
+        expect(queue.isConcurrent(queue.tools[2], {apply: false})).toBe(true)
+        expect(queue.isConcurrent(queue.tools[2], {apply: true})).toBe(false)
         expect(queue.isConcurrent(undefined, {})).toBe(false)
     })
     it("runs serial tasks in order and concurrent ones immediately", async () => {
@@ -76,6 +69,20 @@ describe("AgentToolQueue", () => {
         await third
         expect(order).toEqual(["second started", "third"])
         vi.useRealTimers()
+    })
+    it("drops a cancelled call before it can edit, then runs the next one", async () => {
+        const queue = new AgentToolQueue([])
+        const first = Promise.withResolvers<void>()
+        const holding = queue.schedule(false, () => first.promise)
+        const cancel = new AbortController()
+        const execute = vi.fn(async () => AgentToolResult.text("edited"))
+        const waiting = queue.dispatch({...tool("edit"), execute}, {}, cancel.signal)
+        cancel.abort()
+        expect((await waiting).ok).toBe(false)
+        first.resolve()
+        await holding
+        expect((await queue.dispatch(tool("next"), {}, new AbortController().signal)).ok).toBe(true)
+        expect(execute).not.toHaveBeenCalled()
     })
     it("turns thrown tool errors into failures", async () => {
         const broken: AgentTool = {...tool("broken"), execute: () => Promise.reject(new Error("nope"))}

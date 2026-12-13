@@ -5,7 +5,9 @@
     "CI",
     "BRANCH_NAME",
     "DEPLOY_ENV",
-    "VITE_WCLAP_ORIGIN"
+    "VITE_WCLAP_ORIGIN",
+    "OPENDAW_ALLOW_UNOPTIMISED",
+    "DEVICE_PANIC"
   ],
   "tasks": {
     "build": {
@@ -21,6 +23,26 @@
       ]
     },
     "@opendaw/studio-core-wasm#build": {
+      "dependsOn": [
+        "^build"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        ".env*",
+        "$TURBO_ROOT$/crates/**",
+        "!$TURBO_ROOT$/crates/target/**"
+      ],
+      "outputs": [
+        "dist/**"
+      ]
+    },
+    "@opendaw/plugin-docs#build": {
+      "dependsOn": [
+        "^build"
+      ],
+      "cache": false
+    },
+    "@opendaw/stock-plugins#build": {
       "dependsOn": [
         "^build"
       ],
@@ -77,12 +99,14 @@
       "outputs": []
     },
     "@opendaw/studio-scripting#build": {
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/crates/stock-devices/**"],
       "dependsOn": [
         "^build"
       ],
       "outputs": [
         "dist/**",
-        "src/api.declaration.d.ts"
+        "src/api.declaration.d.ts",
+        "src/impl/tubular/**"
       ]
     },
     "@opendaw/studio-forge-boxes#build": {
@@ -155,6 +179,12 @@
       "cache": false,
       "persistent": true
     },
+    "@opendaw/studio-scripting#test": {
+      "dependsOn": ["build", "@opendaw/stock-plugins#build"]
+    },
+    "@opendaw/studio-adapters#test": {
+      "dependsOn": ["^build", "@opendaw/stock-plugins#build"]
+    },
     "test": {
       "dependsOn": [
         "^build"
@@ -162,7 +192,8 @@
     },
     "@opendaw/studio-core-wasm#test": {
       "dependsOn": [
-        "build"
+        "build",
+        "@opendaw/stock-plugins#build"
       ],
       "cache": false
     },

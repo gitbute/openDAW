@@ -1,3 +1,5 @@
+import {PluginLoader} from "@opendaw/studio-core"
+import {PluginCatalogue} from "@opendaw/studio-adapters"
 import {int, TimeSpan} from "@opendaw/lib-std"
 import {Promises, Wait} from "@opendaw/lib-runtime"
 import agentScriptWorkerUrl from "@opendaw/studio-scripting/AgentScriptWorker.js?worker&url"
@@ -27,21 +29,29 @@ const awaitTypeScript = async (monaco: Monaco): Promise<void> => {
 
 export namespace AgentScriptStudio {
     // Type-checks on a hidden Monaco model and runs in a dedicated worker against the open project.
-    export const createRunner = (service: StudioService, timeoutMillis: int = 120_000): AgentScriptRunner => {
+    export const createRunner = (service: StudioService, timeoutMillis: int = 45_000): AgentScriptRunner => {
         const host = StudioScriptHost.createHeadless(service)
         const client = new AgentScriptWorkerClient(host, agentScriptWorkerUrl, timeoutMillis, () => host.abortMixdowns())
         return new AgentScriptRunner({
-            compile: async (code: string) => {
+            compile: async (code, signal) => {
                 const {monaco} = await loadMonacoSetup()
+                signal?.throwIfAborted()
                 const uri = monaco.Uri.parse(ModelUri)
                 const model = monaco.editor.getModel(uri) ?? monaco.editor.createModel(code, "typescript", uri)
                 model.setValue(code)
                 await awaitTypeScript(monaco)
+                signal?.throwIfAborted()
                 return ScriptCompiler.compile(monaco, model)
             },
-            execute: (js, context) => client.execute(js, context),
+            execute: async (js, context, signal) => {
+                const result = await client.execute(js, context, signal)
+                const names = result.edits?.updates.flatMap(task => task.type === "new" ? [String(task.name)] : []) ?? []
+                await PluginLoader.ensure(PluginLoader.idsOf(names))
+                return result
+            },
             target: () => service.optProject,
             context: () => ({
+                catalogue: PluginCatalogue.json(), added: PluginCatalogue.addedJson(), plugins: StudioScriptHost.stockScripts(),
                 sampleRate: service.audioContext.sampleRate,
                 baseFrequency: service.optProject.map(project => project.rootBox.baseFrequency.getValue()).unwrapOrElse(440.0)
             }),

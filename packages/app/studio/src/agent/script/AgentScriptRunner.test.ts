@@ -118,6 +118,44 @@ const selectMaster = (live: ReturnType<typeof createLive>): SelectionBox => {
 }
 
 describe("AgentScriptRunner", () => {
+    it("releases the script queue when a compiler never responds", async () => {
+        const live = createLive()
+        const controller = new AbortController()
+        const started = Promise.withResolvers<void>()
+        const runner = new AgentScriptRunner(live.environment({
+            compile: code => {
+                if (code !== "stuck") {return transpile(code)}
+                started.resolve()
+                return Promise.withResolvers<ScriptCompilation>().promise
+            }
+        }))
+        const stuck = runner.run({code: "stuck", apply: true}, controller.signal)
+        await started.promise
+        const next = runner.run({code: "return 42", apply: false})
+        controller.abort()
+        await expect(stuck).rejects.toThrow()
+        expect((await next).returned).toBe(42)
+        expect(live.calls.executed).toBe(1)
+    })
+
+    it("drops edits returned after cancellation and accepts the next script", async () => {
+        const live = createLive()
+        const start = live.bpm()
+        const controller = new AbortController()
+        const runner = new AgentScriptRunner(live.environment({
+            execute: async (js, context) => {
+                const outcome = await live.executor.executeAgentScript(js, context)
+                controller.abort()
+                return outcome
+            }
+        }))
+        const request = {code: "const project = await openDAW.getProject(); project.bpm = 99", apply: true}
+        await expect(runner.run(request, controller.signal)).rejects.toThrow()
+        expect(live.bpm()).toBe(start)
+        expect((await runner.run(request)).applied).toBe(true)
+        expect(live.bpm()).toBe(99)
+    })
+
     it("reports type errors with their line and runs nothing", async () => {
         const live = createLive()
         const runner = new AgentScriptRunner(live.environment({compile: typecheck}))

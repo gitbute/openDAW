@@ -1,7 +1,7 @@
 import {describe, expect, it} from "vitest"
 import {isDefined, Option, Terminable, UUID} from "@opendaw/lib-std"
 import {AgentToolResult, JsonObject} from "@/agent/AgentTool"
-import {ApparatDeviceBox, AudioUnitBox, ReverbDeviceBox, WerkstattDeviceBox, WerkstattParameterBox} from "@opendaw/studio-boxes"
+import {ApparatDeviceBox, AudioUnitBox, WerkstattDeviceBox, WerkstattParameterBox} from "@opendaw/studio-boxes"
 import type {ScriptHostProtocol} from "@opendaw/studio-scripting"
 import type {ProjectEnv} from "@opendaw/studio-core"
 import type {AgentRenderEngine} from "@/agent/listen/AgentRenderer"
@@ -80,7 +80,7 @@ const fakeEngine = (captured: Array<Captured>): AgentRenderEngine =>
             const werkstatts = effects.filter((box): box is WerkstattDeviceBox => box instanceof WerkstattDeviceBox)
                 .sort((first, second) => first.index.getValue() - second.index.getValue())
             record.others.push(...effects.filter(box => !(box instanceof WerkstattDeviceBox))
-                .map(box => box instanceof ReverbDeviceBox ? "Reverb" : box.name))
+                .map(box => box.name === "ReverbDeviceBox" ? "Reverb" : box.name))
             record.werkstatts += werkstatts.length
             werkstatts.forEach(werkstatt => {
                 const processor = instantiate(werkstatt.code.getValue(), "werkstatt", sampleRate)

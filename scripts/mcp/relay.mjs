@@ -84,30 +84,42 @@ server.on("connection", socket => {
             agentWaiters = []
             toolsChanged()
         } else if (message.type === "tool-result") {
-            const resolve = pending.get(message.id)
+            const call = pending.get(message.id)
             pending.delete(message.id)
-            resolve?.({content: contentOf(message), isError: message.isError === true})
+            call?.finish({content: contentOf(message), isError: message.isError === true})
         }
     })
     socket.on("close", () => {
         studio = null
         agent = null
-        pending.forEach(resolve => resolve(textResult("The studio disconnected.", true)))
+        pending.forEach(({finish}) => finish(textResult("The studio disconnected.", true)))
         pending.clear()
         toolsChanged()
         log("studio disconnected")
     })
 })
-const callTool = ({name, arguments: args}) => new Promise(resolve => {
+const callTool = ({name, arguments: args}, requestId) => new Promise(resolve => {
     if (studio === null) {
         resolve(textResult(notConnected, true))
         return
     }
     const id = ++nextId
-    pending.set(id, resolve)
+    const socket = studio
+    const cancel = message => {
+        if (!pending.has(id)) {return}
+        pending.delete(id)
+        finish(textResult(message, true))
+        if (socket.readyState === socket.OPEN) {socket.send(JSON.stringify({type: "cancel", id}))}
+    }
+    const timer = setTimeout(() => cancel("The studio did not answer in time."), 60_000)
+    const finish = result => {
+        clearTimeout(timer)
+        resolve(result)
+    }
+    pending.set(id, {requestId, finish, cancel})
     studio.send(JSON.stringify({id, kind: "tool", name, arguments: args ?? {}}))
 })
-const handle = async ({method, params}) => {
+const handle = async ({id, method, params}) => {
     switch (method) {
         case "initialize":
             await agentReady()
@@ -124,7 +136,7 @@ const handle = async ({method, params}) => {
             await agentReady()
             return {tools: agent?.tools ?? []}
         case "tools/call":
-            return callTool(params)
+            return callTool(params, id)
         default:
             throw {code: -32601, message: `Unknown method ${method}`}
     }
@@ -132,8 +144,14 @@ const handle = async ({method, params}) => {
 createInterface({input: process.stdin}).on("line", line => {
     if (line.trim().length === 0) {return}
     const message = JSON.parse(line)
-    if (message.id === undefined) {return}
-    Promise.resolve(message).then(handle).then(
+    if (message.id === undefined) {
+        if (message.method === "notifications/cancelled") {
+            const call = Array.from(pending.values()).find(entry => entry.requestId === message.params?.requestId)
+            call?.cancel("The agent cancelled the call.")
+        }
+        return
+    }
+    handle(message).then(
         result => send({jsonrpc: "2.0", id: message.id, result}),
         error => send({jsonrpc: "2.0", id: message.id, error: {code: error.code ?? -32603, message: String(error.message ?? error)}}))
 }).on("close", () => process.exit(0))

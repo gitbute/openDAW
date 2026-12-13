@@ -17,7 +17,7 @@ import guide08 from "@opendaw/studio-scripting/guide/08-globals.md?raw"
 import guide09 from "@opendaw/studio-scripting/guide/09-cookbook.md?raw"
 import apparatGuide from "@/ui/devices/instruments/apparat-starter-prompt.txt?raw"
 import simpleSine from "./examples/apparat/simple-sine.js?raw"
-import type {TubularCartridge} from "@/ui/devices/instruments/TubularDeviceEditor/TubularCartridges"
+import type {TubularCartridge} from "../../../../../../crates/stock-devices/device-tubular/editor/TubularCartridges"
 import {DeclarationIndex, Declarations} from "./Declarations"
 import {ApiReference, GuideChapter} from "./ApiReference"
 import {AssetCatalog, AssetSources, DeviceRole, WclapSource} from "./AssetCatalog"
@@ -484,7 +484,8 @@ describe("DeviceCatalog", () => {
     })
     it("lists devices by category", () => {
         const listing = devices.listing()
-        expect(listing).toMatch(/instrument: .*Vaporisateur.*Tubular/)
+        expect(listing).toMatch(/instrument: .*Vaporisateur/)
+        expect(listing).toMatch(/instrument: .*Tubular/)
         expect(listing).toMatch(/audio-effect: .*Compressor/)
         expect(listing).toMatch(/midi-effect: .*Arpeggio/)
     })

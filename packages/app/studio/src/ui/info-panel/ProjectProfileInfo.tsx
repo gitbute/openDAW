@@ -2,22 +2,21 @@ import css from "./ProjectInfo.sass?inline"
 import {
     DefaultObservableValue,
     isDefined,
-    isNull,
     isUndefined,
     Lifecycle,
     MutableObservableOption,
     Option,
     RuntimeNotifier
 } from "@opendaw/lib-std"
-import {createElement, Inject} from "@opendaw/lib-jsx"
+import {createElement} from "@opendaw/lib-jsx"
 import {StudioService} from "@/service/StudioService.ts"
 import {ProjectProfile} from "@opendaw/studio-core"
 import {Cover} from "./Cover"
 import {Events, Html} from "@opendaw/lib-dom"
-import {Button} from "@/ui/components/Button"
+import {Button} from "@opendaw/plugin-ui"
 import {Colors} from "@opendaw/studio-enums"
 import {PublishMusic} from "@/ui/info-panel/PublishMusic"
-import {PublishCommunity} from "@/community/PublishCommunity"
+import {PublishProject} from "@/community/PublishProject"
 import {CommunityConnection} from "@/community/CommunityConnection"
 import {UploadSoundCloud} from "@/ui/info-panel/UploadSoundCloud"
 import {StageDialog} from "@/stage/StageDialog"
@@ -72,24 +71,7 @@ export const ProjectProfileInfo = ({lifecycle, service}: Construct) => {
         // a new project is saved first (asks for a name), like the SoundCloud and Stage uploads
         const saved = await saveBeforeUpload()
         if (saved.isEmpty()) {return}
-        const connection = CommunityConnection.current.unwrapOrNull()
-        if (isNull(connection)) {return}
-        const progressValue = new DefaultObservableValue(0.0)
-        const dialog = RuntimeNotifier.progress({headline: "Uploading", progress: progressValue})
-        const {status, value: draftUrl, error} = await Promises.tryCatch(PublishCommunity.publish(saved.unwrap(),
-            connection, progress => progressValue.setValue(progress), message => dialog.message = message))
-        dialog.terminate()
-        if (status === "rejected") {
-            if (PublishCommunity.isUnauthorized(error)) {
-                CommunityConnection.disconnect()
-                return RuntimeNotifier.info({
-                    headline: "Connection Revoked",
-                    message: `The openDAW Community did not accept this browser's connection (${error instanceof Error ? error.message : String(error)}). It is removed here. To publish again, press "Connect openDAW" in the community's Settings.`
-                })
-            }
-            return RuntimeNotifier.info({headline: "Upload Failed", message: String(error)})
-        }
-        return PublishCommunity.openDraft(draftUrl)
+        return PublishProject.run(saved.unwrap())
     }
     const communityButton: HTMLElement = (
         <Button lifecycle={lifecycle}
@@ -99,7 +81,7 @@ export const ProjectProfileInfo = ({lifecycle, service}: Construct) => {
         </Button>
     )
     const coverModel = new MutableObservableOption<ArrayBuffer>(cover.unwrapOrUndefined())
-    const buttonPublishText = Inject.value(isDefined(meta.radioToken) ? "Republish" : "Publish")
+    const buttonPublishText: HTMLSpanElement = <span>{isDefined(meta.radioToken) ? "Republish" : "Publish"}</span>
     const unpublishButton: HTMLElement = (
         <Button lifecycle={lifecycle}
                 className={isDefined(meta.radioToken) ? undefined : "hidden"}
@@ -117,7 +99,7 @@ export const ProjectProfileInfo = ({lifecycle, service}: Construct) => {
                         })
                     }
                     unpublishButton.classList.toggle("hidden", true)
-                    buttonPublishText.value = "Republish"
+                    buttonPublishText.textContent = "Republish"
                     delete meta.radioToken
                     await Promises.tryCatch(profile.save())
                     return await RuntimeNotifier.info({
@@ -188,7 +170,7 @@ export const ProjectProfileInfo = ({lifecycle, service}: Construct) => {
                                         })
                                     }
                                     unpublishButton.classList.toggle("hidden", isUndefined(meta.radioToken))
-                                    buttonPublishText.value = isDefined(meta.radioToken) ? "Republish" : "Publish"
+                                    buttonPublishText.textContent = isDefined(meta.radioToken) ? "Republish" : "Publish"
                                     RuntimeNotifier.notify({message: "Publish complete", icon: "Checkbox"})
                                 }}
                                 appearance={{framed: true, color: Colors.purple}}>
@@ -200,14 +182,16 @@ export const ProjectProfileInfo = ({lifecycle, service}: Construct) => {
             </div>
             <div className="label">Upload</div>
             <div className="upload">
-                <Button lifecycle={lifecycle}
-                        onClick={async () => {
-                            const saved = await saveBeforeUpload()
-                            if (saved.nonEmpty()) {await UploadSoundCloud.upload(service, saved.unwrap())}
-                        }}
-                        appearance={{framed: true, color: Colors.orange}}>
-                    SoundCloud
-                </Button>
+                {!location.origin.includes("dev.opendaw.studio") && (
+                    <Button lifecycle={lifecycle}
+                            onClick={async () => {
+                                const saved = await saveBeforeUpload()
+                                if (saved.nonEmpty()) {await UploadSoundCloud.upload(service, saved.unwrap())}
+                            }}
+                            appearance={{framed: true, color: Colors.orange}}>
+                        SoundCloud
+                    </Button>
+                )}
                 <Button lifecycle={lifecycle}
                         onClick={async () => {
                             const saved = await saveBeforeUpload()

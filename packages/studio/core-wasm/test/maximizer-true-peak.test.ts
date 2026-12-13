@@ -4,7 +4,8 @@
 import {describe, expect, it} from "vitest"
 import {UUID} from "@opendaw/lib-std"
 import {AudioMetrics, RenderQuantum} from "@opendaw/lib-dsp"
-import {MaximizerDeviceBox} from "@opendaw/studio-boxes"
+import {DeviceFields, Float32Field, BooleanField} from "@opendaw/lib-box"
+import {PluginDevices} from "@opendaw/studio-adapters"
 import {buildEffectProject, renderEffect} from "./helpers/effect-harness"
 
 const hot = `class Processor {
@@ -39,11 +40,11 @@ const split = (interleaved: Float32Array): ReadonlyArray<Float32Array> => {
 }
 
 const measure = async (threshold: number, lookahead: boolean, enabled = true) => {
-    const source = buildEffectProject(1.0, (graph, unit) => MaximizerDeviceBox.create(graph, UUID.generate(), box => {
+    const source = buildEffectProject(1.0, (graph, unit) => PluginDevices.createEffect(graph, "MaximizerDeviceBox", UUID.generate(), box => {
         box.host.refer(unit.audioEffects)
         box.index.setValue(0)
-        box.threshold.setValue(threshold)
-        box.lookahead.setValue(lookahead)
+        DeviceFields.typed(box, "threshold", Float32Field).setValue(threshold)
+        DeviceFields.typed(box, "lookahead", BooleanField).setValue(lookahead)
         box.enabled.setValue(enabled)
     }), hot)
     const channels = split(await renderEffect(source, 375)).map(channel => channel.slice(4800))

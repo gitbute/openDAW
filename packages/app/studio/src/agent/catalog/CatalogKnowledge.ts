@@ -1,5 +1,5 @@
 import {Option} from "@opendaw/lib-std"
-import {DeviceManualUrls, ScriptDsp} from "@opendaw/studio-adapters"
+import {DeviceManualUrls, PluginCatalogue, ScriptDsp} from "@opendaw/studio-adapters"
 import declarations from "@opendaw/studio-scripting/api.declaration?raw"
 import guide01 from "@opendaw/studio-scripting/guide/01-getting-started.md?raw"
 import guide02 from "@opendaw/studio-scripting/guide/02-time-and-units.md?raw"
@@ -62,7 +62,7 @@ const TopicFiles: Readonly<Record<string, string>> = import.meta.glob<string>(
     {query: "?raw", import: "default", eager: true})
 
 const loadManual: ManualLoader = (key: string): Option<string> => {
-    const url = ManualUrls[key]
+    const url = PluginCatalogue.byKey(key).mapOr(plugin => plugin.manual, ManualUrls[key])
     if (typeof url !== "string") {return Option.None}
     return Option.wrap(ManualFiles[`../../../../manual/public/${url.replace(/^manuals\//, "")}.md`])
 }

@@ -1,9 +1,11 @@
+import {PluginBoxes} from "@opendaw/studio-adapters"
+import {EffectDeviceSchemaBox, PointerField} from "@opendaw/lib-box"
+import {asInstanceOf} from "@opendaw/lib-std"
 import {describe, expect, it} from "vitest"
 import ts from "typescript"
 import {Arrays, isDefined, Option, panic, Terminable, UUID} from "@opendaw/lib-std"
 import {PPQN} from "@opendaw/lib-dsp"
 import {AudioUnitBoxAdapter, InstrumentFactories, ProjectSkeleton} from "@opendaw/studio-adapters"
-import {CompressorDeviceBox} from "@opendaw/studio-boxes"
 import {AgentScriptExecutor, ScriptHostProtocol} from "@opendaw/studio-scripting"
 import type {Project} from "@opendaw/studio-core"
 import {ScriptCompilation, ScriptCompiler} from "@/script/ScriptCompiler"
@@ -33,10 +35,10 @@ const setup = async () => {
         const drums = api.createInstrument(InstrumentFactories.Vaporisateur, {name: "Drums"})
         const bass = api.createInstrument(InstrumentFactories.Vaporisateur, {name: "Bass"})
         const compressor = api.insertEffect(bass.audioUnitBox.audioEffects, EffectFactories.Compressor)
-        if (compressor instanceof CompressorDeviceBox) {compressor.sideChain.refer(drums.audioUnitBox)}
+        asInstanceOf(PluginBoxes.fieldAt(asInstanceOf(compressor, EffectDeviceSchemaBox), "sideChain"), PointerField).refer(drums.audioUnitBox)
         const pad = api.createInstrument(InstrumentFactories.Vaporisateur, {name: "Pad"})
         const duck = api.insertEffect(pad.audioUnitBox.audioEffects, EffectFactories.Compressor)
-        if (duck instanceof CompressorDeviceBox) {duck.sideChain.refer(bass.audioUnitBox)}
+        asInstanceOf(PluginBoxes.fieldAt(asInstanceOf(duck, EffectDeviceSchemaBox), "sideChain"), PointerField).refer(bass.audioUnitBox)
         const region = api.createNoteRegion({trackBox: bass.trackBox, position: 0, duration: PPQN.Bar, name: "Riff"})
         api.createNoteEvent({owner: region, position: 0, duration: PPQN.SemiQuaver, pitch: 36})
     })

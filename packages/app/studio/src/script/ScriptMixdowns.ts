@@ -10,7 +10,7 @@ export class ScriptMixdowns {
 
     get size(): number {return this.#running.size}
 
-    async run<T>(project: Terminable, audioSeconds: number, render: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    async run<T>(project: Terminable, audioSeconds: number, render: RenderDeadline.Render<T>): Promise<T> {
         const controller = new AbortController()
         this.#running.add(controller)
         const result = await Promises.tryCatch(RenderDeadline.run(RenderDeadline.seconds(audioSeconds), controller.signal, render))

@@ -1,8 +1,8 @@
-import {DefaultObservableValue, int, isDefined, Option, panic, UUID} from "@opendaw/lib-std"
+import {DefaultObservableValue, int, isDefined, Option, panic, Procedure, UUID} from "@opendaw/lib-std"
 import {AudioData} from "@opendaw/lib-dsp"
 import {ExportConfiguration, ExportStemConfiguration} from "@opendaw/studio-adapters"
 import {AudioUnitBox} from "@opendaw/studio-boxes"
-import {OfflineEngineRenderer, Project} from "@opendaw/studio-core"
+import {OfflineEngineRenderer, Project, type RenderResource} from "@opendaw/studio-core"
 import {MixdownRequest} from "@opendaw/studio-scripting"
 
 export namespace ScriptMixdown {
@@ -34,9 +34,10 @@ export namespace ScriptMixdown {
 
     // Renders on a throwaway project the caller owns and terminates.
     export const render = async (project: Project, {sampleRate, units, range}: MixdownRequest,
-                                 progress: DefaultObservableValue<number>, abortSignal?: AbortSignal): Promise<AudioData> => {
+                                 progress: DefaultObservableValue<number>, abortSignal?: AbortSignal,
+                                 observe?: Procedure<RenderResource>): Promise<AudioData> => {
         if (!isDefined(units) && !isDefined(range)) {
-            return OfflineEngineRenderer.start(project, Option.None, progress, abortSignal, sampleRate)
+            return OfflineEngineRenderer.start(project, Option.None, progress, abortSignal, sampleRate, observe)
         }
         const exportConfiguration = isDefined(units) ? Option.wrap(configuration(project, units)) : Option.None
         const {boxGraph, timelineBox: {loopArea: {enabled}, markerTrack}, rootBoxAdapter} = project
@@ -46,14 +47,14 @@ export namespace ScriptMixdown {
         markerTrack.enabled.setValue(false)
         boxGraph.endTransaction()
         if (!isDefined(range)) {
-            const audio = await OfflineEngineRenderer.start(project, exportConfiguration, progress, abortSignal, sampleRate)
+            const audio = await OfflineEngineRenderer.start(project, exportConfiguration, progress, abortSignal, sampleRate, observe)
             return sum(audio.frames, sampleRate, audio.numberOfFrames)
         }
         const {from, to, tail} = range
         const seconds = project.tempoMap.intervalToSeconds(from, to) + tail
         if (seconds > MaxSeconds) {return panic(new RangeError(`The render would last ${seconds.toFixed(1)}s, the limit is ${MaxSeconds}s`))}
         const numberOfFrames = Math.max(1, Math.round(seconds * sampleRate))
-        const renderer = await OfflineEngineRenderer.create(project, exportConfiguration, sampleRate, abortSignal)
+        const renderer = await OfflineEngineRenderer.create(project, exportConfiguration, sampleRate, abortSignal, undefined, false, [], observe)
         const channels = await renderer.renderFrames(from, numberOfFrames, abortSignal)
         progress.setValue(1.0)
         return sum(channels, sampleRate, numberOfFrames)

@@ -243,7 +243,10 @@ export class DeclarationIndex {
     }
 
     membersOf(name: string): ReadonlyArray<DeclarationMember> {
-        return this.find(name).mapOr(declaration => declaration.members, [])
+        return this.find(name).mapOr(declaration => [
+            ...declaration.members,
+            ...declaration.parents.flatMap(parent => this.find(parent).mapOr(entry => entry.members, []))
+        ], [])
     }
 
     #relatives(name: string): ReadonlyArray<string> {

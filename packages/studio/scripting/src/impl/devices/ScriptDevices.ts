@@ -8,7 +8,7 @@ import {Context} from "../Context"
 import {Accessors, Facade} from "../Common"
 import {Guard} from "../Guard"
 import {AudioFiles} from "../AudioFiles"
-import {SideChains} from "./AudioEffects"
+import {SideChains} from "./SideChains"
 
 export type ScriptDeviceBox = Box & {
     readonly code: StringField<PointerTypes>

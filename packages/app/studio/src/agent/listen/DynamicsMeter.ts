@@ -1,7 +1,8 @@
 import {int, isDefined, Nullable, Optional, UUID} from "@opendaw/lib-std"
 import type {Box} from "@opendaw/lib-box"
 import type {RecordedBroadcast} from "@opendaw/studio-adapters"
-import {CompressorDeviceBox, MaximizerDeviceBox} from "@opendaw/studio-boxes"
+import {EffectDeviceSchemaBox, PointerField} from "@opendaw/lib-box"
+import {PluginBoxes} from "@opendaw/studio-adapters"
 
 export type MeteredDevice = {
     readonly uuid: string
@@ -44,13 +45,16 @@ export namespace DynamicsMeter {
     export const devicesOf = (boxes: ReadonlyArray<Box>, ownerOf: (uuid: string) => Optional<string>,
                               labelOfUnit: (box: Box) => Optional<string>): ReadonlyArray<MeteredDevice> =>
         boxes.flatMap((box): ReadonlyArray<MeteredDevice> => {
-            if (!(box instanceof CompressorDeviceBox) && !(box instanceof MaximizerDeviceBox)) {return []}
+            if (!(box instanceof EffectDeviceSchemaBox)) {return []}
+            const compressor = box.name === "CompressorDeviceBox"
+            if (!compressor && box.name !== "MaximizerDeviceBox") {return []}
             if (!box.enabled.getValue()) {return []}
             const uuid = UUID.toString(box.address.uuid)
             const unit = ownerOf(uuid) ?? "a composite"
-            const sidechain = box instanceof CompressorDeviceBox
-                ? box.sideChain.targetVertex.mapOr(vertex => labelOfUnit(vertex.box), undefined) : undefined
-            return [{uuid, unit, device: box instanceof CompressorDeviceBox ? "Compressor" : "Maximizer", position: box.index.getValue(), sidechain}]
+            const field = compressor ? PluginBoxes.fieldAt(box, "sideChain") : undefined
+            const sidechain = field instanceof PointerField
+                ? field.targetVertex.mapOr(vertex => labelOfUnit(vertex.box), undefined) : undefined
+            return [{uuid, unit, device: compressor ? "Compressor" : "Maximizer", position: box.index.getValue(), sidechain}]
         }).sort((first, second) => first.unit.localeCompare(second.unit) || first.position - second.position)
 
     export const series = (devices: ReadonlyArray<MeteredDevice>, recorded: ReadonlyArray<RecordedBroadcast>,

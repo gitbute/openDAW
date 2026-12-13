@@ -179,9 +179,9 @@ export namespace HearTool {
         return Attempts.ok({label: audio.name, channels: audio.channels.map(channel => channel.subarray(start, end)), sampleRate: audio.sampleRate})
     }
 
-    export const run = async (deps: HearToolDeps, request: HearRequest): Promise<AgentToolResult> => {
+    export const run = async (deps: HearToolDeps, request: HearRequest, signal?: AbortSignal): Promise<AgentToolResult> => {
         const {bars, beats, stems, without, reference, referenceAt} = request
-        const render = deps.render ?? ((source: Project, renderRequest: AgentRenderRequest) => AgentRenderer.render(source, renderRequest))
+        const render = deps.render ?? ((source: Project, renderRequest: AgentRenderRequest) => AgentRenderer.render(source, renderRequest, signal))
         const resolveSpan = deps.resolveSpan ?? ((source: Project, range: Optional<BarRange>) =>
             AgentRenderer.resolveSpan(source, {bars: range}, AgentRenderer.DefaultSampleRate))
         const buildWithout = deps.buildWithout ?? MixVariations.buildWithout
@@ -256,8 +256,8 @@ export const createHearTool = (deps: HearToolDeps): AgentTool => ({
     description: HearTool.description,
     inputSchema: HearTool.inputSchema,
     requires: ["audio"],
-    execute: (args: JsonObject): Promise<AgentToolResult> => HearTool.parseArguments(args).match({
+    execute: (args: JsonObject, signal?: AbortSignal): Promise<AgentToolResult> => HearTool.parseArguments(args).match({
         err: (message: string) => Promise.resolve(AgentToolResult.failure(message)),
-        ok: (request: HearRequest) => HearTool.run(deps, request)
+        ok: (request: HearRequest) => HearTool.run(deps, request, signal)
     })
 })
