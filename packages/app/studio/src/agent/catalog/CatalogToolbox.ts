@@ -1,3 +1,6 @@
+import {SampleStorage} from "@opendaw/studio-core"
+import {CommunitySampleAPI} from "@/community/CommunitySampleAPI"
+import {OpenSampleAPI} from "@/opendaw-api/OpenSampleAPI"
 import {Option} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
 import type {AgentTool} from "@/agent/AgentTool"
@@ -24,7 +27,12 @@ export namespace CatalogToolbox {
             .filter(entry => entry.key !== "Wclap" && entry.key !== "WclapMidi")
             .map(entry => ({key: entry.key, role: entry.category, brief: devices().describe(entry), tags: CatalogSources.tagsOf(entry.key)})),
         presets: () => ScriptAssetHost.presetEntries(service),
-        samples: () => service.sampleService.list(),
+        samples: {
+            stock: () => OpenSampleAPI.get().all(),
+            community: () => CommunitySampleAPI.get().all(),
+            user: () => SampleStorage.get().list()
+        },
+        pluginPresets: async ({wclap}) => WclapInspection.presets(await SpotlightCreate.storeWclap(wclap), wclap.info.clapId),
         soundfonts: CatalogSources.soundfonts,
         scripts: CatalogSources.scripts,
         wclaps: CatalogSources.wclaps,

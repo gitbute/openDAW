@@ -148,7 +148,7 @@ export class CatalogCards {
                 `set: ${WclapPlugins.Usage}`,
                 presets.length > 0
                     ? `presets (await plugin.loadPreset("<name>")): ${presets.slice(0, MaxCardPresets).join(", ")}` +
-                    (presets.length > MaxCardPresets ? `, … ${presets.length - MaxCardPresets} more: await plugin.presets()` : "")
+                    (presets.length > MaxCardPresets ? `, … ${presets.length - MaxCardPresets} more. Search with browse({kind:"preset",device:"wclap:${info.clapId}",query:"..."})` : "")
                     : "presets: none the studio can read (neither clap.preset-discovery nor preset files in the bundle)")
         }
         lines.push("how the studio hosts WebCLAPs: reference({device: \"Wclap\"})")

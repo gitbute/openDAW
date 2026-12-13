@@ -28,7 +28,7 @@ const isAssetOrigin =(value: Optional<string>): value is AssetOrigin =>
 export namespace CatalogTools {
     export const browse = (sources: AssetSources): AgentTool => ({
         name: "browse",
-        description: "Find devices, presets, scripts and samples with usable IDs. kind=device lists devices without presets. Add source=stock for local manuals. Search metadata by word. Use reference for controls.",
+        description: "Find devices, presets, scripts and samples. For plugin presets use kind=preset, device=wclap:<id> and query. For fast factory drums use kind=sample, source=stock. Use reference for controls.",
         inputSchema: {
             type: "object",
             additionalProperties: false,
@@ -37,7 +37,7 @@ export namespace CatalogTools {
                 source: {type: "string", enum: [...AssetOrigins], description: "Where it comes from"},
                 query: {type: "string", description: "Words matched against name/description/vendor/author/tags; any word matches, more matches rank first"},
                 tags: {type: "array", items: {type: "string"}, description: "Tags every result must have, e.g. [\"reverb\"]"},
-                device: {type: "string", description: "Host device key, e.g. Vaporisateur, Compressor, Apparat, Wclap"},
+                device: {type: "string", description: "Host key or exact wclap:<id> for a plugin’s own preset library"},
                 limit: {type: "integer", minimum: 1, maximum: AssetCatalog.MaxLimit, description: `Max items (default ${AssetCatalog.DefaultLimit}); prefer a query over a high limit`}
             }
         },

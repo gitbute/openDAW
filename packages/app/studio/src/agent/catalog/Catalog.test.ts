@@ -135,10 +135,16 @@ const sources: AssetSources = {
         preset("Glue", "audio-effect", "Compressor", "stock"),
         preset("Bus Chain", "audio-effect-chain", "", "stock")
     ],
-    samples: async (): Promise<ReadonlyArray<Sample>> => [
-        {uuid: UUID.toString(UUID.generate()), name: "Kick 909", bpm: 0, duration: 0.4567, sample_rate: 44100, origin: "openDAW"},
-        {uuid: UUID.toString(UUID.generate()), name: "Break 120", bpm: 120, duration: 8, sample_rate: 44100, origin: "import"}
-    ],
+    samples: {
+        stock: async () => [
+            {uuid: UUID.toString(UUID.generate()), name: "Kick 909", bpm: 0, duration: 0.4567, sample_rate: 44100, origin: "openDAW"}
+        ],
+        user: async () => [
+            {uuid: UUID.toString(UUID.generate()), name: "Break 120", bpm: 120, duration: 8, sample_rate: 44100, origin: "import"}
+        ],
+        community: async () => []
+    },
+    pluginPresets: async () => [...Array.from({length: 70}, (_, index) => "Bass " + index), "Leads/Glass", "Pads/Glass"],
     soundfonts: async () => [
         {soundfont: {uuid: soundfontId, name: "Piano", size: 2048, url: "", license: "CC0", origin: "openDAW"}, local: false}
     ],
@@ -350,21 +356,56 @@ describe("AssetCatalog", () => {
     })
 
     it("shares a library scan across parallel sample lookups and retries after timeout", async () => {
-        const samples = vi.fn(sources.samples)
-        const library = {...sources, samples}
+        const samples = vi.fn(sources.samples.stock)
+        const library = {...sources, samples: {...sources.samples, stock: samples}}
         const browse = (query: string) => AssetCatalog.browse(library, {kind: "sample", query})
         vi.useFakeTimers()
         samples.mockImplementationOnce(() => Promise.withResolvers<ReadonlyArray<Sample>>().promise)
         const waiting = Promise.all([browse("kick"), browse("hat")])
         await vi.advanceTimersByTimeAsync(3000)
         const stalled = await waiting.finally(() => vi.useRealTimers())
-        expect(stalled.every(result => result.unavailable === "could not load: sample (timeout)")).toBe(true)
+        expect(stalled.every(result => result.unavailable === "could not load: stock samples (timeout)")).toBe(true)
         expect(samples).toHaveBeenCalledTimes(1)
         const [kick, loop] = await Promise.all([browse("kick"), browse("break")])
         expect(samples).toHaveBeenCalledTimes(2)
         expect(itemsOf(kick)[0].name).toBe("Kick 909")
         expect(itemsOf(loop)[0].name).toBe("Break 120")
         expect(JSON.stringify(kick.usage)).toContain("audition({sound")
+    })
+
+    it("keeps stock drums when local storage stalls and skips other sources on a stock search", async () => {
+        const user = vi.fn(() => Promise.withResolvers<ReadonlyArray<Sample>>().promise)
+        const community = vi.fn(sources.samples.community)
+        const library = {...sources, samples: {...sources.samples, user, community}}
+        const stock = await AssetCatalog.browse(library, {kind: "sample", source: "stock"})
+        expect(itemsOf(stock)[0].name).toBe("Kick 909")
+        expect(user).not.toHaveBeenCalled()
+        expect(community).not.toHaveBeenCalled()
+        vi.useFakeTimers()
+        const pending = AssetCatalog.browse(library, {kind: "sample"})
+        await vi.advanceTimersByTimeAsync(3000)
+        const result = await pending.finally(() => vi.useRealTimers())
+        expect(itemsOf(result)[0].name).toBe("Kick 909")
+        expect(result.unavailable).toContain("user samples (timeout)")
+    })
+
+    it("deduplicates cached samples and preserves community origin", async () => {
+        const stock = await sources.samples.stock()
+        const community: Sample = {...stock[0], uuid: UUID.toString(UUID.generate()), name: "Chime", origin: "community"}
+        const library = {...sources, samples: {
+            stock: async () => stock, community: async () => [community], user: async () => [...stock, community]
+        }}
+        const result = await AssetCatalog.browse(library, {kind: "sample"})
+        expect(result.total).toBe(2)
+        expect(itemsOf(result).find(item => item.name === "Chime")?.source).toBe("community")
+    })
+
+    it("searches beyond the WebCLAP card preview and returns usable sound options", async () => {
+        const device = "wclap:com.acme.synth"
+        const result = await AssetCatalog.browse(sources, {kind: "preset", device, query: "glass", limit: 1})
+        expect(result.total).toBe(2)
+        expect(result.items).toEqual([{device, preset: "Leads/Glass"}])
+        await expect(AssetCatalog.browse(sources, {kind: "preset", device: "wclap:unknown"})).rejects.toThrow(/Unknown WebCLAP/)
     })
 
     it("reports sources that failed to load and keeps the rest", async () => {

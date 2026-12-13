@@ -1,4 +1,4 @@
-import {int, isDefined, Optional, TimeSpan} from "@opendaw/lib-std"
+import {int, isDefined, Optional, Provider, TimeSpan} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
 import type {JsonObject} from "@/agent/AgentTool"
 import type {PresetEntry} from "@opendaw/studio-core"
@@ -26,10 +26,15 @@ export type StockDevice = {
 
 export type WclapSource = { readonly wclap: SpotlightCreate.Wclap, readonly role: DeviceRole }
 
+type SampleProvider = Provider<Promise<ReadonlyArray<Sample>>>
+type SampleOrigin = Exclude<AssetOrigin, "webclap">
+const SampleOrigins: ReadonlyArray<SampleOrigin> = ["stock", "community", "user"]
+
 export interface AssetSources {
     devices(): ReadonlyArray<StockDevice>
     presets(): Promise<ReadonlyArray<PresetEntry>>
-    samples(): Promise<ReadonlyArray<Sample>>
+    readonly samples: Readonly<Record<SampleOrigin, SampleProvider>>
+    pluginPresets(source: WclapSource): Promise<ReadonlyArray<string>>
     soundfonts(): Promise<ReadonlyArray<BrowserCatalog.SoundfontSource>>
     scripts(): Promise<ReadonlyArray<CommunityScript>>
     wclaps(): Promise<ReadonlyArray<WclapSource>>
@@ -199,7 +204,7 @@ export namespace AssetCatalog {
     }
 
     const sampleItem = (sample: Sample): Item => {
-        const origin: AssetOrigin = sample.origin === "openDAW" ? "stock" : "user"
+        const origin: AssetOrigin = sample.origin === "openDAW" ? "stock" : sample.origin === "community" ? "community" : "user"
         return {
             kind: "sample", group: "sample", role: undefined, origin, device: "", name: sample.name,
             haystack: [sample.name, sample.origin], tags: [],
@@ -245,10 +250,10 @@ export namespace AssetCatalog {
         stock: ["stock", "preset", "soundfont", "sample", "cartridge"],
         user: ["preset", "soundfont", "sample", "wclap"],
         webclap: ["wclap"],
-        community: ["script", "preset"]
+        community: ["script", "preset", "sample"]
     }
 
-    const load = async (sources: AssetSources, group: Group, needles: ReadonlyArray<string>): Promise<ReadonlyArray<Item>> => {
+    const load = async (sources: AssetSources, group: Exclude<Group, "sample">, needles: ReadonlyArray<string>): Promise<ReadonlyArray<Item>> => {
         switch (group) {
             case "stock":
                 return sources.devices().map(stockItem)
@@ -260,22 +265,34 @@ export namespace AssetCatalog {
                 return (await sources.scripts()).map(scriptItem)
             case "soundfont":
                 return (await sources.soundfonts()).map(soundfontItem)
-            case "sample":
-                return (await sources.samples()).map(sampleItem)
             case "cartridge":
                 return cartridgeItems(await sources.cartridges(), needles)
         }
     }
 
-    const scans = new WeakMap<AssetSources, Promise<ReadonlyArray<Item>>>()
-    const list = (sources: AssetSources, group: Group, needles: ReadonlyArray<string>): Promise<ReadonlyArray<Item>> => {
-        const start = () => Promises.timeout(load(sources, group, needles), TimeSpan.seconds(3))
-        if (group !== "sample") {return start()}
-        const pending = scans.get(sources)
+    const scans = new WeakMap<SampleProvider, Promise<ReadonlyArray<Item>>>()
+    const scanSamples = (provider: SampleProvider): Promise<ReadonlyArray<Item>> => {
+        const pending = scans.get(provider)
         if (isDefined(pending)) {return pending}
-        const scan = start().finally(() => scans.delete(sources))
-        scans.set(sources, scan)
+        const scan = Promises.timeout(Promise.resolve().then(provider), TimeSpan.seconds(3))
+            .then(entries => entries.filter(entry => entry.duration > 0).map(sampleItem))
+            .finally(() => scans.delete(provider))
+        scans.set(provider, scan)
         return scan
+    }
+
+    const pluginPresets = async (sources: AssetSources, device: string, request: BrowseRequest): Promise<JsonObject> => {
+        const plugin = (await sources.wclaps()).find(entry => "wclap:" + entry.wclap.info.clapId === device)
+        if (!isDefined(plugin)) {throw new Error("Unknown WebCLAP device " + device)}
+        const origin = plugin.wclap.local ? "user" : "webclap"
+        const names = !isDefined(request.source) || request.source === origin ? await sources.pluginPresets(plugin) : []
+        const needles = tokens(request.query)
+        const found = names.filter(name => matches([name], needles))
+            .toSorted((left, right) => score([right], needles) - score([left], needles))
+        const items = found.slice(0, clampLimit(request.limit)).map(preset => ({device, preset}))
+        const usage = plugin.role === "instrument" ? "Use an item directly as audition sound, or as a labeled variation."
+            : 'Use await plugin.loadPreset(item.preset) in edit.'
+        return {total: found.length, shown: items.length, items, usage}
     }
 
     const compare = (needles: ReadonlyArray<string>) => (left: Item, right: Item): int => {
@@ -291,20 +308,34 @@ export namespace AssetCatalog {
 
     export const browse = async (sources: AssetSources, request: BrowseRequest): Promise<JsonObject> => {
         const {kind, source} = request
+        if (kind === "preset" && isDefined(request.device) && request.device.startsWith("wclap:")) {
+            if (isDefined(request.tags) && request.tags.length > 0) {throw new Error("Use query to search plugin preset names")}
+            return Promises.timeout(pluginPresets(sources, request.device, request), TimeSpan.seconds(20))
+        }
         const needles = tokens(request.query)
         const limit = clampLimit(request.limit)
         const device = isDefined(request.device) ? request.device.trim().toLowerCase() : ""
         const wanted = (request.tags ?? []).map(tag => tag.trim().toLowerCase()).filter(tag => tag.length > 0)
         const groups = groupsFor(kind).filter(group => !isDefined(source) || origins[source].includes(group))
-        const loaded = await Promise.all(groups.map(async group => ({
-            group, result: await Promises.tryCatch(list(sources, group, needles))
-        })))
+        const tasks = groups.flatMap(group => group === "sample"
+            ? SampleOrigins.filter(origin => !isDefined(source) || origin === source)
+                .map(origin => ({group: origin + " samples", task: scanSamples(sources.samples[origin])}))
+            : [{group: String(group), task: Promises.timeout(load(sources, group, needles), TimeSpan.seconds(3))}])
+        const loaded = await Promise.all(tasks.map(async ({group, task}) => ({group, result: await Promises.tryCatch(task)})))
         const unavailable = loaded.flatMap(({group, result}) => result.status === "rejected"
             ? [result.error instanceof Error && result.error.message === "timeout" ? group + " (timeout)" : group] : [])
+        const seen = new Set<string>()
         const items = loaded
             .flatMap(({result}) => result.status === "resolved" ? result.value : [])
             .filter(item => kind === "device" ? isDefined(item.role) : !isDefined(kind) || item.kind === kind || item.role === kind)
             .filter(item => !isDefined(source) || item.origin === source)
+            .filter(item => {
+                if (item.kind !== "sample") {return true}
+                const id = String(item.json.id)
+                if (seen.has(id)) {return false}
+                seen.add(id)
+                return true
+            })
             .filter(item => device.length === 0 || item.device.toLowerCase() === device)
             .filter(item => wanted.every(tag => item.tags.some(own => own.toLowerCase() === tag)))
             .filter(item => item.group === "cartridge" || matches(item.haystack, needles))
