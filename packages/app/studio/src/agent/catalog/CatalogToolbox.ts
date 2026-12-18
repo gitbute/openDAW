@@ -1,6 +1,7 @@
 import {SampleStorage} from "@opendaw/studio-core"
 import {WclapParameterAdapters} from "@opendaw/studio-adapters"
 import {CommunitySampleAPI} from "@/community/CommunitySampleAPI"
+import {CommunityIndex} from "@/opendaw-api/CommunityIndex"
 import {OpenSampleAPI} from "@/opendaw-api/OpenSampleAPI"
 import {Option} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
@@ -23,18 +24,26 @@ export namespace CatalogToolbox {
     export const sources = (service: StudioService): AssetSources => ({
         devices: () => devices().entries
             .filter(entry => entry.key !== "Wclap" && entry.key !== "WclapMidi")
-            .map(entry => ({key: entry.key, role: entry.category, brief: devices().describe(entry), tags: CatalogSources.tagsOf(entry.key)})),
+            .map(entry => ({
+                key: entry.key, role: entry.category, tags: CatalogSources.tagsOf(entry.key),
+                description: entry.summary.length > 0 ? entry.summary : devices().describe(entry)
+            })),
         presets: () => ScriptAssetHost.presetEntries(service),
         samples: {
-            stock: () => OpenSampleAPI.get().all(),
-            community: () => CommunitySampleAPI.get().all(),
+            stock: () => OpenSampleAPI.get().tree(),
+            community: () => CommunitySampleAPI.get().tree(),
             user: () => SampleStorage.get().list()
         },
         pluginPresets: async ({wclap}) => WclapInspection.presets(await CatalogSources.storeWclap(wclap), wclap.info.clapId),
         soundfonts: CatalogSources.soundfonts,
-        scripts: CatalogSources.scripts,
+        scripts: async () => {
+            const scripts = await CatalogSources.scripts()
+            if (scripts === CommunityIndex.EmptyScripts.scripts) {throw new Error("community index unavailable")}
+            return scripts
+        },
         wclaps: CatalogSources.wclaps,
-        cartridges: () => TubularCartridges.load()
+        cartridges: TubularCartridges.load,
+        get cartridgeCount() {return TubularCartridges.loaded().map(entries => entries.length).unwrapOrUndefined()}
     })
 
     // an instance of its own (the bundle stored as openDAW.add stores it), else what the open project's engine reported

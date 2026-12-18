@@ -1,9 +1,10 @@
 import {ProductionGuides} from "../ProductionGuides"
-import {int, isDefined, Optional} from "@opendaw/lib-std"
+import {isAbsent, isDefined, Optional} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
 import {AgentTool, AgentToolResult, JsonObject, JsonValue} from "@/agent/AgentTool"
-import {AssetCatalog, AssetKind, AssetKinds, AssetOrigin, AssetOrigins, AssetSources} from "./AssetCatalog"
+import {AssetCatalog, AssetKinds, AssetOrigins, AssetSources} from "./AssetCatalog"
 import {CardSection, CardSections, DeviceCatalog} from "./DeviceCatalog"
+import {CatalogPage} from "./CatalogPage"
 import {CatalogCards} from "./CatalogCards"
 import {ApiReference} from "./ApiReference"
 
@@ -12,48 +13,51 @@ const optString = (args: JsonObject, key: string): Optional<string> => {
     return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined
 }
 
-const optInt = (args: JsonObject, key: string): Optional<int> => {
-    const value: Optional<JsonValue> = args[key]
-    return typeof value === "number" && Number.isFinite(value) ? Math.round(value) : undefined
-}
-
-const isAssetKind = (value: Optional<string>): value is AssetKind =>
-    isDefined(value) && AssetKinds.some(kind => kind === value)
-
 const isCardSection = (value: string): value is CardSection => CardSections.some(section => section === value)
-
-const isAssetOrigin =(value: Optional<string>): value is AssetOrigin =>
-    isDefined(value) && AssetOrigins.some(origin => origin === value)
 
 export namespace CatalogTools {
     export const browse = (sources: AssetSources): AgentTool => ({
         name: "browse",
-        description: "Search by musical role (kind=instrument, query=bass or brass). Mixes stock, presets, WebCLAP, scripts and soundfonts. Use id as audition device. Search a plugin bank with kind=preset and device=wclap:<id>. For drums try kind=sample, source=stock.",
+        description: "List catalogue items. Start with {} for kinds, then follow group and folder fields. " +
+            "Use instrument or sample ids as audition devices. For a WebCLAP bank, pass kind=preset and its device id " +
+            "(downloads a missing bundle). Use the returned preset path verbatim. Repeat the same arguments with " +
+            "cursor=nextCursor until omitted. If unavailable lists missing sources, restart without cursor after recovery.",
         inputSchema: {
             type: "object",
             additionalProperties: false,
             properties: {
-                kind: {type: "string", enum: [...AssetKinds], description: "What to list (default: everything)"},
-                source: {type: "string", enum: [...AssetOrigins], description: "Where it comes from"},
-                query: {type: "string", description: "Words matched against name/description/vendor/author/tags; any word matches, more matches rank first"},
-                tags: {type: "array", items: {type: "string"}, description: "Tags every result must have, e.g. [\"reverb\"]"},
-                device: {type: "string", description: "Host key or exact wclap:<id> for a plugin’s own preset library"},
-                offset: {type: "integer", minimum: 0, description: "Use nextOffset for another page of the same search"},
-                limit: {type: "integer", minimum: 1, maximum: AssetCatalog.MaxLimit, description: `Max items (default ${AssetCatalog.DefaultLimit}); prefer a query over a high limit`}
+                kind: {type: "string", enum: [...AssetKinds], description: "Catalogue kind from the root listing"},
+                source: {type: "string", enum: [...AssetOrigins], description: "Source within the kind"},
+                device: {type: "string", description: "Preset group key, chains, or a wclap:<id> from an instrument or effect"},
+                folder: {type: "string", description: "Full folder path from a sample source or preset bank"},
+                cursor: {type: "string", description: "Opaque nextCursor from the same listing"}
             }
         },
         execute: async (args: JsonObject): Promise<AgentToolResult> => {
-            const kind = optString(args, "kind")
-            if (isDefined(kind) && !isAssetKind(kind)) {return AgentToolResult.failure(`kind must be one of ${AssetKinds.join(", ")}`)}
-            const source = optString(args, "source")
-            if (isDefined(source) && !isAssetOrigin(source)) {
+            if (["query", "tags", "offset", "limit"].some(key => Object.hasOwn(args, key))) {
+                return AgentToolResult.failure("Browse by source or folder and continue with cursor.")
+            }
+            const {device, folder, cursor} = args
+            const kind = AssetKinds.find(value => value === args.kind)
+            const source = AssetOrigins.find(value => value === args.source)
+            if (Object.hasOwn(args, "cursor") && (typeof cursor !== "string" || cursor.length === 0)) {
+                return AgentToolResult.failure(CatalogPage.CursorError)
+            }
+            if (Object.hasOwn(args, "kind") && isAbsent(kind)) {
+                return AgentToolResult.failure(`kind must be one of ${AssetKinds.join(", ")}`)
+            }
+            if (Object.hasOwn(args, "source") && isAbsent(source)) {
                 return AgentToolResult.failure(`source must be one of ${AssetOrigins.join(", ")}`)
             }
-            const tags: Optional<JsonValue> = args.tags
+            if (Object.hasOwn(args, "device") && (typeof device !== "string" || device.length === 0)) {
+                return AgentToolResult.failure("device must be a non-empty string")
+            }
+            if (Object.hasOwn(args, "folder") && (typeof folder !== "string" || folder.length === 0)) {
+                return AgentToolResult.failure("folder must be a non-empty string")
+            }
             const listed = await Promises.tryCatch(AssetCatalog.browse(sources, {
-                kind: isAssetKind(kind) ? kind : undefined, source: isAssetOrigin(source) ? source : undefined,
-                query: optString(args, "query"), device: optString(args, "device"), limit: optInt(args, "limit"), offset: optInt(args, "offset"),
-                tags: Array.isArray(tags) ? tags.filter((tag: JsonValue): tag is string => typeof tag === "string") : undefined
+                kind, source, device: typeof device === "string" ? device : undefined,
+                folder: typeof folder === "string" ? folder : undefined, cursor: typeof cursor === "string" ? cursor : undefined
             }))
             return listed.status === "resolved"
                 ? AgentToolResult.json(listed.value)

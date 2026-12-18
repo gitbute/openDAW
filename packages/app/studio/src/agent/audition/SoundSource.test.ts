@@ -166,7 +166,10 @@ describe("audition schema and arguments", () => {
         expect(failure({sound: {device: "Nano"}, soundBars: 5})).toMatch(/'soundBars' must be an integer 1..4/)
         expect(failure({sound: {device: "Nano"}, pattern: "16ths", notes: [{pitch: 60, position: 0, duration: 1}]})).toMatch(/either 'notes' or 'pattern'/)
         expect(failure({sound: {device: "Nano"}, pattern: "polka"})).toMatch(/'pattern' must be one of/)
-        expect(failure({sound: {device: "Nano"}, soundBars: 1, notes: [{pitch: 60, position: 16, duration: 1}]})).toMatch(/after the 1 rendered bar/)
+        const notes = [{pitch: 60, position: 16, duration: 1}]
+        expect(failure({sound: {device: "Nano"}, soundBars: 1, notes})).toMatch(/after the 1 rendered bar.*16th steps/)
+        expect(failure({sound: {device: "Nano", notes}})).toMatch(/beside 'sound'/)
+        expect(failure({variations: [{label: "a", device: "Nano", notes}]})).toMatch(/top level/)
         expect(failure({sound: {device: "Nano"}, variations: [{label: "a"}, {label: "a"}]})).toMatch(/Duplicate variation label 'a'/)
         expect(failure({sound: {device: "Nano"}, variations: Array.from({length: 5}, (_value, index) => ({label: `v${index}`}))}))
             .toMatch(/at most 4/)

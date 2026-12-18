@@ -5,7 +5,7 @@ export namespace ProductionGuides {
 
 Start with the strongest 2–4 bars. Map kick length, bass pitches and gaps, accents, timbre and space. Hear the low end separately. Develop a second groove or hook. Compare each to the same reference passage at similar loudness before extending to 16–32 bars.
 
-Search separately for bass, hook and texture with browse({kind:"instrument",query:"bass"}). Compare distinct engines on identical notes via audition({variations:[{label:"a",device:idA},{label:"b",device:idB}],hear:true}). Try real samples, community patches, WebCLAP banks such as Surge XT and precise synthesis with Apparat where appropriate. See reference({topic:"WebCLAP"}). Check every variation returned a usable take. Try a finalist with audition swap in context. Keep the best sound even if the same engine wins twice.
+List sources with browse({kind:"instrument"}) and pass a returned source to list instruments. Compare distinct engines on identical notes via audition({variations:[{label:"a",device:idA},{label:"b",device:idB}],hear:true}). Try real samples, community patches, WebCLAP banks such as Surge XT and precise synthesis with Apparat where appropriate. See reference({topic:"WebCLAP"}). Check every variation returned a usable take. Try a finalist with audition swap in context. Keep the best sound even if the same engine wins twice.
 
 Mix as you write. Route related layers through useful buses. Try shared space, dynamics, saturation and automation where they serve the groove. Vary articulation, fills, transitions and energy. Verify routing with inspect.
 
@@ -18,10 +18,10 @@ for (const block of result.content) {
     if (block.type === "text") text(block.text)
 }`
 
-    export const webclap = String.raw`Find instruments with browse({kind:"instrument",source:"webclap"}). Read descriptions and choose by role.
-Search a whole bank with browse({kind:"preset",device:"wclap:org.surge-synth-team.surge-xt",query:"brass"}). Use nextOffset for more names. Some plugins have no exposed bank. For controls use reference({device:id,search:"filter|cutoff"}).
-Pass chosen items as variations with unique labels, hear:true and the same notes. Check every clip. Compare to the current instrument with audition({bars:{from:1,to:2},swap:{unit:"Hook",variations:[{label:"brass",device:id,preset:name}]},hear:true}).
-In edit, use literal ids from browse and exact preset names. For example
+    export const webclap = String.raw`browse({kind:"instrument",source:"webclap"}) lists plugins. An instrument or effect id opens its bank, e.g. browse({kind:"preset",device:"wclap:org.surge-synth-team.surge-xt"}). Some plugins have no exposed bank.
+For a folder, pass its returned path, e.g. browse({kind:"preset",device:"wclap:org.surge-synth-team.surge-xt",folder:"Plucks"}). When a page has nextCursor, repeat the same arguments with cursor set to nextCursor.
+reference({device:id,search:"filter|cutoff"}) filters plugin controls. A bank entry's device and full preset path work directly in audition({bars:{from:1,to:2},swap:{unit:"Hook",variations:[{label:"pluck",device:entry.device,preset:entry.preset}]},hear:true}).
+The same id and preset path in edit
 const project = await openDAW.getProject()
 const synth = await openDAW.add("wclap:org.surge-synth-team.surge-xt", project)
 await synth.loadPreset("Plucks/ACME")

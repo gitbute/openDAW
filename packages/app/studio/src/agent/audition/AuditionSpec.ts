@@ -62,8 +62,8 @@ export namespace AuditionSpec {
     })
 
     const soundProperties = (subject: string): JsonObject => ({
-        device: {type: "string", description: "Use an instrument id from browse (stock:, preset:, community:, soundfont:, wclap:), stock key or sample:<uuid> for one-shot Nano."},
-        preset: {type: "string", description: "Preset uuid from browse (for a WebCLAP: one of its own preset names); loaded first, then 'code' and 'params' apply on top."},
+        device: {type: "string", description: "Instrument id from browse, stock key or sample:<uuid> for one-shot Nano."},
+        preset: {type: "string", description: "Library preset UUID or the full WebCLAP preset path from browse. Loaded before code and params."},
         code: {type: "string", description: "Apparat script source (the same code you would assign to apparat.code)."},
         params: paramsSchema(subject)
     })
@@ -86,8 +86,9 @@ export namespace AuditionSpec {
 
     const NotesSchema: JsonObject = {
         type: "array",
+        minItems: 1,
         maxItems: MaxNotes,
-        description: "Notes to play instead of a pattern: pitch is MIDI (60 = middle C); position and duration are 16th steps from the start (4 per beat, 16 per 4/4 bar, fractions allowed); velocity 0..1 (above 1 read as MIDI 1..127), default 0.8.",
+        description: "Shared by all isolated sounds instead of pattern. Position starts at 0. Position and duration are fractional 16th steps (4 per quarter note, 16 per 4/4 bar). MIDI pitch, velocity 0..1 or MIDI above 1, default 0.8.",
         items: {
             type: "object",
             additionalProperties: false,
@@ -136,7 +137,7 @@ export namespace AuditionSpec {
         sound: {
             type: "object",
             additionalProperties: false,
-            description: "A single instrument, or optional shared defaults for variations. Include a labeled base variation to hear the base too.",
+            description: "Isolated instrument or shared defaults for top-level variations. Uses soundBars, independent of the project.",
             properties: {
                 ...soundProperties("Instrument"),
                 params: {
@@ -155,7 +156,7 @@ export namespace AuditionSpec {
             type: "array",
             minItems: 1,
             maxItems: MaxVariations,
-            description: "Compare 1–4 labeled sounds, e.g. [{label:'FM',device:'preset:<uuid>'},{label:'acid',device:'stock:Cubed'}]. Only these entries play. Params merge by path, effects by index. Changing device resets instrument settings.",
+            description: "Isolated sounds on the same notes. Only these entries play. Params merge by path, effects by index. Changing device resets instrument settings.",
             items: {
                 type: "object",
                 additionalProperties: false,
@@ -291,6 +292,7 @@ export namespace AuditionSpec {
         const variations: Array<AuditionVariation> = []
         for (const [index, entry] of value.entries()) {
             if (!isObject(entry)) {return Attempts.err(`'variations[${index}]' must be an object`)}
+            if (isDefined(entry.notes)) {return Attempts.err("'notes' is shared at the top level by all isolated variations (16th steps)")}
             const {label} = entry
             if (typeof label !== "string" || label.trim().length === 0) {return Attempts.err(`'variations[${index}].label' must be a non-empty string`)}
             if (variations.some(variation => variation.label === label.trim())) {return Attempts.err(`Duplicate variation label '${label}'`)}
@@ -336,7 +338,7 @@ export namespace AuditionSpec {
             if (typeof duration !== "number" || !Number.isFinite(duration) || duration <= 0) {
                 return Attempts.err(`'notes[${index}].duration' must be a number > 0 (16th steps)`)
             }
-            if (isDefined(velocity) && (typeof velocity !== "number" || velocity < 0 || velocity > 127)) {
+            if (isDefined(velocity) && (typeof velocity !== "number" || !Number.isFinite(velocity) || velocity < 0 || velocity > 127)) {
                 return Attempts.err(`'notes[${index}].velocity' must be a number 0..1 (or MIDI 1..127)`)
             }
             const level = typeof velocity === "number" ? (velocity > 1 ? velocity / 127 : velocity) : 0.8
@@ -400,6 +402,7 @@ export namespace AuditionSpec {
             bpm: bpmValue, soundBars: barsValue, variations: variationsValue} = args
         const defaults = !isDefined(soundValue) && isDefined(variationsValue) ? {} : soundValue
         if (!isObject(defaults)) {return Attempts.err("'sound' is required unless you specify variations")}
+        if (isDefined(defaults.notes)) {return Attempts.err("'notes' belongs beside 'sound' and uses 16th steps")}
         const base = parseSound(defaults, "sound")
         if (base.isFailure()) {return Attempts.err(base.failureReason())}
         const effects = parseEffects(effectsValue)
@@ -422,15 +425,15 @@ export namespace AuditionSpec {
             : isDefined(patternValue) && isPattern(patternValue) ? patternValue : DefaultPattern
         const parsedNotes = isDefined(pattern) ? Attempts.ok(patternNotes(pattern, root.result(), bars.result())) : parseNotes(notesValue ?? null)
         if (parsedNotes.isFailure()) {return Attempts.err(parsedNotes.failureReason())}
-        const notes = Attempts.ok(fromPpqnIfNeeded(parsedNotes.result(), bars.result() * 16))
         const barSteps = bars.result() * 16
-        const late = notes.result().findIndex(note => note.position >= barSteps)
+        const notes = fromPpqnIfNeeded(parsedNotes.result(), barSteps)
+        const late = notes.findIndex(note => note.position >= barSteps)
         if (late >= 0) {
-            const position = notes.result()[late].position
-            const ppqnHint = position >= 60 && position % 60 === 0 ? `; positions are 16th steps (1 = one 16th), ${position} looks like PPQN (divide by 240)` : ""
-            return Attempts.err(`Note ${late} starts at step ${position}, after the ${bars.result()} rendered bar(s) (${barSteps} steps)${ppqnHint}`)
+            const position = notes[late].position
+            const ppqnHint = position >= 60 && position % 60 === 0 ? ` ${position} looks like PPQN (${StepPpqn} per step).` : ""
+            return Attempts.err(`Note ${late} starts at step ${position}, after the ${bars.result()} rendered bar(s). Position must be in [0, ${barSteps}) in 16th steps.${ppqnHint}`)
         }
-        return Attempts.ok({effects: effects.result(), notes: notes.result(), pattern, bpm: bpm.result(), bars: bars.result(),
+        return Attempts.ok({effects: effects.result(), notes, pattern, bpm: bpm.result(), bars: bars.result(),
             variations: variations.result()})
     }
 }

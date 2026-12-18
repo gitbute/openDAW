@@ -49,12 +49,13 @@ const host: ScriptHostProtocol = {
         const parameters = query.clapId === "com.test.synth" ? Synth : Compressor
         switch (query.type) {
             case "describe":
-                return {...Empty, parameters, presets: ["Pluck"]}
+                return {...Empty, parameters, presets: ["Leads/Sync Pluck"]}
             case "texts":
                 return {...Empty, texts: query.values.map(({value}) => String(value))}
             case "parse":
                 return {...Empty, value: query.text === "-18 dB" ? 0.3 : null}
             case "preset":
+                expect(query.name).toBe("Leads/Sync Pluck")
                 return {...Empty, state: new Int8Array([7]), parameters: parameters.map(parameter => ({...parameter, value: 3000}))}
         }
     }
@@ -66,7 +67,7 @@ describe("WebCLAP sandboxes", () => {
     it("builds a WebCLAP sound with a preset, params by path, label and id, and a WebCLAP effect with a text value", async () => {
         const project = await AuditionSandbox.build(host, createEnv(), {
             sound: {
-                device: "wclap:com.test.synth", preset: "Pluck", code: undefined,
+                device: "wclap:com.test.synth", preset: "Leads/Sync Pluck", code: undefined,
                 params: [{path: "Envelope 2/Decay", value: 1.5}, {path: "11", value: 0.5}, {path: "cutoff", value: 440}]
             },
             effects: [{device: "wclap:com.test.comp", code: undefined, params: [{path: "Threshold", value: "-18 dB"}]}],

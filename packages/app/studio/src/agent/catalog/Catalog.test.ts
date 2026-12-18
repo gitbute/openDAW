@@ -1,8 +1,9 @@
 import {describe, expect, it, vi} from "vitest"
-import {Option, UUID} from "@opendaw/lib-std"
-import {JsonObject} from "@/agent/AgentTool"
+import {isAbsent, Option, UUID} from "@opendaw/lib-std"
+import {AgentJson, JsonObject} from "@/agent/AgentTool"
 import type {PresetEntry} from "@opendaw/studio-core"
-import type {Sample} from "@opendaw/studio-adapters"
+import type {SampleIndex, SampleIndexEntry} from "@/opendaw-api/SampleIndex"
+import {AuditionSpec} from "@/agent/audition/AuditionSpec"
 import type {CommunityScript} from "@/opendaw-api/CommunityIndex"
 import {WclapIndex} from "@/opendaw-api/WclapIndex"
 import {ScriptDsp} from "@opendaw/studio-adapters"
@@ -21,7 +22,7 @@ import simpleSine from "./examples/apparat/simple-sine.js?raw"
 import type {TubularCartridge} from "../../../../../../crates/stock-devices/device-tubular/editor/TubularCartridges"
 import {DeclarationIndex, Declarations} from "./Declarations"
 import {ApiReference, GuideChapter} from "./ApiReference"
-import {AssetCatalog, AssetSources, DeviceRole, WclapSource} from "./AssetCatalog"
+import {AssetCatalog, AssetSources, BrowseRequest, DeviceRole, WclapSource} from "./AssetCatalog"
 import {DeviceCatalog, ManualSummary} from "./DeviceCatalog"
 import {CatalogTools} from "./CatalogTools"
 import {CatalogCards, WclapCardParameters} from "./CatalogCards"
@@ -78,14 +79,17 @@ const devices = new DeviceCatalog(reference.declarations,
 
 const cardOf = (device: string): string => devices.card(devices.find(device).unwrap(device))
 
-const preset = (name: string, category: PresetEntry["category"], device: string, source: "stock" | "user"): PresetEntry => {
-    const common = {uuid: UUID.toString(UUID.generate()), name, description: `${name} sound`, created: 0, modified: 0, source}
-    switch (category) {
-        case "instrument": return {...common, category, device: device as "Vaporisateur"}
-        case "audio-effect": return {...common, category, device: device as "Compressor"}
-        default: return {...common, category: "audio-effect-chain"}
-    }
-}
+const preset = (name: string) => ({
+    uuid: UUID.toString(UUID.generate()), name, description: `${name} sound`, created: 0, modified: 0, source: "stock" as const
+})
+
+const sample = (name: string): SampleIndexEntry => ({
+    uuid: UUID.toString(UUID.generate()), name, bpm: 0, duration: 0.4567, sample_rate: 44100
+})
+
+const kick = sample("Kick 909")
+const hat = sample("Hat")
+const chime = sample("Chime")
 
 const wclapSource = (clapId: string, name: string, role: DeviceRole, features: ReadonlyArray<string>, local: boolean = false): WclapSource => ({
     wclap: {
@@ -126,29 +130,31 @@ const ScriptSources: Readonly<Record<string, string>> = {
 
 const sources: AssetSources = {
     devices: () => [
-        {key: "Vaporisateur", role: "instrument", brief: "Classic subtractive synthesizer. More.", tags: ["synth", "subtractive"]},
-        {key: "Korpus", role: "instrument", brief: "Struck, plucked, blown and bowed physical models", tags: []},
-        {key: "Reverb", role: "audio-effect", brief: "A reverb.", tags: ["reverb", "space"]},
-        {key: "Arpeggio", role: "midi-effect", brief: "Arpeggiator.", tags: ["arpeggiator", "pattern"]}
+        {key: "Vaporisateur", role: "instrument", description: "Classic subtractive synthesizer. More.", tags: ["synth", "subtractive"]},
+        {key: "Korpus", role: "instrument", description: "Struck, plucked, blown and bowed physical models", tags: []},
+        {key: "Reverb", role: "audio-effect", description: "A reverb.", tags: ["reverb", "space"]},
+        {key: "Arpeggio", role: "midi-effect", description: "Arpeggiator.", tags: ["arpeggiator", "pattern"]}
     ],
-    presets: async () => [
-        preset("Warm Pad", "instrument", "Vaporisateur", "stock"),
-        preset("Acid Lead", "instrument", "Vaporisateur", "user"),
-        preset("Glue", "audio-effect", "Compressor", "stock"),
-        preset("Bus Chain", "audio-effect-chain", "", "stock")
+    presets: async (): Promise<ReadonlyArray<PresetEntry>> => [
+        {...preset("Warm Pad"), category: "instrument", device: "Vaporisateur", folder: "Pads/Soft"},
+        {...preset("Acid Lead"), category: "instrument", device: "Vaporisateur", source: "user"},
+        {...preset("Glue"), category: "audio-effect", device: "Compressor"},
+        {...preset("Bus Chain"), category: "audio-effect-chain"},
+        {...preset("Note Chain"), category: "midi-effect-chain"}
     ],
     samples: {
-        stock: async () => [
-            {uuid: UUID.toString(UUID.generate()), name: "Kick 909", bpm: 0, duration: 0.4567, sample_rate: 44100, origin: "openDAW"}
-        ],
+        stock: async () => ({version: 1, folders: [
+            {name: "Drums", samples: [hat], folders: [{name: "Kicks", samples: [kick, kick]}]}
+        ]}),
+        community: async () => ({version: 1, folders: [{name: "Hits", samples: [chime]}]}),
         user: async () => [
-            {uuid: UUID.toString(UUID.generate()), name: "Break 120", bpm: 120, duration: 8, sample_rate: 44100, origin: "import"}
-        ],
-        community: async () => []
+            {...sample("Break 120"), bpm: 120, duration: 8, origin: "import"},
+            {...kick, origin: "openDAW"}, {...chime, origin: "community"}, {...sample("Empty"), origin: "recording", duration: 0}
+        ]
     },
     pluginPresets: async () => [...Array.from({length: 70}, (_, index) => "Bass " + index), "Leads/Glass", "Pads/Glass"],
     soundfonts: async () => [
-        {soundfont: {uuid: soundfontId, name: "Piano", size: 2048, url: "", license: "CC0", origin: "openDAW"}, local: false}
+        {soundfont: {uuid: soundfontId, name: "Piano", size: 2048, url: "", license: "CC0", origin: "openDAW"}, local: false, stored: false}
     ],
     scripts: async () => scripts,
     wclaps: async () => wclaps,
@@ -183,8 +189,6 @@ const cards = new CatalogCards({
             {path: "FX A1 -#3032550497", id: 3032550497, value: 0, min: 0, max: 1, default: 0}], presets: ["Hall"]})
         : Option.None
 }, [{slug: "grooves", title: "Grooves", markdown: "# Grooves\n\nShuffle and swing."}])
-
-const itemsOf = (result: JsonObject): ReadonlyArray<Record<string, unknown>> => result.items as ReadonlyArray<Record<string, unknown>>
 
 describe("Declarations", () => {
     it("parses interfaces, members, docs and parents", () => {
@@ -275,41 +279,252 @@ describe("ApiReference", () => {
 })
 
 describe("AssetCatalog", () => {
-    it("filters presets by device and query with user presets first", async () => {
-        const result = await AssetCatalog.browse(sources, {kind: "preset", device: "vaporisateur"})
-        const items = itemsOf(result)
-        expect(items.map(item => item.name)).toEqual(["Acid Lead", "Warm Pad"])
-        expect(Object.keys(items[0]).sort()).toEqual(["brief", "category", "device", "id", "name", "source"])
-        expect(items[0].id).toMatch(/^preset:[0-9a-f-]{36}$/)
-        expect(JSON.stringify(result.usage)).toContain("openDAW.applyPreset")
-        const chains = await AssetCatalog.browse(sources, {kind: "preset", query: "chain"})
-        expect(chains.total).toBe(1)
+    const device = "wclap:com.acme.synth"
+    const collect = async (library: AssetSources, request: BrowseRequest): Promise<ReadonlyArray<JsonObject>> => {
+        const entries: Array<JsonObject> = []
+        const cursors = new Set<string>()
+        const visit = async (cursor?: string): Promise<void> => {
+            const page = await AssetCatalog.browse(library, {...request, cursor})
+            expect(page.unavailable).toBeUndefined()
+            entries.push(...page.items)
+            if (isAbsent(page.nextCursor)) {
+                expect(Object.keys(page)).toEqual(["items"])
+                return
+            }
+            expect(cursors.has(page.nextCursor)).toBe(false)
+            cursors.add(page.nextCursor)
+            await visit(page.nextCursor)
+        }
+        await visit()
+        return entries
+    }
+
+    it("lists every kind and known index counts without fetching banks, cartridge files or samples", async () => {
+        const pluginPresets = vi.fn(sources.pluginPresets)
+        const cartridges = vi.fn(sources.cartridges)
+        const stock = vi.fn(sources.samples.stock)
+        const library = {...sources, pluginPresets, cartridges, samples: {...sources.samples, stock}}
+        const result = await CatalogTools.browse(library).execute({})
+        expect(result.ok).toBe(true)
+        expect(result.content).toHaveLength(1)
+        const [block] = result.content
+        if (block.type !== "inputText") {throw new Error("Expected JSON")}
+        expect(JSON.parse(block.text)).toEqual({items: [
+            {type: "group", kind: "audio-effect", count: 3}, {type: "group", kind: "cartridge"},
+            {type: "group", kind: "device", count: 8}, {type: "group", kind: "instrument", count: 3},
+            {type: "group", kind: "midi-effect", count: 2}, {type: "group", kind: "preset", count: 5},
+            {type: "group", kind: "sample"}, {type: "group", kind: "script", count: 4},
+            {type: "group", kind: "soundfont", count: 1}, {type: "group", kind: "wclap", count: 4}
+        ]})
+        expect((await AssetCatalog.browse({...library, cartridgeCount: 1}, {})).items)
+            .toContainEqual({type: "group", kind: "cartridge", count: 1})
+        expect(pluginPresets).not.toHaveBeenCalled()
+        expect(cartridges).not.toHaveBeenCalled()
+        expect(stock).not.toHaveBeenCalled()
     })
 
-    it("limits results and reports the total and counts", async () => {
-        const result = await AssetCatalog.browse(sources, {kind: "preset", limit: 2})
-        expect(result.total).toBe(4)
-        expect(result.shown).toBe(2)
-        expect(itemsOf(result).length).toBe(2)
-        expect(result.hint).toBeDefined()
-        expect(result.counts).toEqual({preset: 4})
-    })
-
-    it("lists samples, soundfonts and cartridge voices with stable ids", async () => {
-        const samples = await AssetCatalog.browse(sources, {kind: "sample", query: "kick"})
-        expect(samples.items).toEqual([{id: expect.stringMatching(/^sample:/), name: "Kick 909", seconds: 0.46, source: "stock"}])
-        expect(itemsOf(await AssetCatalog.browse(sources, {kind: "sample", source: "user"}))).toEqual([
-            {id: expect.stringMatching(/^sample:/), name: "Break 120", bpm: 120, seconds: 8}
+    it("keeps devices separate from library presets, scripts and soundfonts", async () => {
+        const wclaps = vi.fn(sources.wclaps)
+        const library = {...sources, wclaps}
+        const stock = await collect(library, {kind: "instrument", source: "stock"})
+        expect(wclaps).not.toHaveBeenCalled()
+        expect(stock.map(item => item.id)).toEqual(["stock:Korpus", "stock:Vaporisateur"])
+        expect(stock[1]).toMatchObject({description: "Classic subtractive synthesizer. More.", tags: "synth, subtractive"})
+        expect(await collect(library, {kind: "instrument"})).toEqual([
+            {type: "group", source: "stock", count: 2}, {type: "group", source: "user", count: 0},
+            {type: "group", source: "webclap", count: 1}
         ])
-        const soundfonts = await AssetCatalog.browse(sources, {kind: "soundfont"})
-        expect(itemsOf(soundfonts)[0].id).toBe(`soundfont:${soundfontId}`)
-        expect(JSON.stringify(soundfonts.usage)).toContain("soundfont.file")
-        const voices = await AssetCatalog.browse(sources, {kind: "cartridge", query: "rh"})
-        expect(voices.items).toEqual([{id: "cartridge:Tubular Classics", cartridge: "Tubular Classics", author: "openDAW", voices: "0:Rhodes, 1:Soft Rhds"}])
-        expect(JSON.stringify(voices.usage)).toContain("loadTubularVoice")
+        expect(await collect(library, {kind: "instrument", source: "webclap"})).toEqual([{
+            type: "entry", id: device, name: "Acme Synth", vendor: "Acme", tags: "instrument, synthesizer",
+            description: "Acme Synth is a plugin. It has more to say."
+        }])
+        expect(await collect(library, {kind: "device", source: "user"})).toMatchObject([{id: "wclap:org.local.fx", role: "audio-effect"}])
+        expect(await collect(library, {kind: "midi-effect", source: "webclap"})).toMatchObject([{id: "wclap:com.acme.arp"}])
+        expect(await collect(library, {kind: "soundfont", source: "stock"})).toEqual([
+            {type: "entry", id: `soundfont:${soundfontId}`, name: "Piano", sizeKb: 2}
+        ])
+        const scripts = await collect(library, {kind: "script"})
+        expect(scripts.map(item => [item.id, item.device])).toEqual([
+            ["community:cleanup", "project"], ["community:drone-organ", "Apparat"], ["community:euclid", "Spielwerk"],
+            ["community:tape-wobble", "Werkstatt"]
+        ])
+        expect(scripts[3]).toMatchObject({description: "Tape Wobble by the community.", tags: "lo-fi, modulation"})
+        expect(await collect(library, {kind: "cartridge"})).toMatchObject([{
+            type: "entry", id: "cartridge:Tubular Classics", cartridge: "Tubular Classics", voices: "0:Rhodes, 1:Soft Rhds, 2:Marimba"
+        }])
     })
 
-    it("uses each bundled plugin's description for search and reference", async () => {
+    it("finds the stock equalizer from the audio effects group", async () => {
+        const library = {...sources, devices: () => devices.entries.map(({key, category, summary}) =>
+            ({key, role: category, description: summary, tags: []}))}
+        const groups = await collect(library, {kind: "audio-effect"})
+        expect(groups).toContainEqual(expect.objectContaining({source: "stock"}))
+        const effects = await collect(library, {kind: "audio-effect", source: "stock"})
+        expect(effects.find(item => item.id === "stock:Revamp")?.description).toMatch(/equalizer/i)
+    })
+
+    it("groups presets by device and includes both chain categories and nested library folders", async () => {
+        expect(await collect(sources, {kind: "preset"})).toEqual([
+            {type: "group", device: "chains", count: 2}, {type: "group", device: "Compressor", count: 1},
+            {type: "group", device: "Vaporisateur", count: 2}
+        ])
+        expect(await collect(sources, {kind: "preset", device: "chains"})).toMatchObject([
+            {category: "audio-effect-chain", name: "Bus Chain"}, {category: "midi-effect-chain", name: "Note Chain"}
+        ])
+        const request = {kind: "preset", device: "Vaporisateur"} as const
+        expect(await collect(sources, request)).toMatchObject([
+            {type: "folder", folder: "Pads", count: 1}, {type: "entry", name: "Acid Lead", source: "user"}
+        ])
+        expect(await collect(sources, {...request, folder: "Pads"})).toEqual([{type: "folder", folder: "Pads/Soft", count: 1}])
+        expect(await collect(sources, {...request, folder: "Pads/Soft"})).toMatchObject([{
+            id: expect.stringMatching(/^preset:[0-9a-f-]{36}$/), description: "Warm Pad sound", name: "Warm Pad"
+        }])
+    })
+
+    it("lists immediate sample folders, excludes cached copies and keeps flat user imports", async () => {
+        const request = {kind: "sample", source: "stock"} as const
+        expect(await collect(sources, {kind: "sample"})).toEqual([
+            {type: "group", source: "community", count: 1}, {type: "group", source: "stock", count: 2},
+            {type: "group", source: "user", count: 1}
+        ])
+        expect(await collect(sources, request)).toEqual([{type: "folder", folder: "Drums", count: 2}])
+        expect(await collect(sources, {...request, folder: "Drums"})).toEqual([
+            {type: "folder", folder: "Drums/Kicks", count: 1},
+            {type: "entry", id: `sample:${hat.uuid}`, name: "Hat", seconds: 0.46}
+        ])
+        expect(await collect(sources, {...request, folder: "Drums/Kicks"})).toMatchObject([{id: `sample:${kick.uuid}`}])
+        expect(await collect(sources, {...request, source: "community", folder: "Hits"})).toMatchObject([{name: "Chime"}])
+        expect(await collect(sources, {...request, source: "user"})).toMatchObject([{name: "Break 120", bpm: 120, seconds: 8}])
+    })
+
+    it("pages equal names by stable id, even when an earlier entry disappears", async () => {
+        const entries = Array.from({length: 71}, () => ({
+            ...kick, name: "同じ 🎹", origin: "import" as const, uuid: UUID.toString(UUID.generate())
+        }))
+        const library = {...sources, samples: {...sources.samples, user: async () => entries.toReversed()}}
+        const request = {kind: "sample", source: "user"} as const
+        const ids = entries.map(entry => "sample:" + entry.uuid).sort()
+        expect((await collect(library, request)).map(item => item.id)).toEqual(ids)
+        const first = await AssetCatalog.browse(library, request)
+        expect(first.nextCursor).toBeDefined()
+        const remaining = entries.filter(entry => "sample:" + entry.uuid !== ids[first.items.length - 1])
+        const changed = {...library, samples: {...library.samples, user: async () => remaining}}
+        const next = await AssetCatalog.browse(changed, {...request, cursor: first.nextCursor})
+        expect(next.items[0]).toMatchObject({id: ids[first.items.length]})
+    })
+
+    it("walks nested and flat banks once and passes playable paths verbatim to audition", async () => {
+        const request = {kind: "preset", device} as const
+        const paths = [...Array.from({length: 53}, (_, index) => `Bank ${index}/Leaf`),
+            ...Array.from({length: 45}, (_, index) => `Init ${index}`), "Bank 1/Été/Glass", "Bank 2/Glass", "/Foam// Waves "]
+        const library = {...sources, pluginPresets: async () => [...paths, "Bank 2/Glass"]}
+        const walk = async (folder?: string): Promise<Array<string>> => {
+            const played: Array<string> = []
+            for (const item of await collect(library, {...request, folder})) {
+                if (typeof item.folder === "string") {
+                    played.push(...await walk(item.folder))
+                } else {
+                    const sound = AuditionSpec.parseSound(item, "sound").result()
+                    expect(sound.device).toBe(device)
+                    if (isAbsent(sound.preset)) {throw new Error("Expected preset path")}
+                    played.push(sound.preset)
+                }
+            }
+            return played
+        }
+        expect((await walk()).sort()).toEqual(paths.sort())
+        expect(await collect(library, {...request, folder: "Bank 1"})).toEqual([
+            {type: "folder", folder: "Bank 1/Été", count: 1}, {type: "entry", device, preset: "Bank 1/Leaf"}
+        ])
+        const effect = "wclap:com.acme.verb"
+        const flat = {...sources, pluginPresets: async () => ["Room", "Hall"]}
+        expect(await collect(flat, {...request, device: effect})).toEqual([
+            {type: "entry", device: effect, preset: "Hall"}, {type: "entry", device: effect, preset: "Room"}
+        ])
+        await expect(AssetCatalog.browse(sources, {...request, device: "wclap:unknown"})).rejects.toThrow(/Unknown WebCLAP/)
+    })
+
+    it("rejects retired arguments, invalid paths and cursors belonging to a different listing", async () => {
+        const tool = CatalogTools.browse(sources)
+        const {properties} = tool.inputSchema
+        if (!AgentJson.isJsonObject(properties)) {throw new Error("Expected browse properties")}
+        expect(Object.keys(properties)).toEqual(["kind", "source", "device", "folder", "cursor"])
+        for (const key of ["query", "tags", "offset", "limit"]) {
+            const result = await tool.execute({[key]: null})
+            expect(result.ok).toBe(false)
+            expect(JSON.stringify(result.content)).toContain("Browse by source or folder and continue with cursor.")
+        }
+        const request = {kind: "preset", device} as const
+        const {nextCursor} = await AssetCatalog.browse(sources, request)
+        if (isAbsent(nextCursor)) {throw new Error("Expected bank cursor")}
+        const invalid: ReadonlyArray<JsonObject> = [
+            {cursor: ""}, {cursor: 1}, {cursor: "bad"}, {cursor: btoa("[]")}, {cursor: nextCursor + "!"},
+            {cursor: nextCursor, folder: "Leads"}, {cursor: nextCursor, source: "webclap"},
+            {cursor: nextCursor, device: "wclap:com.acme.verb"}, {cursor: nextCursor, kind: "sample"}
+        ]
+        for (const args of invalid) {
+            const result = await tool.execute({...request, ...args})
+            expect(result.ok).toBe(false)
+            expect(JSON.stringify(result.content)).toContain("Call again without cursor.")
+        }
+        expect((await tool.execute({...request, folder: "Missing"})).ok).toBe(false)
+        expect((await tool.execute({kind: "sample", folder: "Drums"})).ok).toBe(false)
+    })
+
+    it("reports a missing index and keeps stock devices available without inventing counts", async () => {
+        const library = {...sources, wclaps: async () => {throw new Error("offline")}}
+        const result = await AssetCatalog.browse(library, {kind: "audio-effect"})
+        expect(result.unavailable).toContain("wclap (offline)")
+        expect(result.items).toContainEqual({type: "group", source: "stock", count: 1})
+        expect(result.items).toContainEqual({type: "group", source: "webclap"})
+        expect(await collect(library, {kind: "audio-effect", source: "stock"})).toMatchObject([{id: "stock:Reverb"}])
+    })
+
+    it("shares parallel scans, bounds missing sources and starts fresh on recovery", async () => {
+        const stock = vi.fn(sources.samples.stock).mockImplementationOnce(() => Promise.withResolvers<SampleIndex>().promise)
+        const community = vi.fn(sources.samples.community)
+        const library = {...sources, samples: {...sources.samples, stock, community}}
+        const request = {kind: "sample", source: "stock"} as const
+        vi.useFakeTimers()
+        const waiting = Promise.all([AssetCatalog.browse(library, request), AssetCatalog.browse(library, request)])
+        await vi.advanceTimersByTimeAsync(3000)
+        const results = await waiting.finally(() => vi.useRealTimers())
+        expect(results.every(page => page.unavailable === "could not load: stock samples (timeout)")).toBe(true)
+        expect(stock).toHaveBeenCalledTimes(1)
+        expect(community).not.toHaveBeenCalled()
+        expect(await collect(library, request)).toEqual([{type: "folder", folder: "Drums", count: 2}])
+        expect(stock).toHaveBeenCalledTimes(2)
+    })
+
+    it("preserves healthy sample sources when local storage stalls", async () => {
+        const user = vi.fn(sources.samples.user).mockImplementationOnce(() => Promise.withResolvers<never>().promise)
+        const library = {...sources, samples: {...sources.samples, user}}
+        vi.useFakeTimers()
+        const pending = AssetCatalog.browse(library, {kind: "sample"})
+        await vi.advanceTimersByTimeAsync(3000)
+        const result = await pending.finally(() => vi.useRealTimers())
+        expect(result.unavailable).toBe("could not load: user samples (timeout)")
+        expect(result.items).toEqual([
+            {type: "group", source: "community", count: 1}, {type: "group", source: "stock", count: 2},
+            {type: "group", source: "user"}
+        ])
+        expect(await collect(library, {kind: "sample", source: "user"})).toMatchObject([{name: "Break 120"}])
+    })
+
+    it("allows a slow first bank download up to the bank timeout", async () => {
+        const pluginPresets = vi.fn(sources.pluginPresets)
+            .mockImplementationOnce(() => Promise.withResolvers<ReadonlyArray<string>>().promise)
+        const library = {...sources, pluginPresets}
+        const request = {kind: "preset", device, folder: "Leads"} as const
+        vi.useFakeTimers()
+        const pending = AssetCatalog.browse(library, request)
+        await vi.advanceTimersByTimeAsync(40000)
+        const result = await pending.finally(() => vi.useRealTimers())
+        expect(result.unavailable).toContain(device + " (timeout)")
+        expect(await collect(library, request)).toEqual([{type: "entry", device, preset: "Leads/Glass"}])
+    })
+
+    it("uses each bundled plugin's description for browsing and reference", async () => {
         const plugin = (clapId: string, name: string, description: string) =>
             ({clapId, name, vendor: "Acme", description, features: ["audio-effect", "opendaw:device-panel"]})
         const bundle = {
@@ -319,8 +534,11 @@ describe("AssetCatalog", () => {
         }
         const wclaps = async (): Promise<ReadonlyArray<WclapSource>> =>
             WclapIndex.devices(bundle).map(wclap => ({wclap, role: "audio-effect"}))
-        const result = await AssetCatalog.browse({...sources, wclaps}, {kind: "wclap", query: "reverb"})
-        expect(itemsOf(result)).toMatchObject([{id: "wclap:room", brief: "Network reverb", tags: "audio-effect"}])
+        const result = await AssetCatalog.browse({...sources, wclaps}, {kind: "wclap", source: "webclap"})
+        expect(result.items).toMatchObject([
+            {id: "wclap:room", description: "Network reverb", tags: "audio-effect"},
+            {id: "wclap:wide", description: "Stereo chorus", tags: "audio-effect"}
+        ])
         const reference = new CatalogCards({...resolverSources, wclaps, describePlugin: async () => Option.None}, [])
         const card = (await reference.card("wclap:wide")).unwrap("wide")
         expect(card).toContain("Stereo chorus")
@@ -328,123 +546,6 @@ describe("AssetCatalog", () => {
         expect(WclapIndex.devices({...bundle, plugins: [bundle.plugins[0]]})[0].description).toBe(bundle.description)
         const legacy = {...bundle, plugins: bundle.plugins.map(info => ({...info, description: ""}))}
         expect(WclapIndex.devices(legacy)[0].description).toBe(bundle.description)
-    })
-
-    it("lists WebCLAPs and community scripts with their ids, roles and tags", async () => {
-        const plugins = itemsOf(await AssetCatalog.browse(sources, {kind: "wclap"}))
-        expect(plugins.map(item => item.id)).toEqual(["wclap:org.local.fx", "wclap:com.acme.arp", "wclap:com.acme.synth", "wclap:com.acme.verb"])
-        expect(plugins[2]).toEqual({
-            id: "wclap:com.acme.synth", role: "instrument", name: "Acme Synth", vendor: "Acme", source: "webclap",
-            brief: "Acme Synth is a plugin.", tags: "instrument, synthesizer"
-        })
-        expect(itemsOf(await AssetCatalog.browse(sources, {kind: "wclap", source: "user"})).map(item => item.id)).toEqual(["wclap:org.local.fx"])
-        const scriptItems = itemsOf(await AssetCatalog.browse(sources, {kind: "script"}))
-        expect(scriptItems.map(item => [item.id, item.device])).toEqual([
-            ["community:cleanup", "project"], ["community:drone-organ", "Apparat"], ["community:euclid", "Spielwerk"],
-            ["community:tape-wobble", "Werkstatt"]
-        ])
-        expect(itemsOf(await AssetCatalog.browse(sources, {source: "community", tags: ["Lo-Fi"]})).map(item => item.id))
-            .toEqual(["community:tape-wobble"])
-    })
-
-    it("fills a slot from every source: stock, presets, plugins, scripts, soundfonts", async () => {
-        const instruments = await AssetCatalog.browse(sources, {kind: "instrument"})
-        expect(itemsOf(instruments).map(item => item.id)).toEqual([
-            "stock:Korpus", expect.stringMatching(/^preset:/), "wclap:com.acme.synth", "community:drone-organ",
-            `soundfont:${soundfontId}`, "stock:Vaporisateur", expect.stringMatching(/^preset:/)
-        ])
-        const page = await AssetCatalog.browse(sources, {kind: "instrument", limit: 3})
-        expect(page.nextOffset).toBe(3)
-        expect(itemsOf(page)[2].id).toBe("wclap:com.acme.synth")
-        const rest = await AssetCatalog.browse(sources, {kind: "instrument", offset: 3})
-        expect([...itemsOf(page), ...itemsOf(rest)].map(item => item.name)).toEqual(itemsOf(instruments).map(item => item.name))
-        expect(rest.nextOffset).toBeUndefined()
-        expect(instruments.counts).toEqual({instrument: 2, preset: 2, wclap: 1, script: 1, soundfont: 1})
-        const reverbs = itemsOf(await AssetCatalog.browse(sources, {kind: "audio-effect", tags: ["reverb"]}))
-        expect(reverbs.map(item => item.id)).toEqual(["stock:Reverb", "wclap:com.acme.verb"])
-        const midi = itemsOf(await AssetCatalog.browse(sources, {kind: "midi-effect", query: "arp"}))
-        expect(midi.map(item => item.id)).toEqual(["stock:Arpeggio", "wclap:com.acme.arp"])
-        const stock = itemsOf(await AssetCatalog.browse(sources, {source: "stock", query: "synth"}))
-        expect(stock.map(item => item.id)).toEqual(["stock:Vaporisateur"])
-    })
-
-    it("lists stock devices without hitting the network and bounds a stuck source", async () => {
-        const soundfonts = vi.fn(() => Promise.withResolvers<ReadonlyArray<never>>().promise)
-        const wclaps = vi.fn(sources.wclaps)
-        const offline = {...sources, soundfonts, wclaps}
-        const devices = await AssetCatalog.browse(offline, {kind: "device", source: "stock"})
-        expect(itemsOf(devices).map(item => item.id)).toContain("stock:Vaporisateur")
-        expect(soundfonts).not.toHaveBeenCalled()
-        expect(wclaps).not.toHaveBeenCalled()
-        vi.useFakeTimers()
-        const pending = AssetCatalog.browse(offline, {kind: "instrument", source: "stock"})
-        await vi.advanceTimersByTimeAsync(3000)
-        const result = await pending.finally(() => vi.useRealTimers())
-        expect(result.unavailable).toContain("soundfont")
-        expect(itemsOf(result).map(item => item.id)).toContain("stock:Vaporisateur")
-    })
-
-    it("shares a library scan across parallel sample lookups and retries after timeout", async () => {
-        const samples = vi.fn(sources.samples.stock)
-        const library = {...sources, samples: {...sources.samples, stock: samples}}
-        const browse = (query: string) => AssetCatalog.browse(library, {kind: "sample", query})
-        vi.useFakeTimers()
-        samples.mockImplementationOnce(() => Promise.withResolvers<ReadonlyArray<Sample>>().promise)
-        const waiting = Promise.all([browse("kick"), browse("hat")])
-        await vi.advanceTimersByTimeAsync(3000)
-        const stalled = await waiting.finally(() => vi.useRealTimers())
-        expect(stalled.every(result => result.unavailable === "could not load: stock samples (timeout)")).toBe(true)
-        expect(samples).toHaveBeenCalledTimes(1)
-        const [kick, loop] = await Promise.all([browse("kick"), browse("break")])
-        expect(samples).toHaveBeenCalledTimes(2)
-        expect(itemsOf(kick)[0].name).toBe("Kick 909")
-        expect(itemsOf(loop)[0].name).toBe("Break 120")
-        expect(JSON.stringify(kick.usage)).toContain("audition({sound")
-    })
-
-    it("keeps stock drums when local storage stalls and skips other sources on a stock search", async () => {
-        const user = vi.fn(() => Promise.withResolvers<ReadonlyArray<Sample>>().promise)
-        const community = vi.fn(sources.samples.community)
-        const library = {...sources, samples: {...sources.samples, user, community}}
-        const stock = await AssetCatalog.browse(library, {kind: "sample", source: "stock"})
-        expect(itemsOf(stock)[0].name).toBe("Kick 909")
-        expect(user).not.toHaveBeenCalled()
-        expect(community).not.toHaveBeenCalled()
-        vi.useFakeTimers()
-        const pending = AssetCatalog.browse(library, {kind: "sample"})
-        await vi.advanceTimersByTimeAsync(3000)
-        const result = await pending.finally(() => vi.useRealTimers())
-        expect(itemsOf(result)[0].name).toBe("Kick 909")
-        expect(result.unavailable).toContain("user samples (timeout)")
-    })
-
-    it("deduplicates cached samples and preserves community origin", async () => {
-        const stock = await sources.samples.stock()
-        const community: Sample = {...stock[0], uuid: UUID.toString(UUID.generate()), name: "Chime", origin: "community"}
-        const library = {...sources, samples: {
-            stock: async () => stock, community: async () => [community], user: async () => [...stock, community]
-        }}
-        const result = await AssetCatalog.browse(library, {kind: "sample"})
-        expect(result.total).toBe(2)
-        expect(itemsOf(result).find(item => item.name === "Chime")?.source).toBe("community")
-    })
-
-    it("searches beyond the WebCLAP card preview and returns usable sound options", async () => {
-        const device = "wclap:com.acme.synth"
-        const result = await AssetCatalog.browse(sources, {kind: "preset", device, query: "glass", limit: 1})
-        expect(result.total).toBe(2)
-        expect(result.items).toEqual([{device, preset: "Leads/Glass"}])
-        expect(result.nextOffset).toBe(1)
-        const next = await AssetCatalog.browse(sources, {kind: "preset", device, query: "glass", offset: 1})
-        expect(next.items).toEqual([{device, preset: "Pads/Glass"}])
-        await expect(AssetCatalog.browse(sources, {kind: "preset", device: "wclap:unknown"})).rejects.toThrow(/Unknown WebCLAP/)
-    })
-
-    it("reports sources that failed to load and keeps the rest", async () => {
-        const broken: AssetSources = {...sources, wclaps: () => Promise.reject(new Error("offline"))}
-        const result = await AssetCatalog.browse(broken, {kind: "audio-effect"})
-        expect(result.unavailable).toBe("could not load: wclap")
-        expect(itemsOf(result).map(item => item.id)).toContain("stock:Reverb")
     })
 })
 
@@ -478,6 +579,15 @@ describe("CatalogCards", () => {
         expect(synth).toContain("openDAW.add(\"wclap:com.acme.synth\", project)")
         expect(synth).toContain("parameters: unknown (the plugin could not be loaded here)")
         expect((await cards.card("wclap:nope")).isEmpty()).toBe(true)
+    })
+
+    it("links long plugin lists to their navigable bank", async () => {
+        const reference = new CatalogCards({...resolverSources,
+            describePlugin: async source => Option.wrap({parameters: [], presets: await sources.pluginPresets(source)})
+        }, [])
+        const card = (await reference.card("wclap:com.acme.synth")).unwrap("Acme Synth")
+        expect(card).toContain('browse({kind:"preset",device:"wclap:com.acme.synth"})')
+        expect(card).not.toContain("query:")
     })
 
     it("hides placeholder slots, searches parameters by name, module or value text and lists enum values", async () => {
@@ -523,14 +633,6 @@ describe("CatalogCards", () => {
         expect(cleanup).toContain("project.openInStudio()")
         expect((await cards.card("manual:grooves")).unwrap()).toContain("Shuffle and swing.")
         expect(cards.topicListing()).toContain("grooves")
-    })
-})
-
-describe("AssetCatalog query", () => {
-    it("matches any query word and ranks by how many match", async () => {
-        const items = itemsOf(await AssetCatalog.browse(sources, {kind: "instrument", query: "psy acme synth"}))
-        expect(items.map(item => item.id).slice(0, 2)).toEqual(["wclap:com.acme.synth", "stock:Vaporisateur"])
-        expect(itemsOf(await AssetCatalog.browse(sources, {kind: "instrument", query: "psy"}))).toEqual([])
     })
 })
 
@@ -659,8 +761,8 @@ describe("CatalogTools", () => {
         expect((await browse.execute({source: "nope"})).ok).toBe(false)
         const listed = await browse.execute({kind: "cartridge"})
         expect(listed.ok).toBe(true)
-        const tagged = await browse.execute({tags: ["reverb"], source: "webclap"})
-        expect(JSON.stringify(tagged.content)).toContain("wclap:com.acme.verb")
+        const effects = await browse.execute({kind: "audio-effect", source: "webclap"})
+        expect(JSON.stringify(effects.content)).toContain("wclap:com.acme.verb")
         const plugin = await device.execute({device: "wclap:com.acme.verb"})
         expect(JSON.stringify(plugin.content)).toContain("Decay")
         expect((await device.execute({device: "community:nope"})).ok).toBe(false)

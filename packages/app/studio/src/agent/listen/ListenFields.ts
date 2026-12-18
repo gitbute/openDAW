@@ -58,10 +58,19 @@ export namespace ListenFields {
             + " Maximizer gain reduction), relations (the relate pairs), diagnosis (what limits loudness), reference, load (script CPU), descriptors, density (stems playing at once per band, onsets, entries and exits)."
     }
 
-    export const parse = (value: Optional<JsonValue>): Attempt<Optional<ReadonlyArray<ListenField>>, string> => {
+    const SwapFields = ListenFieldNames.filter(field => field !== "reference" && field !== "load" && field !== "stereo" && field !== "timing")
+    export const SwapSchema: JsonObject = {
+        type: "array",
+        items: {type: "string", enum: [...SwapFields]},
+        minItems: 1,
+        description: "Only with swap. Filters each project render. Descriptors describe the selected unit."
+    }
+
+    export const parse = (value: Optional<JsonValue>, swap = false): Attempt<Optional<ReadonlyArray<ListenField>>, string> => {
         if (!isDefined(value)) {return Attempts.ok(undefined)}
-        if (!Array.isArray(value) || value.length === 0 || !value.every(isField)) {
-            return Attempts.err(`'fields' must be a list of ${ListenFieldNames.map(name => `'${name}'`).join(" | ")}`)
+        const names: ReadonlyArray<ListenField> = swap ? SwapFields : ListenFieldNames
+        if (!Array.isArray(value) || value.length === 0 || !value.every(field => isField(field) && names.includes(field))) {
+            return Attempts.err(`'fields' must be a list of ${names.map(name => `'${name}'`).join(" | ")}`)
         }
         return Attempts.ok(value.filter(isField))
     }

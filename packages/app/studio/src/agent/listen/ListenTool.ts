@@ -48,14 +48,15 @@ export namespace ListenTool {
     export const MaxViewTargets = 4
     export const MixTarget = "mix"
     export const SwapBudgetSeconds = 240
-    export const ProjectOnlyKeys: ReadonlyArray<string> = ["relate", "band", "reference", "swap", "fields"]
+    const ProjectOnlyKeys: ReadonlyArray<string> = ["relate", "band", "reference", "swap"]
     export const StemSource = "Each stem is one unit's own channel-strip output (after its effects, volume, pan and the live mute/solo)"
         + " from the same render as the mix, so it is already isolated; a group or aux stem contains what is routed into it."
-    const SoundOnlyKeys: ReadonlyArray<string> = ["effects", "notes", "pattern", "root", "bpm", "soundBars", "variations"]
+    const SoundOnlyKeys: ReadonlyArray<string> = ["effects", "notes", "pattern", "root", "bpm", "soundBars"]
 
     export const inputSchema = (audition: boolean, views: ReadonlyArray<ListenView>): JsonObject => ({
         type: "object",
         additionalProperties: false,
+        ...(audition ? {description: "Either isolated sound or variations, or a project swap. Project options including bars and fields require swap."} : {}),
         properties: {
             bars: {
                 type: "object",
@@ -86,12 +87,14 @@ export namespace ListenTool {
                 maxItems: 2
             },
             ...(audition ? {} : {reference: {type: "string", description: "Imported sample:<uuid> for comparison."}}),
-            fields: ListenFields.Schema,
-            focus: ListenFocus.Schema,
+            fields: audition ? ListenFields.SwapSchema : ListenFields.Schema,
+            focus: audition ? {...ListenFocus.Schema, description: "Isolated sounds only. Zoom into seconds {from, to} or a 1-based {note}."} : ListenFocus.Schema,
             detail: {
                 type: "string",
                 enum: ["summary", "full"],
-                description: "Default summary. With hear=true, use full for sound descriptors. Full includes per-bar and per-note data."
+                description: audition
+                    ? "Isolated sounds only. With hear=true, full includes sound descriptors omitted from the default summary."
+                    : "Default summary. Full includes per-bar and per-note data."
             },
             viewOf: {
                 type: "array",
@@ -114,7 +117,7 @@ export namespace ListenTool {
 
     const isArray = (value: Optional<JsonValue>): value is ReadonlyArray<JsonValue> => Array.isArray(value)
 
-    export const usesSound = (args: JsonObject): boolean => isObject(args.sound) || isDefined(args.variations)
+    export const usesSound = (args: JsonObject): boolean => isDefined(args.sound) || isDefined(args.variations)
 
     export const parseArguments = (args: JsonObject, viewKeys: ReadonlyArray<string> = ListenViews.keys()): Attempt<ListenArguments, string> => {
         const {stems: stemsValue, views: viewsValue, focus: focusValue} = args
@@ -139,8 +142,9 @@ export namespace ListenTool {
             return Attempts.err("'hear' is for 'sound' and 'swap' (A/B by ear); hear the project with the hear tool")
         }
         if (sound) {
+            if (isDefined(args.fields)) {return Attempts.err("'fields' requires 'swap' in audition. Isolated sounds take 'detail' (summary or full).")}
             const projectOnly = ProjectOnlyKeys.find(key => isDefined(args[key]))
-            if (isDefined(projectOnly)) {return Attempts.err(`'${projectOnly}' is for the project, not for a 'sound'`)}
+            if (isDefined(projectOnly)) {return Attempts.err(`'${projectOnly}' is for the project and cannot combine with 'sound' or top-level 'variations'`)}
             if (isDefined(stemsValue) && stemsValue !== "none") {return Attempts.err("'stems' is for the project; a 'sound' renders on its own")}
             if (isDefined(args.bars)) {return Attempts.err("'bars' is the project's bar range; with 'sound' use 'soundBars' (1..4)")}
             if (isDefined(args.viewOf)) {return Attempts.err("'viewOf' is for the project; with 'sound' every variation gets its own views")}
@@ -152,7 +156,7 @@ export namespace ListenTool {
                 .map((request): ListenArguments => ({source: {kind: "sound", request}, focus: focus.result(), views, detail, hear}))
         }
         const soundOnly = SoundOnlyKeys.find(key => isDefined(args[key]))
-        if (isDefined(soundOnly)) {return Attempts.err(`'${soundOnly}' needs 'sound' (listening to a sound in a sandbox)`)}
+        if (isDefined(soundOnly)) {return Attempts.err(`'${soundOnly}' needs 'sound' or top-level 'variations'`)}
         const viewOfValue = args.viewOf
         let viewOf: ReadonlyArray<string> = []
         if (isDefined(viewOfValue)) {
@@ -177,11 +181,13 @@ export namespace ListenTool {
         if (swap.isFailure()) {return Attempts.err(swap.failureReason())}
         const swapped = swap.result()
         if (isDefined(swapped)) {
+            if (isDefined(focusValue)) {return Attempts.err("'focus' applies to isolated sounds in audition. The project swap covers 'bars'.")}
+            if (isDefined(detailValue)) {return Attempts.err("'detail' applies to isolated sounds in audition. A project swap takes 'fields'.")}
             if (isDefined(reference)) {return Attempts.err("'swap' and 'reference' do not combine; compare with the reference in a call of its own")}
             const images = (swapped.variations.length + 1) * views.length
             if (images > MaxSoundImages) {return Attempts.err(`${swapped.variations.length + 1} renders x ${views.length} views exceed ${MaxSoundImages} images`)}
         }
-        const fields = ListenFields.parse(args.fields)
+        const fields = ListenFields.parse(args.fields, isDefined(swapped))
         if (fields.isFailure()) {return Attempts.err(fields.failureReason())}
         return parseProject(args).map(({bars, stems}): ListenArguments => ({
             source: {

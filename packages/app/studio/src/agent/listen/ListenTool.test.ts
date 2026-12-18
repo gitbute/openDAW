@@ -65,6 +65,24 @@ describe("listen tool", () => {
         expect((await analyze.execute({hear: true})).ok).toBe(false)
         expect((await analyze.execute({})).content).toHaveLength(1)
     })
+    it("distinguishes isolated sounds from project swaps in the schema and at execution", () => {
+        const variations = [{label: "a", device: "Nano"}]
+        const swap = {unit: "Bass", variations}
+        const fields = ["descriptors"]
+        expect(AudioTools.create(createDeps(), "audition").inputSchema).toMatchObject({properties: {
+            fields: {description: expect.stringContaining("Only with swap")},
+            notes: {description: expect.stringContaining("16th steps")}
+        }})
+        expect(ListenTool.parseArguments({variations, fields}).failureReason()).toMatch(/'fields' requires 'swap'.*'detail'/)
+        expect(ListenTool.parseArguments({sound: variations[0], fields}).isFailure()).toBe(true)
+        expect(ListenTool.parseArguments({variations, swap}).isFailure()).toBe(true)
+        expect(ListenTool.parseArguments({swap, soundBars: 2}).isFailure()).toBe(true)
+        expect(ListenTool.parseArguments({swap, detail: "full"}).failureReason()).toContain("'fields'")
+        expect(ListenTool.parseArguments({swap, focus: {note: 1}}).isFailure()).toBe(true)
+        expect(ListenTool.parseArguments({swap, fields: ["reference"]}).isFailure()).toBe(true)
+        expect(ListenTool.parseArguments({swap, fields}).result().source).toMatchObject({kind: "project", fields})
+        expect(ListenTool.parseArguments({sound: "Nano", swap}).isFailure()).toBe(true)
+    })
     it("skips stems and plugin metering for loudness alone", async () => {
         const requests: Array<AgentRenderRequest> = []
         const tool = AudioTools.create(createDeps({render: async (_project, request) => {
