@@ -95,7 +95,7 @@ const warnings = (mix: AudioMetrics.Analysis, stems: ReadonlyArray<AgentRenderSt
     return [
         ...(silent ? ["mix is silent"] : []),
         ...(truePeakDbtp > -1 ? [`true peak ${round(truePeakDbtp)} dBTP (above -1)`] : []),
-        ...(lowCorrelation.length > 0 ? [`low end below 125 Hz is not mono-compatible (correlation < 0.5)`] : []),
+        ...(lowCorrelation.length > 0 ? ["L/R correlation below 0.5 in at least one band at or below 125 Hz"] : []),
         ...stems.filter(stem => stem.silent).map(stem => `stem '${stem.label}' is silent`)
     ]
 }

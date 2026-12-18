@@ -15,6 +15,7 @@ import {EffectFactories, Project} from "@opendaw/studio-core"
 
 export type UnitEntry = {
     readonly adapter: AudioUnitBoxAdapter
+    readonly id: string
     readonly label: string
 }
 
@@ -42,14 +43,14 @@ export namespace InspectUnits {
             const base = adapter.label.trim().length > 0 ? adapter.label.trim() : kindOf(adapter)
             const count = (counts.get(base) ?? 0) + 1
             counts.set(base, count)
-            return {adapter, label: count === 1 ? base : `${base} #${count}`}
+            return {adapter, id: UUID.toString(adapter.uuid), label: count === 1 ? base : `${base} #${count}`}
         })
     }
 
-    export const find = (entries: ReadonlyArray<UnitEntry>, label: string): Option<UnitEntry> => {
-        const exact = entries.find(entry => entry.label === label)
+    export const find = (entries: ReadonlyArray<UnitEntry>, key: string): Option<UnitEntry> => {
+        const normalized = key.trim().toLowerCase()
+        const exact = entries.find(entry => entry.id === normalized) ?? entries.find(entry => entry.label === key)
         if (isDefined(exact)) {return Option.wrap(exact)}
-        const normalized = label.trim().toLowerCase()
         return Option.wrap(entries.find(entry => entry.label.toLowerCase() === normalized))
     }
 

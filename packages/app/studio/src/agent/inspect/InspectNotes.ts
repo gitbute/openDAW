@@ -218,14 +218,16 @@ export const inspectNotes = async (project: Project, unitLabels: ReadonlyArray<s
     return AgentToolResult.withImages(AgentToolResult.text(lines.join("\n")), [await renderPianoRoll(notes, range)])
 }
 
-const parseBars = (value: Optional<JsonValue>): Attempt<Option<BarSpan>, string> => {
-    if (!isDefined(value)) {return Attempts.ok(Option.None)}
-    if (!AgentJson.isJsonObject(value)) {return Attempts.err("bars must be an object {from, to}")}
-    const {from, to} = value
-    if (!isPositiveInteger(from) || !isPositiveInteger(to) || to < from) {
-        return Attempts.err("bars.from and bars.to must be integers >= 1 with from <= to")
+export namespace InspectNotes {
+    export const parseBars = (value: Optional<JsonValue>): Attempt<Option<BarSpan>, string> => {
+        if (!isDefined(value)) {return Attempts.ok(Option.None)}
+        if (!AgentJson.isJsonObject(value)) {return Attempts.err("bars must be an object {from, to}")}
+        const {from, to} = value
+        if (!isPositiveInteger(from) || !isPositiveInteger(to) || to < from) {
+            return Attempts.err("bars.from and bars.to must be integers >= 1 with from <= to")
+        }
+        return Attempts.ok(Option.wrap({from: from - 1, to: to - 1}))
     }
-    return Attempts.ok(Option.wrap({from: from - 1, to: to - 1}))
 }
 
 export const notesRequest = async (project: Provider<Project>, args: JsonObject,
@@ -240,7 +242,7 @@ export const notesRequest = async (project: Provider<Project>, args: JsonObject,
     if (isDefined(format) && format !== "grid" && format !== "list") {
         return AgentToolResult.failure("format must be 'grid' or 'list'")
     }
-    const bars = parseBars(args.bars)
+    const bars = InspectNotes.parseBars(args.bars)
     if (bars.isFailure()) {return AgentToolResult.failure(bars.failureReason())}
     return inspectNotes(project(), labels, bars.result(), format === "list" ? "list" : "grid", image === true, renderPianoRoll)
 }

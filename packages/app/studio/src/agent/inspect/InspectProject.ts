@@ -1,5 +1,5 @@
-import {isDefined} from "@opendaw/lib-std"
-import {ppqn} from "@opendaw/lib-dsp"
+import {isDefined, Provider, UUID} from "@opendaw/lib-std"
+import {LoopableRegion, ppqn} from "@opendaw/lib-dsp"
 import {AgentToolResult, JsonObject, JsonValue} from "@/agent/AgentTool"
 import {
     AnyRegionBoxAdapter,
@@ -7,13 +7,15 @@ import {
     DeviceBoxAdapter,
     ScriptDeclaration,
     TrackBoxAdapter,
-    TrackType
+    TrackType,
+    ValueRegionBoxAdapter
 } from "@opendaw/studio-adapters"
-import {AudioSendRouting} from "@opendaw/studio-enums"
+import {AudioSendRouting, AudioUnitType} from "@opendaw/studio-enums"
 import {Project} from "@opendaw/studio-core"
 import {PluginBox, WclapPlugins} from "@/agent/catalog/WclapPlugins"
 import {WclapPresetMemory} from "@/agent/catalog/WclapPresetMemory"
 import {BarClock} from "./BarClock"
+import {InspectNotes, NoteRange} from "./InspectNotes"
 import {InspectUnits, ScriptDeviceAdapter, UnitEntry} from "./InspectUnits"
 
 const MaxRegionsPerTrack = 16
@@ -26,6 +28,7 @@ type Context = {
     readonly entries: ReadonlyArray<UnitEntry>
     readonly detailed: boolean
     readonly summarizeRegions: boolean
+    readonly range?: NoteRange
 }
 
 const when = (condition: boolean, value: JsonObject): JsonObject => condition ? value : {}
@@ -98,12 +101,26 @@ const deviceJson = (context: Context, adapter: DeviceBoxAdapter, ownerLabel?: st
     }
 }
 
-const regionJson = ({clock}: Context, region: AnyRegionBoxAdapter): JsonObject => {
+const automationPoints = (clock: BarClock, region: ValueRegionBoxAdapter, range: NoteRange): JsonObject => {
+    const points: Array<JsonObject> = []
+    return region.events.mapOr<JsonObject>((events): JsonObject => {
+        for (const {rawStart, resultStart, resultEnd} of LoopableRegion.locateLoops(region, range.from, range.to)) {
+            for (const event of events.iterateRange(resultStart - rawStart, resultEnd - rawStart)) {
+                if (points.length >= 128) {return {points, truncated: true}}
+                points.push({at: clock.format(rawStart + event.position), normalized: event.value, interpolation: event.interpolation})
+            }
+        }
+        return {points}
+    }, {points})
+}
+
+const regionJson = ({clock, range}: Context, region: AnyRegionBoxAdapter): JsonObject => {
     const {position, duration, loopDuration, label, mute} = region
     const content: JsonObject = region.isNoteRegion()
         ? {notes: region.optCollection.mapOr(collection => collection.events.length(), 0)}
         : region.isValueRegion()
-            ? {events: region.optCollection.mapOr(collection => collection.events.length(), 0)}
+            ? {events: region.optCollection.mapOr(collection => collection.events.length(), 0),
+                ...(isDefined(range) ? automationPoints(clock, region, range) : {})}
             : {}
     return {
         at: clock.format(position),
@@ -148,7 +165,9 @@ const regionSummaryJson = ({clock}: Context, track: TrackBoxAdapter, regions: Re
 }
 
 const trackJson = (context: Context, track: TrackBoxAdapter): JsonObject => {
-    const regions = track.regions.collection.asArray()
+    const {range} = context
+    const regions = isDefined(range) ? Array.from(track.regions.collection.iterateRange(range.from, range.to))
+        : track.regions.collection.asArray()
     const limit = context.detailed ? regions.length : MaxRegionsPerTrack
     return {
         type: trackTypeName(track.type),
@@ -184,12 +203,12 @@ const instrumentJson = (context: Context, adapter: AudioUnitBoxAdapter): JsonObj
     return isDefined(input) && input.type === "instrument" ? {instrument: deviceJson(context, input, adapter.label)} : {}
 }
 
-const unitJson = (context: Context, {adapter, label}: UnitEntry): JsonObject => {
+const unitJson = (context: Context, {adapter, label, id}: UnitEntry): JsonObject => {
     const midiEffects = adapter.midiEffects.mapOr(collection => collection.adapters(), [])
     const audioEffects = adapter.audioEffects.mapOr(collection => collection.adapters(), [])
     const tracks = adapter.tracks.collection.adapters()
     return {
-        label,
+        id, label,
         kind: InspectUnits.kindOf(adapter),
         ...instrumentJson(context, adapter),
         ...when(midiEffects.length > 0, {midiFx: midiEffects.map(effect => deviceJson(context, effect))}),
@@ -222,11 +241,44 @@ const timelineJson = ({project, clock}: Context): JsonObject => {
     }
 }
 
-export const inspectProject = (project: Project, focus?: string): AgentToolResult => {
+const routingJson = (entries: ReadonlyArray<UnitEntry>): JsonObject => {
+    const inputs = new Map<string, Array<string>>()
+    const sends = new Map<string, Array<string>>()
+    const add = (routes: Map<string, Array<string>>, target: AudioUnitBoxAdapter, label: string): void => {
+        const id = UUID.toString(target.uuid)
+        const sources = routes.get(id) ?? []
+        sources.push(label)
+        routes.set(id, sources)
+    }
+    entries.forEach(({adapter, label}) => {
+        adapter.output.adapter.ifSome(bus => add(inputs, bus.audioUnitBoxAdapter(), label))
+        adapter.auxSends.adapters().forEach(send => send.optTargetBus.ifSome(bus => add(sends, bus.audioUnitBoxAdapter(), label)))
+    })
+    const master = entries.find(({adapter}) => adapter.isOutput)
+    return {
+        ...(isDefined(master) ? {master: {
+            label: master.label, inputs: inputs.get(master.id) ?? [],
+            chain: master.adapter.audioEffects.mapOr(effects => effects.adapters().map(effect =>
+                WclapPlugins.isPluginBox(effect.box) ? effect.box.label.getValue() : InspectUnits.deviceType(effect.box)), [])
+        }} : {}),
+        groups: entries.filter(({adapter}) => adapter.type === AudioUnitType.Bus)
+            .map(({label, id}) => ({label, inputs: inputs.get(id) ?? []})),
+        returns: entries.filter(({adapter}) => adapter.type === AudioUnitType.Aux)
+            .map(({label, id}) => ({label, sendsFrom: sends.get(id) ?? []}))
+    }
+}
+
+export const inspectProject = (project: Project, focus?: string, library?: Provider<JsonObject>, bars?: JsonValue): AgentToolResult => {
     const entries = InspectUnits.list(project)
     const clock = new BarClock(project.timelineBoxAdapter.signatureTrack)
     if (isDefined(focus)) {
-        const context: Context = {project, clock, entries, detailed: true, summarizeRegions: false}
+        const span = InspectNotes.parseBars(bars)
+        if (span.isFailure()) {return AgentToolResult.failure(span.failureReason())}
+        const context: Context = {
+            project, clock, entries, detailed: true, summarizeRegions: false,
+            ...span.result().mapOr<Pick<Context, "range">>(({from, to}) =>
+                ({range: {from: clock.barStart(from), to: clock.barStart(to + 1)}}), {})
+        }
         return InspectUnits.find(entries, focus).match({
             none: () => AgentToolResult.failure(
                 `Unknown unit '${focus}'. Units: ${entries.map(entry => entry.label).join(", ")}`),
@@ -234,10 +286,13 @@ export const inspectProject = (project: Project, focus?: string): AgentToolResul
         })
     }
     const listed: Context = {project, clock, entries, detailed: false, summarizeRegions: false}
-    const full: JsonObject = {...timelineJson(listed), units: entries.map(entry => unitJson(listed, entry))}
+    const timeline: JsonObject = {
+        ...timelineJson(listed), routing: routingJson(entries),
+        ...(isDefined(library) && entries.every(({adapter}) => adapter.isOutput) ? {library: library()} : {})
+    }
+    const full: JsonObject = {...timeline, units: entries.map(entry => unitJson(listed, entry))}
     if (JSON.stringify(full).length <= MaxOutput) {return AgentToolResult.json(full)}
     const context: Context = {...listed, summarizeRegions: true}
-    const timeline = timelineJson(context)
     const units: Array<JsonObject> = []
     let length = JSON.stringify(timeline).length
     for (const entry of entries) {
@@ -250,7 +305,7 @@ export const inspectProject = (project: Project, focus?: string): AgentToolResul
     return AgentToolResult.json({
         ...timeline,
         note: `Large project: regions are summarized per track${omitted.length > 0 ? " and some units are omitted" : ""}. `
-            + "Pass focus=<unit label> for every region and parameter of a unit.",
+            + "Pass focus=<unit id or label> for every region and parameter of a unit.",
         units,
         ...when(omitted.length > 0, {moreUnits: omitted})
     })

@@ -4,6 +4,7 @@ import type {AgentTool, JsonObject, ToolProgress} from "@/agent/AgentTool"
 import {AgentToolResult, AgentJson} from "@/agent/AgentTool"
 import type {Project} from "@opendaw/studio-core"
 import {SoundDescriptors} from "@/agent/analysis/SoundDescriptors"
+import {MixSummary} from "@/agent/analysis/MixSummary"
 import type {AnalyzeOptions, ListenDetail} from "@/agent/analysis/ListenAnalysis"
 import {SoundSource, SoundSourceDeps} from "@/agent/audition/SoundSource"
 import {AgentRender, AgentRenderRequest, FrameWindow, StemRequest} from "./AgentRender"
@@ -161,6 +162,7 @@ export namespace AudioTools {
             }
             const payload: JsonObject = {
                 ...ListenTool.facts(result),
+                mixSummary: MixSummary.of(result, analysis),
                 ...(isDefined(window) && isDefined(focus) ? {focus: {
                     ...ListenFocus.describe(focus, window, result.sampleRate), ...(focus.kind === "note" ? {notesOf: noteChannel} : {})
                 }} : {}),
@@ -184,7 +186,9 @@ export namespace AudioTools {
             name, inputSchema,
             description: audition
                 ? "Compares isolated sounds or previews instrument, note and mute changes in project copies. Returns measurements, optional plots and optional loudness-matched clips. No edits."
-                : `Measures the project mix and stems, with optional plots and reference comparison. Up to ${ListenTool.MaxBars} bars and ${ListenTool.MaxSeconds} s. No audio or edits.`,
+                : "Measures mix and stems, including spectral overlap, dynamics and stereo balance. Optional plots. "
+                    + "Reference requires an imported sample UUID (sample:<uuid>). "
+                    + `Bars are 1-based and inclusive, up to ${ListenTool.MaxBars} bars and ${ListenTool.MaxSeconds} s. No audio or edits.`,
             resource: args => ListenTool.usesSound(args) ? "sandbox" : "project",
             execute: async (args, signal, _committed, progress): Promise<AgentToolResult> => {
                 if (audition && !isDefined(args.sound) && !isDefined(args.variations) && !isDefined(args.swap)) {

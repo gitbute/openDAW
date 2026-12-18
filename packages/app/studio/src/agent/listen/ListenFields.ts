@@ -53,7 +53,7 @@ export namespace ListenFields {
         type: "array",
         items: {type: "string", enum: [...ListenFieldNames]},
         minItems: 1,
-        description: "Project only. Return only these parts (range, warnings, notes and views always come): loudness (LUFS,"
+        description: "Project only. Select details alongside mixSummary, range, warnings, notes and views. Choose loudness (LUFS,"
             + " per-bar LUFS/RMS), spectrum, stereo, timing, stems (per-stem numbers), masking, dynamics (compressor and"
             + " Maximizer gain reduction), relations (the relate pairs), diagnosis (what limits loudness), reference, load (script CPU), descriptors, density (stems playing at once per band, onsets, entries and exits)."
     }

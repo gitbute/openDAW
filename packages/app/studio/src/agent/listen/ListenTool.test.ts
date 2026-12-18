@@ -94,6 +94,36 @@ describe("listen tool", () => {
         expect((await tool.execute({fields: ["loudness"]})).ok).toBe(true)
         expect(requests).toMatchObject([{stems: "none", dynamics: false}])
     })
+    it("keeps measured overlaps and stereo in the mix summary even with a restricted field list", async () => {
+        const pair = ["Bass", "Lead"]
+        const overlap = {pair, score: 0.8, bandsHz: [100, 125]}
+        const tool = AudioTools.create(createDeps({
+            render: async (_project, request) => {
+                const render = fakeRender(request)
+                return {...render, stems: render.stems.map(stem => ({...stem, channels: render.mix, silent: false}))}
+            },
+            analyze: () => ({mix: {lufs: -13, truePeakDbtp: -2, crestDb: 10}, masking: [overlap]})
+        }))
+        const payload = payloadOf(await tool.execute({stems: "all", fields: ["spectrum"]}))
+        expect(payload.analysis).toEqual({mix: {}})
+        expect(payload.mixSummary).toMatchObject({
+            lufs: -13, truePeakDbtp: -2, crestDb: 10,
+            stereo: {rightMinusLeftDb: 0, correlation: 1},
+            strongestSpectralOverlaps: [overlap], followUp: {relate: [pair]}
+        })
+    })
+
+    it("distinguishes unmeasured masking from a measured empty result", async () => {
+        const tool = AudioTools.create(createDeps({
+            render: async (_project, request) => ({...fakeRender(request), stems: []}),
+            analyze: () => ({mix: {lufs: -13, lufsPerBar: [-14, -11, -12, -15]}, masking: []})
+        }))
+        const payload = payloadOf(await tool.execute({stems: "none", fields: ["loudness"]}))
+        expect(payload.mixSummary).toMatchObject({
+            renderedStems: 0, masking: expect.stringContaining("Unavailable"), followUp: expect.stringMatching(/bar 2.*relate/)
+        })
+    })
+
     it("releases the project queue on cancelled swap setup and disposes a late copy", async () => {
         const {AgentToolQueue} = await import("../AgentToolQueue")
         const queue = new AgentToolQueue([])

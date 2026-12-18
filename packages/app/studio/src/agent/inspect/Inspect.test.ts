@@ -9,6 +9,7 @@ import {
     AuxSendBox,
     MarkerBox,
     SignatureEventBox,
+    ValueRegionBox,
     WclapDeviceBox,
     WclapParameterBox,
     WerkstattParameterBox,
@@ -31,10 +32,10 @@ const sampleManager = () => ({
 
 const Bar = PPQN.Bar
 const Sixteenth = PPQN.SemiQuaver
+const {Project, EffectFactories} = await import("@opendaw/studio-core")
+const {InspectTool} = await import("./InspectTool")
 
 const setup = async () => {
-    const {Project, EffectFactories} = await import("@opendaw/studio-core")
-    const {InspectTool} = await import("./InspectTool")
     const skeleton = ProjectSkeleton.empty({createDefaultUser: true, createOutputMaximizer: false})
     const project = Project.fromSkeleton({
         audioContext: undefined, audioWorklets: undefined, sampleManager: sampleManager(),
@@ -139,6 +140,58 @@ describe("inspect", () => {
         expect(lead).toMatchObject({instrument: {type: "Apparat", sidechain: ["key <- Drums"], script: {params: {cutoff: expect.any(String), drive: 0}}}})
         expect(JSON.stringify(snapshot).includes("params\":{\"")).toBe(true)
         expect(textOf(result).length).toBeLessThan(6000)
+    })
+
+    it("follows stable unit ids through duplicate labels and reports group inputs separately from sends", async () => {
+        const {project, InspectTool} = await setup()
+        const [, bass, other] = project.rootBoxAdapter.audioUnits.adapters()
+        const id = UUID.toString(other.uuid)
+        const tool = InspectTool.create(() => project)
+        expect(jsonOf(await tool.execute({focus: id}))).toMatchObject({units: [{label: "Bass #2", id}]})
+        expect(textOf(await tool.execute({unit: UUID.toString(bass.uuid)}))).toContain("6 notes")
+        project.editing.modify(() => {
+            const group = AudioBusFactory.create(project.skeleton, "Low End", "AudioBus", AudioUnitType.Bus, Colors.blue)
+            bass.box.output.refer(group.input)
+            other.box.output.refer(group.input)
+        })
+        expect(jsonOf(await tool.execute({})).routing).toMatchObject({
+            master: {label: "Output", inputs: expect.arrayContaining(["Low End", "Reverb"]), chain: []},
+            groups: [{label: "Low End", inputs: ["Bass", "Bass #2"]}],
+            returns: [{label: "Reverb", sendsFrom: ["Bass"]}]
+        })
+    })
+
+    it("limits focused automation to the requested bars and expands looped points", async () => {
+        const {project, InspectTool} = await setup()
+        const [drums] = project.rootBoxAdapter.audioUnits.adapters()
+        project.editing.modify(() => {
+            const lane = project.api.createAutomationTrack(drums.box, drums.box.volume)
+            const region = project.api.createTrackRegion(lane, 0, Bar * 3).unwrap("automation")
+            asInstanceOf(region, ValueRegionBox).loopDuration.setValue(Bar)
+        })
+        const tool = InspectTool.create(() => project)
+        const focus = UUID.toString(drums.uuid)
+        expect((await tool.execute({focus, bars: {from: 3, to: 2}})).ok).toBe(false)
+        const snapshot = jsonOf(await tool.execute({focus, bars: {from: 2, to: 2}}))
+        expect(snapshot).toMatchObject({units: [{tracks: [
+            {type: "notes", regions: []},
+            {type: "automation", regions: [{points: [{at: "2.1", normalized: expect.any(Number)}]}]}
+        ]}]})
+    })
+
+    it("reads the library projection only on an empty project overview", async () => {
+        const {project, InspectTool} = await setup()
+        const library = {plugins: [{id: "wclap:com.acme.instrument"}]}
+        const calls: Array<JsonObject> = []
+        const tool = InspectTool.create(() => project, undefined, () => {
+            calls.push(library)
+            return library
+        })
+        expect(jsonOf(await tool.execute({})).library).toBeUndefined()
+        expect(project.editing.undo()).toBe(true)
+        expect(jsonOf(await tool.execute({focus: "Output"})).library).toBeUndefined()
+        expect(jsonOf(await tool.execute({})).library).toEqual(library)
+        expect(calls).toHaveLength(1)
     })
 
     it("summarizes regions per track in large projects and keeps focus detailed", async () => {
