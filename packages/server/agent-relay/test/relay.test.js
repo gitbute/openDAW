@@ -11,7 +11,7 @@ const Tools = [{name: "run_script", description: "Runs a script", inputSchema: {
 const wait = millis => new Promise(resolve => setTimeout(resolve, millis))
 
 // A fake studio: says hello, publishes its tools and answers every call with its name and the code
-const connectStudio = (port, {token, name = "studio", origin = Origin, answer = true} = {}) => new Promise((resolve, reject) => {
+const connectStudio = (port, {token, name = "studio", origin = Origin, answer = true, publish = true} = {}) => new Promise((resolve, reject) => {
     const socket = new WebSocket(`ws://127.0.0.1:${port}/agent/studio`, {origin})
     const studio = {socket, token, closed: null, calls: []}
     socket.on("error", reject)
@@ -23,7 +23,7 @@ const connectStudio = (port, {token, name = "studio", origin = Origin, answer = 
         if (message.type === "token") {
             if (message.token !== undefined) {studio.token = message.token}
             studio.expires = message.expires
-            socket.send(JSON.stringify({type: "agent", instructions: `RULES of ${name}`, tools: Tools}))
+            if (publish) {socket.send(JSON.stringify({type: "agent", instructions: `RULES of ${name}`, tools: Tools}))}
             resolve(studio)
         } else if (message.kind === "tool") {
             studio.calls.push(message)
@@ -82,6 +82,37 @@ describe("agent relay", () => {
         studio.socket.close()
     })
 
+    it("waits for the replacement studio's manifest and forwards hidden aliases unchanged", async () => {
+        const first = await connectStudio(port)
+        const {token} = first
+        assert.deepEqual((await rpc(port, token, {id: 1, method: "tools/list"})).body.result.tools, Tools)
+        const second = await connectStudio(port, {token, publish: false})
+        const init = rpc(port, token, {id: 2, method: "initialize"})
+        const list = rpc(port, token, {id: 3, method: "tools/list"})
+        const tools = [{name: "edit_project", description: "Keep a change", inputSchema: {
+            type: "object", properties: {candidateId: {type: "string", description: "From comparison"}}
+        }}]
+        await wait(50)
+        second.socket.send(JSON.stringify({type: "agent", instructions: "New instructions", tools}))
+        assert.equal((await init).body.result.instructions, "New instructions")
+        assert.deepEqual((await list).body.result.tools, tools)
+        for (const name of ["edit_project", "edit", "audition"]) {
+            await rpc(port, token, {id: 4, method: "tools/call", params: {name, arguments: {code: "body"}}})
+        }
+        assert.deepEqual(second.calls.map(call => call.name), ["edit_project", "edit", "audition"])
+        second.socket.close()
+    })
+
+    it("cancels pending calls when rotating credentials", async () => {
+        const studio = await connectStudio(port, {answer: false})
+        const received = new Promise(resolve => studio.socket.once("message", resolve))
+        const pending = call(port, studio.token, "previous")
+        await received
+        studio.socket.send(JSON.stringify({type: "renew"}))
+        assert.match((await pending).body.result.content[0].text, /token changed/)
+        studio.socket.close()
+    })
+
     it("counts forwarded clips and plots without logging their contents", async context => {
         const events = []
         const isolated = await startRelay({trace: event => events.push(event)})
@@ -98,7 +129,7 @@ describe("agent relay", () => {
             ]}))
         })
         const response = await rpc(isolated.port, studio.token,
-            {id: 3, method: "tools/call", params: {name: "audition", arguments: {hear: true}}})
+            {id: 3, method: "tools/call", params: {name: "compare_project_changes", arguments: {audio: true}}})
         assert.deepEqual(response.body.result.content.map(block => block.type), ["text", "audio", "image", "image"])
         assert.equal(events.at(-1).audio, 1)
         assert.equal(events.at(-1).images, 2)

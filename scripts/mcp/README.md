@@ -17,9 +17,18 @@ The local relay connects an MCP client to the live project in [openDAW](https://
    claude mcp add -s user opendaw-local -- npx -y @opendaw/mcp-relay
    ```
 
-3. Start a new client session. In Codex, check `/mcp` for `opendaw-local`. A solo project exposes eight tools. A shared room also exposes `chat`. Call `inspect` to confirm the connected project.
+3. Start a new client session. In Codex, check `/mcp` for `opendaw-local`. A solo project exposes nine tools. A shared room also exposes `chat`. Call `inspect_project` to confirm the connected project.
 
 The studio sends its current tools on connection. The relay can reuse the last studio instructions at startup. If instructions are stale, reconnect the studio and start a fresh client session. Only one studio can connect to a local relay at a time. `OPENDAW_MCP_PORT` changes the relay's listening port. The studio also offers a hosted connection under **Connect Agent**.
+
+## Compare and keep a change
+
+1. Find a track ID with `inspect_project`. Use `browse_library` to find a device and its exact preset paths. Look up controls and scripting examples with `get_studio_docs`.
+2. Try patches on one phrase with `preview_sounds`. Pass up to three returned sounds and the track ID to `compare_project_changes` for up to eight bars, numbered from 1 with both ends included. You can also compare scripts. The current mix and alternatives are measured on copies.
+3. Keep the original by doing nothing. To keep an eligible change, send `edit_project` its `candidateId`, `apply:true` and a fresh `editId`. Review any listed losses before accepting them. A candidate expires and becomes invalid on disconnect or project switch. Repeat the comparison if it goes stale.
+4. Check the result with `analyze_mix` or listen with `render_audio_clip`. Use `test_effect` for calibrated signals.
+
+Only `edit_project` with `apply:true` changes the project. Each applied edit is one undo step. Reuse the same edit ID and arguments for an identical retry after a lost response. A direct script dry run with `apply:false` reserves no candidate. Old tool names including `audition` still work for existing callers and stay out of the advertised list. Review any client permission rules that depend on tool names.
 
 ## Client workspace
 
@@ -37,6 +46,6 @@ for (const block of result.content) {
 }
 ```
 
-To check delivery, call `hear` on a short audible range with a different imported sample as `reference`. Confirm that the client receives the text and plays **both** WAV clips in order, project first. Request a plot with `analyze` and `views:["spectrum"]` and check that the image appears. Relay logs count blocks sent. They cannot confirm that the client decoded them or that the model received them.
+To check delivery, call `render_audio_clip` on a short audible range with a different imported sample as `reference`. Confirm that the client receives the text and plays **both** WAV clips in order, project first. Request a plot with `analyze_mix` and `views:["spectrum"]` and check that the image appears. Relay logs count blocks sent. They cannot confirm that the client decoded them or that the model received them.
 
-Clips are 16-bit mono WAV at 24 kHz. They omit stereo width and frequencies above about 11 kHz. For text-only analysis, call `analyze` without `views`. For text-only previews, omit `views` and leave `hear` false in `audition`.
+Clips are 16-bit mono WAV at 24 kHz. They omit stereo width and frequencies above about 11 kHz. For text-only results, omit `views` in `analyze_mix` and leave `audio` false in `preview_sounds` and `compare_project_changes`. Omit optional plots too.

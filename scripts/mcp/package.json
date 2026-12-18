@@ -17,6 +17,9 @@
     "opendaw-mcp-relay": "relay.mjs"
   },
   "files": ["relay.mjs", "README.md"],
+  "scripts": {
+    "test": "node --test test/relay.test.mjs"
+  },
   "engines": {
     "node": ">=18"
   },

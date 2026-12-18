@@ -1,10 +1,12 @@
-import {Provider, UUID} from "@opendaw/lib-std"
+import {Exec, Provider, UUID} from "@opendaw/lib-std"
 import type {AgentTool} from "@/agent/AgentTool"
 import {type Project, SampleStorage} from "@opendaw/studio-core"
 import type {StudioService} from "@/service/StudioService"
 import {agentInstructions} from "@/agent/AgentInstructions"
 import {BarClock, InspectTool, PianoRollRenderer} from "@/agent/inspect"
 import {AudioTools} from "@/agent/listen/AudioTools"
+import {PreviewSounds} from "@/agent/audition/PreviewSounds"
+import {CompareProjectChanges} from "@/agent/listen/CompareProjectChanges"
 import {createHearTool} from "@/agent/listen/HearTool"
 import {renderPianoRollPng} from "@/agent/listen/PianoRollView"
 import {ListenAnalysis} from "@/agent/analysis/ListenAnalysis"
@@ -17,7 +19,10 @@ import {createProbeTool} from "@/agent/probe/ProbeTool"
 import {StudioScriptHost} from "@/script/StudioScriptHost"
 
 export namespace AgentToolboxes {
+    export type Toolbox = {readonly tools: ReadonlyArray<AgentTool>, readonly invalidateCandidates: Exec}
+
     export const developerInstructions = async (): Promise<string> => {
+        CatalogToolbox.warmup()
         await PluginScriptLoader.install(StudioScriptHost.stockScripts())
         return agentInstructions
     }
@@ -35,17 +40,21 @@ export namespace AgentToolboxes {
         return {name: meta.name, channels: audio.frames, sampleRate: audio.sampleRate}
     }
 
-    export const create = (service: StudioService, project: Provider<Project>): ReadonlyArray<AgentTool> => {
+    export const create = (service: StudioService, project: Provider<Project>): Toolbox => {
         const sandbox = {host: StudioScriptHost.createHeadless(service), env: () => service}
         const audio = {project, analyze: ListenAnalysis.analyze, supportsImages: () => true, sandbox, loadReference}
-        return [
-            InspectTool.create(project, pianoRoll(project)),
-            createRunScriptTool(AgentScriptStudio.createRunner(service)),
+        const runner = AgentScriptStudio.createRunner(service)
+        const tools = [
+            InspectTool.create(project, pianoRoll(project), CatalogToolbox.overview),
+            ...CatalogToolbox.create(service),
+            PreviewSounds.create(audio),
+            CompareProjectChanges.create(audio, runner),
+            createRunScriptTool(runner),
             AudioTools.create(audio, "analyze"),
-            AudioTools.create(audio, "audition"),
             createHearTool({project, loadReference}),
             createProbeTool({...sandbox, supportsImages: () => true}),
-            ...CatalogToolbox.create(service)
+            AudioTools.create(audio, "audition")
         ]
+        return {tools, invalidateCandidates: () => runner.invalidateCandidates()}
     }
 }

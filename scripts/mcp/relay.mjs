@@ -67,7 +67,7 @@ const textResult = (text, isError) => ({content: [{type: "text", text}], isError
 
 const toolsChanged = () => {if (initialized) {send({jsonrpc: "2.0", method: "notifications/tools/list_changed"})}}
 const server = new WebSocketServer({host: "127.0.0.1", port})
-server.on("listening", () => log(`waiting for the studio on ws://127.0.0.1:${port}`))
+server.on("listening", () => log(`waiting for the studio on ws://127.0.0.1:${server.address().port}`))
 server.on("connection", socket => {
     if (studio !== null) {
         socket.close(1013, "A studio is already connected")
@@ -101,7 +101,7 @@ server.on("connection", socket => {
     })
 })
 const callTool = ({name, arguments: args}, requestId) => new Promise(resolve => {
-    if (studio === null) {
+    if (studio === null || agent === null) {
         resolve(textResult(notConnected, true))
         return
     }
@@ -136,7 +136,7 @@ const handle = async ({id, method, params}) => {
                 protocolVersion: params.protocolVersion,
                 capabilities: {tools: {listChanged: true}},
                 serverInfo: {name: "opendaw", version: "0.0.1"},
-                instructions: agent?.instructions ?? readInstructions() ?? fallbackInstructions
+                instructions: agent?.instructions ?? (studio === null ? readInstructions() : null) ?? fallbackInstructions
             }
         case "ping":
             return {}

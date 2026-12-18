@@ -9,6 +9,7 @@ import {ListenFocus} from "./ListenFocus"
 import {DeviceLoad} from "./DeviceLoad"
 import {ListenField, ListenFields} from "./ListenFields"
 import {AudioClip} from "./AudioClip"
+import {ReferenceSample} from "./ReferenceSample"
 import {Band, ChannelPair, ChannelRelation, RelateRequest} from "@/agent/analysis/ChannelRelation"
 import {MixSwap, MixVariations} from "@/agent/audition/MixVariations"
 
@@ -66,7 +67,7 @@ export namespace ListenTool {
                 required: ["from", "to"]
             },
             stems: {
-                description: `Project only. 'none', 'all' or unit labels (as inspect lists them). Default: all while units x seconds fit ${StemBudgetSeconds} stem-seconds, else none.`,
+                description: `Project only. 'none', 'all' or unit labels from inspect_project. Default: all while units x seconds fit ${StemBudgetSeconds} stem-seconds, else none.`,
                 anyOf: [
                     {type: "string", enum: ["none", "all"]},
                     {type: "array", items: {type: "string"}, minItems: 1, maxItems: 32}
@@ -139,7 +140,7 @@ export namespace ListenTool {
         if (isDefined(args.hear) && typeof args.hear !== "boolean") {return Attempts.err("'hear' must be true or false")}
         const hear = args.hear === true
         if (hear && !sound && !isDefined(args.swap)) {
-            return Attempts.err("'hear' is for 'sound' and 'swap' (A/B by ear); hear the project with the hear tool")
+            return Attempts.err("'hear' is for 'sound' and 'swap'. Use render_audio_clip to hear the project.")
         }
         if (sound) {
             if (isDefined(args.fields)) {return Attempts.err("'fields' requires 'swap' in audition. Isolated sounds take 'detail' (summary or full).")}
@@ -175,9 +176,8 @@ export namespace ListenTool {
         const relate = parseRelate(args.relate, band.result())
         if (relate.isFailure()) {return Attempts.err(relate.failureReason())}
         const {reference} = args
-        if (isDefined(reference) && (typeof reference !== "string" || !/^(sample:)?[0-9a-f-]{36}$/i.test(reference.trim()))) {
-            return Attempts.err("'reference' must be 'sample:<uuid>' (browse kind sample lists the imported samples)")
-        }
+        const sample = ReferenceSample.parse(reference)
+        if (sample.isFailure()) {return Attempts.err(sample.failureReason())}
         const swap = isDefined(args.swap) ? MixVariations.parse(args.swap) : Attempts.ok(undefined)
         if (swap.isFailure()) {return Attempts.err(swap.failureReason())}
         const swapped = swap.result()
@@ -193,7 +193,7 @@ export namespace ListenTool {
         return parseProject(args).map(({bars, stems}): ListenArguments => ({
             source: {
                 kind: "project", bars, stems, viewOf, relate: relate.result(), band: band.result(), swap: swapped, fields: fields.result(),
-                reference: typeof reference === "string" ? reference.trim().replace(/^sample:/, "") : undefined
+                reference: sample.result()
             },
             focus: focus.result(), views, detail, hear
         }))

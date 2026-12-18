@@ -10,6 +10,7 @@ import {AgentRender, AgentRenderRequest, AgentRenderStem} from "./AgentRender"
 import {AgentRenderer} from "./AgentRenderer"
 import {BarRange, RenderSpan} from "./RenderTimeline"
 import {AudioClip} from "./AudioClip"
+import {ReferenceSample} from "./ReferenceSample"
 
 export type HearToolDeps = {
     readonly project: Provider<Project>
@@ -42,7 +43,8 @@ export namespace HearTool {
     export const MaxPreRoll = 4
     export const DefaultPreRoll = 1
 
-    export const description = `Renders up to ${MaxSeconds} s of the project mix or selected stems, optionally with a loudness-matched reference. No edits. `
+    export const description = `Render up to ${MaxSeconds} s of the mix or selected stems. Bars are 1-based and inclusive. `
+        + "For a second loudness-matched clip, pass an imported sample:<uuid> as reference. No edits. "
         + AudioClip.Hearing
 
     const labelList = (description: string): JsonObject => ({type: "array", items: {type: "string"}, description})
@@ -65,7 +67,7 @@ export namespace HearTool {
                 properties: {start: {type: "number", minimum: 0}, length: {type: "number", minimum: 0.25}},
                 required: ["start", "length"]
             },
-            stems: labelList("Unit labels (as inspect lists them) to hear together without the rest: each after its "
+            stems: labelList("Unit labels from inspect_project to hear together without the rest: each after its "
                 + "effects, volume and pan, summed without the master's devices. Omit for the full mix."),
             without: labelList("Unit labels muted in a copy, including their sends and sinks. Incompatible with stems."),
             preRoll: {
@@ -111,15 +113,14 @@ export namespace HearTool {
         if (isDefined(preRoll) && !(Number.isInteger(preRoll) && typeof preRoll === "number" && preRoll >= 0 && preRoll <= MaxPreRoll)) {
             return Attempts.err(`'preRoll' is a whole number of bars from 0 to ${MaxPreRoll}`)
         }
-        if (isDefined(reference) && !(typeof reference === "string" && /^(sample:)?[0-9a-f-]{36}$/i.test(reference.trim()))) {
-            return Attempts.err("'reference' must be 'sample:<uuid>' (browse kind sample lists the imported samples)")
-        }
+        const sample = ReferenceSample.parse(reference)
+        if (sample.isFailure()) {return Attempts.err(sample.failureReason())}
         if (isDefined(referenceAt) && !(typeof referenceAt === "number" && referenceAt >= 0)) {return Attempts.err("'referenceAt' is seconds >= 0")}
         if (isDefined(referenceAt) && !isDefined(reference)) {return Attempts.err("'referenceAt' needs a 'reference'")}
         return Attempts.ok({
             bars: range, beats: window, stems: stems.result(), without: without.result(),
             preRoll: typeof preRoll === "number" ? preRoll : DefaultPreRoll,
-            reference: typeof reference === "string" ? reference.trim().replace(/^sample:/, "") : undefined,
+            reference: sample.result(),
             referenceAt: typeof referenceAt === "number" ? referenceAt : 0
         })
     }

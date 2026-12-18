@@ -87,6 +87,7 @@ export class AgentConnection {
 
     disconnect(): void {
         this.#state.setValue("off")
+        this.#mcp.reset("The studio disconnected")
         this.#retry.ifSome(handle => clearTimeout(handle))
         this.#retry = Option.None
         this.#socket.ifSome(socket => socket.close())
@@ -105,6 +106,7 @@ export class AgentConnection {
             if (socket.readyState === WebSocket.OPEN && this.#state.getValue() === "connected") {sendAgent()}
         })
         socket.onopen = () => {
+            if (this.#socket.unwrapOrNull() !== socket) {return}
             if (server) {
                 socket.send(JSON.stringify({type: "hello", token: this.#token.match({none: () => null, some: ({token}) => token})}))
             } else {
@@ -122,6 +124,9 @@ export class AgentConnection {
                 return
             }
             if (isTokenMessage(request)) {
+                if (isDefined(request.token) && this.#state.getValue() === "connected") {
+                    this.#mcp.reset("The agent token changed")
+                }
                 this.#storeToken(request.token, request.expires)
                 if (this.#state.getValue() !== "connected") {
                     this.#state.setValue("connected")
@@ -129,7 +134,7 @@ export class AgentConnection {
                 }
                 return
             }
-            if (!isToolCall(request)) {return}
+            if (!isToolCall(request) || this.#state.getValue() !== "connected") {return}
             const controller = new AbortController()
             calls.set(request.id, controller)
             const progress: ToolProgress = phase => {
@@ -148,6 +153,7 @@ export class AgentConnection {
             calls.forEach(controller => controller.abort())
             calls.clear()
             if (this.#socket.unwrapOrNull() !== socket) {return}
+            this.#mcp.reset("The studio disconnected")
             this.#socket = Option.None
             if (this.#state.getValue() === "off") {return}
             this.#state.setValue("waiting")

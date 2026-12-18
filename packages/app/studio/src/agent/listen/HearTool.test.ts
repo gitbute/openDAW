@@ -131,6 +131,8 @@ describe("hear tool", () => {
         expect(HearTool.parseArguments({beats: {start: -1, length: 2}}).failureReason()).toMatch(/'beats'/)
         expect(HearTool.parseArguments({preRoll: 9}).failureReason()).toMatch(/'preRoll'/)
         expect(HearTool.parseArguments({reference: "track.wav"}).failureReason()).toMatch(/sample:<uuid>/)
+        expect(HearTool.parseArguments({reference: "a".repeat(36)}).failureReason()).toMatch(/sample:<uuid>/)
+        expect(HearTool.parseArguments({reference: "https://example.org/track.wav"}).failureReason()).toMatch(/sample:<uuid>/)
         expect(HearTool.parseArguments({referenceAt: 3}).failureReason()).toMatch(/needs a 'reference'/)
         expect(HearTool.parseArguments({}).result()).toEqual({
             bars: undefined, beats: undefined, stems: [], without: [], preRoll: HearTool.DefaultPreRoll, reference: undefined, referenceAt: 0

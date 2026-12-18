@@ -1,58 +1,41 @@
-import {AgentToolQueue} from "./AgentToolQueue"
-import {Exec, isDefined, Option, Terminable} from "@opendaw/lib-std"
-import {
-    AgentJson,
-    type AgentTool,
-    type AgentToolContent,
-    type ToolProgress,
-    type JsonObject
-} from "@/agent/AgentTool"
+import {Exec, isDefined, Option, Optional, Terminable} from "@opendaw/lib-std"
+import type {AgentTool, AgentToolContent, ToolProgress} from "@/agent/AgentTool"
+import {AgentSession} from "./AgentSession"
 import type {StudioService} from "@/service/StudioService"
 import {AgentToolboxes} from "@/agent/AgentToolboxes"
 import {AgentRoom} from "@/agent/AgentRoom"
 
-// our toolset for an outside agent over upstream's MCP relay
 export class AgentMcp {
     static failure(text: string): AgentMcp.Result {return {content: [{type: "inputText", text}], isError: true}}
 
     readonly #service: StudioService
 
-    #queue: Option<AgentToolQueue> = Option.None
+    #session: Option<AgentSession> = Option.None
     #room: Option<AgentRoom> = Option.None
 
     constructor(service: StudioService) {this.#service = service}
 
     observeRoom(changed: Exec): Terminable {return this.#service.chatService.subscribe(changed)}
 
+    reset(reason: string): void {this.#session.ifSome(session => session.reset(reason))}
+
     async agent(): Promise<AgentMcp.Agent> {
         const instructions = await AgentToolboxes.developerInstructions()
-        const tools = this.#tools().map(({name, description, inputSchema}) => ({name, description, inputSchema}))
-        return {instructions: this.#service.chatService.nonEmpty()
+        const chat = this.#chat()
+        const tools = this.#sessionOf().list(chat)
+        return {instructions: isDefined(chat)
             ? `${instructions}\n${AgentRoom.Instructions}` : instructions, tools}
     }
 
     async call(name: string, args: unknown, outer?: AbortSignal, progress?: ToolProgress): Promise<AgentMcp.Result> {
-        const tool = this.#tools().find(candidate => candidate.name === name)
-        if (!isDefined(tool)) {return AgentMcp.failure(`Unknown tool ${name}`)}
-        const input: JsonObject = AgentJson.isJsonObject(args) ? args : {}
-        const limit = AbortSignal.timeout(50_000)
-        const changed = new AbortController()
-        const original = this.#service.optProject.unwrapOrNull()
-        const watch = this.#service.projectProfileService.subscribe(() => {
-            if (original !== this.#service.optProject.unwrapOrNull()) {changed.abort(new Error("The open project changed"))}
-        })
-        const signal = AbortSignal.any(isDefined(outer) ? [outer, limit, changed.signal] : [limit, changed.signal])
-        const result = await this.#queueOf().dispatch(tool, input, signal, progress).finally(() => watch.terminate())
+        const result = await this.#sessionOf().call(name, args, this.#chat(), outer, progress)
         if (outer?.aborted || this.#service.chatService.isEmpty()) {return {content: result.content, isError: !result.ok}}
         const content = this.#roomOf().digest()
             .mapOr(text => [...result.content, {type: "inputText" as const, text}], result.content)
         return {content, isError: !result.ok}
     }
 
-    #tools(): ReadonlyArray<AgentTool> {
-        const {tools} = this.#queueOf()
-        return this.#service.chatService.nonEmpty() ? [...tools, this.#roomOf().chat] : tools
-    }
+    #chat(): Optional<AgentTool> {return this.#service.chatService.nonEmpty() ? this.#roomOf().chat : undefined}
 
     // created on first use: the service is still being constructed when it creates this
     #roomOf(): AgentRoom {
@@ -60,13 +43,21 @@ export class AgentMcp {
         return this.#room.unwrap("room")
     }
 
-    #queueOf(): AgentToolQueue {
-        if (this.#queue.isEmpty()) {
+    #sessionOf(): AgentSession {
+        if (this.#session.isEmpty()) {
             const service = this.#service
-            this.#queue = Option.wrap(new AgentToolQueue(AgentToolboxes.create(service,
-                () => service.optProject.unwrap("No project is open in the studio, ask the user to open one"))))
+            const toolbox = AgentToolboxes.create(service,
+                () => service.optProject.unwrap("No project is open in the studio, ask the user to open one"))
+            this.#session = Option.wrap(new AgentSession(toolbox))
+            const current = {project: service.optProject.unwrapOrNull()}
+            service.projectProfileService.subscribe(() => {
+                const project = service.optProject.unwrapOrNull()
+                if (current.project === project) {return}
+                current.project = project
+                this.reset("The open project changed")
+            })
         }
-        return this.#queue.unwrap("queue")
+        return this.#session.unwrap("session")
     }
 }
 

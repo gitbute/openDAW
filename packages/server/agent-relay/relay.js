@@ -30,14 +30,14 @@ const textResult = (text, isError) => ({content: [{type: "text", text}], isError
 const resultInfo = (tool, result) => {
     const text = result.content[0]?.text ?? ""
     if (tool === "chat") {return {}}
-    if (tool === "edit" && text.startsWith("{")) {
+    if ((tool === "edit_project" || tool === "edit") && text.startsWith("{")) {
         const stage = /"stage":"(typecheck|runtime|apply|done)"/.exec(text)?.[1]
         return {stage}
     }
     if (result.isError) {
         return {reason: text.split("\n", 1)[0].replace(/Bearer\s+\S+|https?:\/\/\S+/gi, "[redacted]").slice(0, 240)}
     }
-    if (tool === "browse" && text.includes('"unavailable"')) {
+    if ((tool === "browse_library" || tool === "browse") && text.includes('"unavailable"')) {
         const unavailable = /"unavailable":"([^"]{1,200})"/.exec(text)?.[1]
         return {unavailable}
     }
@@ -69,6 +69,7 @@ export const createRelay = ({
         return local && typeof forwarded === "string" ? forwarded.split(",")[0].trim() : remote
     }
     const closeStudio = (studio, code, reason) => {
+        studio.waiters.forEach(done => done())
         studio.pending.forEach(({resolve, timer}) => {
             clearTimeout(timer)
             resolve(textResult("The studio disconnected.", true), "disconnected")
@@ -82,10 +83,19 @@ export const createRelay = ({
             studios.delete(hash)
             closeStudio(previous, ReplacedCode, "Another studio connected with this token")
         }
-        const studio = {socket, hash, pending: new Map()}
+        const studio = {socket, hash, pending: new Map(), ready: false, waiters: new Set()}
         studios.set(hash, studio)
         return studio
     }
+    const waitForManifest = studio => new Promise(resolve => {
+        const done = () => {
+            clearTimeout(timer)
+            studio.waiters.delete(done)
+            resolve()
+        }
+        const timer = setTimeout(done, 5_000)
+        studio.waiters.add(done)
+    })
     const sendToken = (socket, hash, token) =>
         socket.send(JSON.stringify({type: "token", token, expires: tokens.expires(hash)}))
     const wss = new WebSocketServer({noServer: true, maxPayload: maxMessage})
@@ -110,9 +120,13 @@ export const createRelay = ({
                 log("studio connected")
                 return
             }
+            if (studios.get(studio.hash) !== studio) {return}
             if (message.type === "agent") {
                 tokens.remember(studio.hash, {tools: message.tools, instructions: message.instructions})
+                studio.ready = true
+                studio.waiters.forEach(done => done())
             } else if (message.type === "renew") {
+                studio.pending.forEach(call => call.cancel("The agent token changed."))
                 const old = studio.hash
                 const {token, hash} = tokens.issue()
                 tokens.remember(hash, {tools: tokens.tools(old), instructions: tokens.instructions(old)})
@@ -134,6 +148,7 @@ export const createRelay = ({
         socket.on("close", () => {
             clearTimeout(hello)
             if (studio === null) {return}
+            studio.waiters.forEach(done => done())
             if (studios.get(studio.hash) === studio) {studios.delete(studio.hash)}
             studio.pending.forEach(({resolve, timer}) => {
                 clearTimeout(timer)
@@ -149,7 +164,8 @@ export const createRelay = ({
         const tool = typeof name === "string" ? name.slice(0, 48) : "unknown"
         const event = (phase, extra = {}) => trace({id, tool, phase, ms: now() - started, ...extra})
         const studio = studios.get(hash)
-        const detail = tool === "browse" ? args?.kind : tool === "reference" ? args?.topic ?? args?.device : undefined
+        const detail = tool === "browse_library" || tool === "browse" ? args?.kind
+            : tool === "get_studio_docs" || tool === "reference" ? args?.topic ?? args?.device : undefined
         event("request", {rpc: typeof requestId === "number" ? requestId : undefined,
             detail: typeof detail === "string" ? detail.slice(0, 64) : undefined, pending: studio?.pending.size})
         const finish = (result, phase) => {
@@ -182,18 +198,23 @@ export const createRelay = ({
         studio.socket.send(JSON.stringify({id, kind: "tool", name, arguments: args ?? {}}))
     })
     const handleRpc = async (hash, {id, method, params}, abandoned) => {
+        const studio = studios.get(hash)
+        if ((method === "initialize" || method === "tools/list") && studio?.ready === false) {
+            await waitForManifest(studio)
+        }
+        const ready = studios.get(hash)?.ready !== false
         switch (method) {
             case "initialize":
                 return {
                     protocolVersion: params?.protocolVersion ?? "2025-06-18",
                     capabilities: {tools: {}},
                     serverInfo: {name: "opendaw", version: "0.0.1"},
-                    instructions: tokens.instructions(hash) ?? fallbackInstructions
+                    instructions: ready ? tokens.instructions(hash) ?? fallbackInstructions : fallbackInstructions
                 }
             case "ping":
                 return {}
             case "tools/list":
-                return {tools: tokens.tools(hash)}
+                return {tools: ready ? tokens.tools(hash) : []}
             case "tools/call": {
                 return callStudio(hash, params?.name, params?.arguments, abandoned, id)
             }

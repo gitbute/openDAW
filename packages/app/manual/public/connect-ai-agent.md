@@ -34,7 +34,11 @@ Then click **Connect**. While an agent is connected, the footer shows **Agent** 
 
 ## While the Agent Works
 
-A dialog shows what the agent is doing, how long it has been working and how many times it called the studio. Everything it changes during one request becomes a single undo step, so one undo takes it all back. **Cancel** stops the agent from making further changes, the changes made so far stay and can be undone.
+Ask the agent to try several patches on the same phrase, then compare your favourites with the original in the mix. For example, “Compare three softer lead sounds over bars 9 to 12. Let me listen before changing anything.” The agent can also compare changes to notes, effects and routing on copies of your project.
+
+You can keep the original or ask the agent to apply a specific take. Review any automation or modulation links that would be lost before accepting a replacement. Takes expire after a short time. If you change the project or reconnect, ask for a fresh comparison.
+
+Only `edit_project` with `apply:true` changes your project. Each applied edit is one undo step. A single request can lead to several edits. Cancelling stops further work and leaves completed edits available to undo.
 
 ## Disconnecting
 
