@@ -1,7 +1,7 @@
 // The script load meter attributes JS time spent in the host_script_* calls to each device and folds it per
 // render quantum, so the agent's offline render can estimate the live real-time load of a script device.
 import {describe, expect, it} from "vitest"
-import {UUID} from "@opendaw/lib-std"
+import {EmptyExec, UUID} from "@opendaw/lib-std"
 import {ScriptBridges, ScriptEngine} from "../src/script-bridge"
 import {ScriptLoadMeter} from "../src/script-load-meter"
 
@@ -31,7 +31,10 @@ describe("script load meter", () => {
         let clock = 0
         const meter = new ScriptLoadMeter(() => clock, 48000, 128, 0)
         const memory = new WebAssembly.Memory({initial: 1})
-        const engine: ScriptEngine = {host_resolve_sample: () => 0, host_resolve_input: () => 0, input_reserve: () => 0, host_harmony_at: () => {}}
+        const engine: ScriptEngine = {
+            host_resolve_sample: () => 0, host_resolve_input: () => 0, input_reserve: () => 0,
+            host_harmony_at: EmptyExec, host_base_frequency: () => 440
+        }
         const uuid = UUID.generate()
         new Uint8Array(memory.buffer, 0, 16).set(uuid)
         const key = UUID.toString(uuid)
