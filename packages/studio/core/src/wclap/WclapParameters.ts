@@ -2,7 +2,7 @@ import {asInstanceOf, isDefined, Optional, UUID} from "@opendaw/lib-std"
 import {Field} from "@opendaw/lib-box"
 import {Pointers} from "@opendaw/studio-enums"
 import {WclapParameterBox} from "@opendaw/studio-boxes"
-import {WclapParamGesture, WclapParamInfo} from "@opendaw/studio-adapters"
+import {WclapParameterAdapters, WclapParamGesture, WclapParamInfo} from "@opendaw/studio-adapters"
 import {Project} from "../project"
 import {WclapBoxes} from "./WclapBoxes"
 
@@ -31,7 +31,8 @@ export namespace WclapParameters {
     export const reconcile = (project: Project, uuid: string, params: ReadonlyArray<WclapParamInfo>): void => {
         const hub = parametersOf(project, uuid)
         if (!isDefined(hub)) {return}
-        const wanted = new Map(params.filter(isAutomatable).map(param => [param.id, param]))
+        const wanted = new Map(params.filter(({flags}) => WclapParameterAdapters.isAutomatable(flags))
+            .map(param => [param.id, param]))
         dragging.forEach(key => {if (key.startsWith(`${uuid}:`)) {dragging.delete(key)}}) // a drag the reload ended
         const recents = recent.get(uuid)
         if (isDefined(recents)) {
@@ -53,7 +54,7 @@ export namespace WclapParameters {
                     if (UUID.equals(paramBox.address.uuid, parameterUuid(hub.box.address.uuid, id))) {
                         paramBox.delete()
                     } else {
-                        paramBox.flags.setValue(paramBox.flags.getValue() | IS_HIDDEN)
+                        paramBox.flags.setValue(paramBox.flags.getValue() | WclapParameterAdapters.Hidden)
                     }
                     continue
                 }
@@ -129,10 +130,6 @@ export namespace WclapParameters {
             some: adapter => adapter.setValue(value)
         }), !dragging.has(key))
     }
-
-    const IS_HIDDEN = 1 << 2
-    const IS_READONLY = 1 << 3
-    const isAutomatable = ({flags}: WclapParamInfo): boolean => (flags & (IS_HIDDEN | IS_READONLY)) === 0
 
     // every client derives the same uuid, so engines reporting at once in a live room create one box. The last
     // byte is always flipped, else clap id 0 would hand out the device's own uuid.

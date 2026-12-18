@@ -8,6 +8,11 @@ const IS_STEPPED = 1 << 0 // CLAP_PARAM_IS_STEPPED
 
 // Keeps a parameter adapter per `WclapParameterBox` child of a WebCLAP device, shared by the effect and instrument
 export namespace WclapParameterAdapters {
+    export const Hidden = 1 << 2
+    const ReadOnly = 1 << 3
+
+    export const isAutomatable = (flags: number): boolean => (flags & (Hidden | ReadOnly)) === 0
+
     export const subscribe = (parametric: ParameterAdapterSet, parameters: Field<Pointers.Parameter>): Terminable => {
         const ranges = new Terminator()
         return Terminable.many(ranges, parameters.pointerHub.catchupAndSubscribe({

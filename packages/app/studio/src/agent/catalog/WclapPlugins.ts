@@ -3,7 +3,7 @@ import {Promises, Wait} from "@opendaw/lib-runtime"
 import {Box, BoxGraph} from "@opendaw/lib-box"
 import {WclapDeviceBox, WclapInstrumentBox, WclapMidiEffectBox, WclapParameterBox} from "@opendaw/studio-boxes"
 import type {JsonObject} from "@/agent/AgentTool"
-import type {WclapParamInfo} from "@opendaw/studio-adapters"
+import {WclapParameterAdapters, WclapParamInfo} from "@opendaw/studio-adapters"
 import type {WclapParamDescription, WclapParamValue} from "@opendaw/studio-core-wasm"
 
 export type PluginBox = WclapDeviceBox | WclapInstrumentBox | WclapMidiEffectBox
@@ -15,9 +15,6 @@ export type PluginStatusSource = (uuid: string, listener: Procedure<PluginStatus
 // The WebCLAP plugins of the live project as the agent sees them: parameters exist only once the engine loaded one
 export namespace WclapPlugins {
     export const BoxNames: ReadonlyArray<string> = ["WclapDeviceBox", "WclapInstrumentBox", "WclapMidiEffectBox"]
-
-    // CLAP_PARAM_IS_HIDDEN | CLAP_PARAM_IS_READONLY
-    export const isAutomatable = (flags: number): boolean => (flags & ((1 << 2) | (1 << 3))) === 0
 
     // unnamed slots plugins report for unused sections, e.g. Surge XT's "FX A1 -" (paths add "#id" when they repeat)
     const PlaceholderName = /^\s*$|\s-$|^-+$|^(unused|n\/a|none|reserved|param(eter)?\s*\d+)$/i
@@ -39,7 +36,7 @@ export namespace WclapPlugins {
 
     const automatable = (box: PluginBox): ReadonlyArray<WclapParameterBox> => box.parameters.pointerHub.incoming()
         .map(({box: paramBox}) => asInstanceOf(paramBox, WclapParameterBox))
-        .filter(paramBox => isAutomatable(paramBox.flags.getValue()))
+        .filter(paramBox => WclapParameterAdapters.isAutomatable(paramBox.flags.getValue()))
 
     // "module/label" as the scripting API names them, "#id" appended where that still repeats
     export const paths = (boxes: ReadonlyArray<Pick<WclapParamInfo, "id" | "name" | "module">>): ReadonlyArray<string> => {

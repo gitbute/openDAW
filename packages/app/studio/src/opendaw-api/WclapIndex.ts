@@ -32,12 +32,17 @@ export type WclapIndex = {
 }
 
 export namespace WclapIndex {
+    export type Device = {
+        readonly id: string, readonly name: string, readonly info: WclapPluginInfo
+        readonly local: boolean, readonly license: string, readonly size: number, readonly description: string
+    }
+
     export const Empty: WclapIndex = {version: 1, folders: []}
 
     export const tagsOf = ({features}: WclapIndexPlugin): ReadonlyArray<string> =>
         features.filter(feature => !feature.startsWith("opendaw:"))
 
-    export const devices = ({uuid, name, plugins, license, size, description}: WclapIndexEntry) => {
+    export const devices = ({uuid, name, plugins, license, size, description}: WclapIndexEntry): ReadonlyArray<Device> => {
         const shortNames = WclapNames.distinct(plugins.map(info => info.name))
         return plugins.map((info, index) => ({
             id: uuid, name: plugins.length > 1 ? shortNames[index] : name, info, local: false, license, size,
@@ -46,7 +51,8 @@ export namespace WclapIndex {
     }
 
     const Plugin = z.object({
-        clapId: z.string(), name: z.string(), vendor: z.string(), description: z.string().default(""),
+        clapId: z.string(), name: z.string(), vendor: z.string(),
+        description: z.string().default(""), // Older indexes only describe the bundle.
         features: z.array(z.string())
     })
 

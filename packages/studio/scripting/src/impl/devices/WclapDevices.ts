@@ -1,4 +1,5 @@
 import {WclapDeviceBox, WclapInstrumentBox, WclapMidiEffectBox, WclapParameterBox} from "@opendaw/studio-boxes"
+import {WclapParameterAdapters} from "@opendaw/studio-adapters"
 import {asInstanceOf, float, int, isDefined, Nullable, panic, UUID} from "@opendaw/lib-std"
 import {WclapParameter, WclapStep} from "../../Api"
 import {ScriptWclapParameter} from "../../ScriptHostProtocol"
@@ -7,9 +8,6 @@ import {Facade} from "../Common"
 import {Guard} from "../Guard"
 
 export type WclapHostBox = WclapDeviceBox | WclapInstrumentBox | WclapMidiEffectBox
-
-// CLAP_PARAM_IS_HIDDEN | CLAP_PARAM_IS_READONLY, set by the studio on parameters the plugin no longer offers
-const NotAutomatable = (1 << 2) | (1 << 3)
 
 const IsStepped = 1 << 0
 const IsBypass = 1 << 4
@@ -45,7 +43,7 @@ const hostBoxOf = (box: WclapParameterBox): WclapHostBox => {
 
 const automatable = (hub: WclapHostBox): ReadonlyArray<WclapParameterBox> => hub.parameters.pointerHub.incoming()
     .map(({box}) => asInstanceOf(box, WclapParameterBox))
-    .filter(box => (box.flags.getValue() & NotAutomatable) === 0)
+    .filter(box => WclapParameterAdapters.isAutomatable(box.flags.getValue()))
 
 const baseOf = (box: WclapParameterBox): string => {
     const module = box.module.getValue().trim()
@@ -214,7 +212,7 @@ export class WclapSupport {
     async ready(): Promise<ReadonlyArray<WclapParameterImpl>> {
         const {url, clapId} = this.#query()
         const {parameters} = await this.#context.host.queryWclap({type: "describe", url, clapId, state: this.#box.pluginState.getValue()})
-        const reported = parameters.filter(parameter => (parameter.flags & NotAutomatable) === 0)
+        const reported = parameters.filter(({flags}) => WclapParameterAdapters.isAutomatable(flags))
         this.#context.edit(() => {
             const existing = new Map(automatable(this.#box).map(box => [box.clapId.getValue() >>> 0, box]))
             for (const parameter of reported) {

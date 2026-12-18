@@ -1,4 +1,5 @@
 import {SampleStorage} from "@opendaw/studio-core"
+import {WclapParameterAdapters} from "@opendaw/studio-adapters"
 import {CommunitySampleAPI} from "@/community/CommunitySampleAPI"
 import {OpenSampleAPI} from "@/opendaw-api/OpenSampleAPI"
 import {Option} from "@opendaw/lib-std"
@@ -40,7 +41,8 @@ export namespace CatalogToolbox {
     const describePlugin = async (service: StudioService, {wclap}: WclapSource): Promise<Option<PluginDescription>> => {
         const {clapId} = wclap.info
         const inspected = await Promises.tryCatch(CatalogSources.storeWclap(wclap).then(async url => {
-            const params = (await WclapInspection.describe(url, clapId)).filter(({flags}) => WclapPlugins.isAutomatable(flags))
+            const params = (await WclapInspection.describe(url, clapId))
+                .filter(({flags}) => WclapParameterAdapters.isAutomatable(flags))
             const parameters = WclapPlugins.describe(params, new Map(params.map(param => [param.id, param])))
             return {parameters, presets: await WclapInspection.presets(url, clapId)}
         }))

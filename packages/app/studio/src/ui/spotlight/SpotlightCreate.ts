@@ -5,7 +5,7 @@ import {
     ApparatDeviceBox, SpielwerkDeviceBox, WclapDeviceBox, WclapInstrumentBox, WclapMidiEffectBox, WerkstattDeviceBox
 } from "@opendaw/studio-boxes"
 import {
-    DeviceHost, Devices, InstrumentBox, InstrumentFactories, InstrumentFactory, ScriptCompiler, WclapPluginInfo
+    DeviceHost, Devices, InstrumentBox, InstrumentFactories, InstrumentFactory, ScriptCompiler
 } from "@opendaw/studio-adapters"
 import {AudioUnitInsertion, EffectFactories, EffectFactory, PresetEntry, Project, WclapBoxes, WclapStates, WclapStorage} from "@opendaw/studio-core"
 import type {StudioService} from "@/service/StudioService"
@@ -20,12 +20,7 @@ import {PluginActions} from "@/ui/plugins/PluginActions"
 import {ScriptCompilers} from "@/ui/devices/ScriptCompilers"
 
 export namespace SpotlightCreate {
-    export type Wclap = {
-        readonly id: string, readonly name: string, readonly info: WclapPluginInfo
-        readonly local: boolean, readonly license: string, readonly size: number
-        // the plugin's own description in a bundle of several, else the catalogue's description of the bundle
-        readonly description: string
-    }
+    export type Wclap = WclapIndex.Device
 
     // without a project a new one is started first
     const withProject = (service: StudioService, action: (project: Project) => Promise<void>): void => {
