@@ -6,6 +6,7 @@ import {InstrumentFactories, InstrumentFactory, PluginCatalogue, PluginEditorCon
 import {EffectFactories, EffectFactory, PresetEntry, Project, SampleStorage, SoundfontStorage, WclapBoxes, WclapStates,
     PluginFactories, PluginLoader, PluginPackages, WclapStorage} from "@opendaw/studio-core"
 import {OpenSoundfontAPI} from "@/opendaw-api"
+import type {IndexReader} from "@/opendaw-api/IndexReader"
 import type {StudioService} from "@/service/StudioService"
 import {CommunityAPI} from "@/opendaw-api/CommunityAPI"
 import {CommunityScript} from "@/opendaw-api/CommunityIndex"
@@ -80,17 +81,20 @@ export namespace DeviceCatalog {
     export type SoundfontSource = { readonly soundfont: Soundfont, readonly local: boolean, readonly stored: boolean }
 
     // the openDAW library plus what was imported on this device
-    export const loadSoundfonts = async (): Promise<ReadonlyArray<SoundfontSource>> => {
+    export const loadSoundfonts = async (reader?: IndexReader): Promise<ReadonlyArray<SoundfontSource>> => {
+        const published = OpenSoundfontAPI.get().all()
+        const local = SoundfontStorage.get().list()
         const [cloud, stored] = await Promise.all([
-            OpenSoundfontAPI.get().all().catch((reason: unknown) => {
+            reader?.read("stock soundfonts", published, []) ?? published.catch((reason: unknown) => {
                 console.warn(reason)
-                return []
+                return Arrays.empty<Soundfont>()
             }),
-            SoundfontStorage.get().list()
+            reader?.read("local soundfonts", local, []) ?? local
         ])
         return [
             ...cloud.map(soundfont => ({soundfont, local: false, stored: stored.some(({uuid}) => uuid === soundfont.uuid)})),
-            ...Arrays.subtract(stored, cloud, ({uuid: a}, {uuid: b}) => a === b).map(soundfont => ({soundfont, local: true, stored: true}))
+            ...Arrays.subtract(stored, cloud, (saved, published) => saved.uuid === published.uuid)
+                .map(soundfont => ({soundfont, local: true, stored: true}))
         ]
     }
 

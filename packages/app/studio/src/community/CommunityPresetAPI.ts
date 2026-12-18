@@ -1,4 +1,4 @@
-import {Lazy, Nullable, panic, TimeSpan, UUID} from "@opendaw/lib-std"
+import {Arrays, isAbsent, isDefined, Lazy, Nullable, panic, TimeSpan, UUID} from "@opendaw/lib-std"
 import {network, Promises} from "@opendaw/lib-runtime"
 import {InstrumentFactories} from "@opendaw/studio-adapters"
 import {EffectFactories, PresetMeta} from "@opendaw/studio-core"
@@ -22,7 +22,7 @@ export class CommunityPresetAPI {
     static get(): CommunityPresetAPI {return new CommunityPresetAPI()}
 
     // the last answer per connection (its token), kept a minute
-    #cached: { key: string, at: number, presets: Promise<ReadonlyArray<PresetMeta>> } | null = null
+    #cached: Nullable<{ key: string, at: number, presets: Promise<ReadonlyArray<PresetMeta>> }> = null
     readonly #files: Map<string, string> = new Map()
 
     private constructor() {}
@@ -34,13 +34,23 @@ export class CommunityPresetAPI {
     }
 
     // the community's presets this studio can show; empty when the community cannot be reached
-    list(connection: Nullable<CommunityLink.Connection>): Promise<ReadonlyArray<PresetMeta>> {
+    async list(connection: Nullable<CommunityLink.Connection>): Promise<ReadonlyArray<PresetMeta>> {
+        const result = await Promises.tryCatch(this.index(connection))
+        if (result.status === "resolved") {return result.value}
+        console.warn("Community presets unavailable", result.error)
+        return Arrays.empty()
+    }
+
+    index(connection: Nullable<CommunityLink.Connection>): Promise<ReadonlyArray<PresetMeta>> {
         const cached = this.#cached
         const key = CommunityPresetAPI.keyOf(connection)
-        if (cached !== null && cached.key === key && performance.now() - cached.at < CommunityPresetAPI.Fresh.millis()) {
+        if (isDefined(cached) && cached.key === key && performance.now() - cached.at < CommunityPresetAPI.Fresh.millis()) {
             return cached.presets
         }
-        const presets = this.#fetch(connection)
+        const presets = this.#fetch(connection).catch(error => {
+            if (this.#cached?.presets === presets) {this.forget()}
+            throw error
+        })
         this.#cached = {key, at: performance.now(), presets}
         return presets
     }
@@ -49,20 +59,12 @@ export class CommunityPresetAPI {
 
     async #fetch(connection: Nullable<CommunityLink.Connection>): Promise<ReadonlyArray<PresetMeta>> {
         const url = `${CommunityLink.apiBaseOf(connection)}/api/publish/presets/index.json`
-        const result = await Promises.tryCatch(network.limitFetch(url, {
+        const response = await network.limitFetch(url, {
             ...CommunityPresetAPI.headersOf(connection), signal: AbortSignal.timeout(CommunityPresetAPI.Timeout.millis())
-        }).then(response => response.ok ? response.json() : panic(`${response.status} ${response.statusText}`)))
-        if (result.status === "rejected") {
-            console.warn(`Community presets unavailable: ${result.error}`)
-            this.#cached = null
-            return []
-        }
-        const parsed = await Promises.tryCatch(Promise.resolve().then(() => CommunityPresetIndex.parse(result.value)))
-        if (parsed.status === "rejected") {
-            console.warn("Community presets: unexpected index", parsed.error)
-            return []
-        }
-        return parsed.value.flatMap(entry => CommunityPresetIndex.toPresetMeta(entry, Devices).match({
+        })
+        if (!response.ok) {return panic(`${response.status} ${response.statusText}`)}
+        const entries = CommunityPresetIndex.parse(await response.json())
+        return entries.flatMap(entry => CommunityPresetIndex.toPresetMeta(entry, Devices).match({
             none: () => [],
             some: meta => {
                 this.#files.set(entry.uuid, entry.file)
@@ -74,7 +76,7 @@ export class CommunityPresetAPI {
     async load(uuid: UUID.Bytes, connection: Nullable<CommunityLink.Connection>, signal?: AbortSignal): Promise<ArrayBuffer> {
         await this.list(connection)
         const file = this.#files.get(UUID.toString(uuid))
-        if (file === undefined) {return panic(`This preset is no longer on the openDAW Community.`)}
+        if (isAbsent(file)) {return panic(`This preset is no longer on the openDAW Community.`)}
         // only a file on the community's own address gets the token
         if (!file.startsWith(`${CommunityLink.apiBaseOf(connection)}/api/publish/presets/file/`)) {
             return panic(`The openDAW Community named a preset file on another address.`)

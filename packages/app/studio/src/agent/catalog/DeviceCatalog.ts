@@ -54,12 +54,9 @@ const BaseMembers: ReadonlyArray<string> = ["key", "uuid", "label", "enabled", "
 
 // limits a card should state that neither the declarations nor the manual spell out
 const DeviceLimits: Readonly<Record<string, string>> = {
-    Maximizer: "limits: the ceiling is fixed at 0 dBFS sample peak and the detector is not oversampled, so inter-sample"
-        + " peaks pass it (true peak up to about +1 dBTP on bright, loud masters) and pulling the output down for true-peak"
-        + " safety costs loudness. For a true-peak ceiling (e.g. -1 dBTP) use the WebCLAP 'ZL Limiter' (browse kind wclap),"
-        + " optionally after the Werkstatt example 'DSP Soft Clipper' (oversampled, ceiling in dB) for extra loudness."
+    Maximizer: "limits: the ceiling is fixed at 0 dBFS sample peak. The detector is not oversampled,"
+        + " so inter-sample peaks can exceed the ceiling. Bright, loud material can reach a true-peak level of +1 dBTP."
 }
-
 
 const RedundantRange =/\s*\((?:-?[\d.]+|-inf)\s+to\s+(?:-?[\d.]+|inf)(?:,\s*default [^)]*)?\)/
 const RedundantDefault = /\s*\(default [^)(]*\)$/
@@ -202,7 +199,7 @@ export class DeviceCatalog {
     #creation({key, category}: DeviceEntry, fields: ReadonlyArray<ProbedField>): string {
         if (key === "Wclap" || key === "WclapMidi") {
             return `const plugin = await openDAW.add("wclap:<clapId>", ${category === "instrument" ? "project" : "unit, index?"}) ` +
-                "(ids: browse({kind: \"wclap\"}), card with parameters: reference({device: \"wclap:<clapId>\"}))"
+                `(ids: browse({kind: "${category}", source: "webclap"}), card with parameters: reference({device: "wclap:<clapId>"}))`
         }
         const sample = fields.filter(field => !field.path.includes(".")).slice(0, 2)
             .map(field => `${field.path}: ${field.value.replace(/^(-?)inf$/, "$1Infinity")}`).join(", ")

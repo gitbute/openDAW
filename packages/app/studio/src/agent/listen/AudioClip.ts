@@ -2,12 +2,10 @@ import {int} from "@opendaw/lib-std"
 import {WavFile} from "@opendaw/lib-dsp"
 
 export namespace AudioClip {
-    // the model's audio input decodes everything to 24 kHz mono (measured), so clips are sent as that
     export const SampleRate = 24_000
     export const BitDepth = 16
     export const MaxSecondsPerCall = 90
-    export const Hearing = "You hear a 24 kHz mono downmix: no stereo image, nothing above about 11 kHz, and absolute pitch "
-        + "and key by ear are unreliable (intervals hold). Check stereo, air, sub and notes with analyze and inspect."
+    export const Hearing = "24 kHz mono 16-bit WAV downmix. No stereo image or content above about 11 kHz."
     const HalfTaps = 16
     const CutoffShare = 0.92
     const TableResolution = 512
@@ -75,7 +73,6 @@ export namespace AudioClip {
         return `data:audio/wav;base64,${base64(new Uint8Array(wav))}`
     }
 
-    // what the model hears: downmixed, resampled to 24 kHz, 16-bit WAV
     export const encode = (channels: ReadonlyArray<Float32Array>, sampleRate: number): string =>
         wavDataUrl(resample(downmix(channels), sampleRate, SampleRate), SampleRate)
 

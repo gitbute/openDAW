@@ -43,6 +43,9 @@ export namespace TubularCartridges {
             .then(cartridges => {
                 state.loaded = Option.wrap(cartridges)
                 return cartridges
+            }, error => {
+                state.loading = Option.None
+                throw error
             })
         state.loading = Option.wrap(loading)
         return loading

@@ -25,7 +25,7 @@ import {ApiReference, GuideChapter} from "./ApiReference"
 import {AssetCatalog, AssetSources, BrowseRequest, DeviceRole, WclapSource} from "./AssetCatalog"
 import {DeviceCatalog, ManualSummary} from "./DeviceCatalog"
 import {CatalogTools} from "./CatalogTools"
-import {CatalogCards, WclapCardParameters} from "./CatalogCards"
+import {CatalogCards, PluginDescription, WclapCardParameters} from "./CatalogCards"
 import {CatalogResolver, ResolverSources} from "./CatalogResolver"
 
 const Snippet = `type int = number;
@@ -181,7 +181,8 @@ const resolverSources: ResolverSources = {
 const cards = new CatalogCards({
     wclaps: sources.wclaps, scripts: sources.scripts, loadScript: resolverSources.loadScript,
     describePlugin: async ({wclap: {info: {clapId}}}) => clapId === "com.acme.verb"
-        ? Option.wrap({parameters: [{path: "Decay", id: 7, value: 2, text: "2.0 s", min: 0.1, max: 20, default: 2},
+        ? Option.wrap<PluginDescription>({parameters: [
+            {path: "Decay", id: 7, value: 2, text: "2.0 s", min: 0.1, max: 20, default: 2},
             {path: "Filter/Type", id: 9, value: 1, text: "LP", min: 0, max: 2, default: 0, kind: "enum", steps: "0=HP|1=LP|2=BP"},
             {path: "Shaper/Shape", id: 11, value: 0, text: "Off", min: 0, max: 1, default: 0, kind: "stepped",
                 steps: Array.from({length: 40}, (_, index) => `${index}=Shape ${index}`).join("|")},
@@ -471,6 +472,153 @@ describe("AssetCatalog", () => {
         expect((await tool.execute({kind: "sample", folder: "Drums"})).ok).toBe(false)
     })
 
+    it("uses one published identity across page boundaries, plugin banks, cards and add", async () => {
+        const entries = Array.from({length: 45}, (_, index) =>
+            wclapSource("org.test." + String(index).padStart(2, "0"), "Same", "instrument", ["instrument"]))
+        const winner = entries[19]
+        const {clapId} = winner.wclap.info
+        const id = "wclap:" + clapId
+        const local = wclapSource(clapId, "Local", "audio-effect", ["audio-effect"], true)
+        const other = wclapSource(clapId, "Other", "audio-effect", ["audio-effect"])
+        const wclaps = async () => [local, ...entries, other, winner]
+        const pluginPresets = vi.fn(async (entry: WclapSource) => [entry.wclap.id])
+        const library = {...sources, wclaps, pluginPresets}
+        expect(await collect(library, {})).toContainEqual({type: "group", kind: "wclap", count: 45})
+        expect(await collect(library, {kind: "wclap"})).toEqual([
+            {type: "group", source: "user", count: 0}, {type: "group", source: "webclap", count: 45}
+        ])
+        const listed = await collect(library, {kind: "wclap", source: "webclap"})
+        expect(listed.map(item => item.id)).toEqual(entries.map(({wclap}) => "wclap:" + wclap.info.clapId))
+        expect(await collect(library, {kind: "audio-effect", source: "user"})).toEqual([])
+        expect(await collect(library, {kind: "audio-effect", source: "webclap"})).toEqual([])
+        expect(await collect(library, {kind: "preset", device: id})).toEqual([
+            {type: "entry", device: id, preset: winner.wclap.id}
+        ])
+        expect(pluginPresets).toHaveBeenCalledExactlyOnceWith(winner)
+        const reference = new CatalogCards({...resolverSources, wclaps, describePlugin: async () => Option.None}, [])
+        expect((await reference.card(id)).unwrap("card")).toContain("# Same (WebCLAP instrument")
+        expect(await CatalogResolver.resolve({...resolverSources, wclaps}, id)).toMatchObject({
+            role: "instrument", name: "Same", url: "opfs:/wclaps/" + winner.wclap.id
+        })
+    })
+
+    it("keeps a stable playable local build when no published plugin is available", async () => {
+        const first = wclapSource("test", "Local A", "instrument", [], true)
+        const second = wclapSource("test", "Local B", "instrument", [], true)
+        const [winner, other] = [first, second].sort((left, right) => left.wclap.id.localeCompare(right.wclap.id))
+        const wclaps = async () => [other, winner]
+        expect(await collect({...sources, wclaps}, {kind: "instrument", source: "user"}))
+            .toMatchObject([{id: "wclap:test", name: winner.wclap.name}])
+        expect((await CatalogResolver.findWclap({wclaps: async () => [winner, other]}, "test")).unwrap("local")).toBe(winner)
+    })
+
+    it("keeps working preset libraries, reports each failed source once and omits the partial total", async () => {
+        const library: AssetSources = {...sources, presets: async reader => {
+            await reader?.read("community presets", Promise.reject(new Error("offline")), [])
+            await reader?.read("community presets", Promise.reject(new Error("offline")), [])
+            return sources.presets()
+        }}
+        const root = await AssetCatalog.browse(library, {})
+        expect(root.unavailable).toBe("could not load: community presets (offline)")
+        expect(root.items).toContainEqual({type: "group", kind: "preset", count: undefined})
+        const page = await AssetCatalog.browse(library, {kind: "preset", device: "Vaporisateur", source: "user"})
+        expect(page.unavailable).toBe(root.unavailable)
+        expect(page.items).toMatchObject([{name: "Acid Lead"}])
+    })
+
+    it("deduplicates preset UUIDs in script lookup order before filtering and counting", async () => {
+        const entries = Array.from({length: 45}, () => ({
+            ...preset("Same"), category: "instrument" as const, device: "Vaporisateur" as const, source: "user" as const
+        })).sort((left, right) => left.uuid.localeCompare(right.uuid))
+        const duplicate = entries[19]
+        const presets = async (): Promise<ReadonlyArray<PresetEntry>> => [
+            ...entries, {...duplicate, source: "stock"},
+            {...duplicate, category: "audio-effect", device: "Compressor", name: "Other", source: "community"}
+        ]
+        const library = {...sources, presets}
+        expect(await collect(library, {})).toContainEqual({type: "group", kind: "preset", count: entries.length})
+        expect(await collect(library, {kind: "preset"})).toEqual([{type: "group", device: "Vaporisateur", count: entries.length}])
+        expect(await collect(library, {kind: "preset", source: "stock"})).toEqual([])
+        const listed = await collect(library, {kind: "preset", device: "Vaporisateur"})
+        expect(listed.map(item => item.id)).toEqual(entries.map(entry => "preset:" + entry.uuid))
+        expect(listed[19].source).toBe("user")
+    })
+
+    it("shares UI index requests and retries only the unavailable publications", async ({onTestFinished}) => {
+        const {WclapCatalog} = await import("@/opendaw-api/WclapCatalog")
+        const {CommunityAPI} = await import("@/opendaw-api/CommunityAPI")
+        const {OpenWclapAPI} = await import("@/opendaw-api/OpenWclapAPI")
+        const bundle = {
+            uuid: UUID.toString(UUID.generate()), name: "Synth", size: 100, url: "", credits: "", license: "MIT",
+            plugins: [wclaps[0].wclap.info]
+        }
+        const offline = new Set([CommunityAPI.SiteWclapsIndexFile, OpenWclapAPI.IndexFile])
+        const fetch = vi.fn(async (input: string) => {
+            const url = input.split("?")[0]
+            if (offline.has(url)) {return new Response("missing", {status: 404})}
+            const folders = url === CommunityAPI.WclapsIndexFile ? [{name: "Community", wclaps: [bundle]}] : []
+            return Response.json({version: 1, folders})
+        })
+        vi.stubGlobal("fetch", fetch)
+        onTestFinished(() => {vi.unstubAllGlobals()})
+        const library: AssetSources = {...sources, wclaps: async reader => (await WclapCatalog.get().all(reader))
+            .flatMap(WclapIndex.devices).map(wclap => ({wclap, role: "instrument"}))}
+        const request = {kind: "wclap", source: "webclap"} as const
+        const [published, result] = await Promise.all([WclapCatalog.get().all(), AssetCatalog.browse(library, request)])
+        expect(fetch).toHaveBeenCalledTimes(3)
+        expect(published.map(entry => entry.uuid)).toEqual([bundle.uuid])
+        expect(result.items).toMatchObject([{id: device}])
+        expect(result.unavailable).toMatch(/openDAW WebCLAP [^,]*HTTP 404/)
+        expect(result.unavailable).toMatch(/community WebCLAP [^,]*HTTP 404/)
+        offline.clear()
+        expect(await collect(library, request)).toMatchObject([{id: device}])
+        expect(fetch).toHaveBeenCalledTimes(5)
+    })
+
+    it("keeps published entries when local scans fail and reports unknown counts", async () => {
+        const library: AssetSources = {...sources,
+            wclaps: async reader => {
+                await reader?.read("local WebCLAP", Promise.reject(new Error("offline")), [])
+                return wclaps.filter(entry => !entry.wclap.local)
+            },
+            soundfonts: async reader => {
+                await reader?.read("local soundfonts", Promise.reject(new Error("unreadable")), [])
+                return sources.soundfonts()
+            }
+        }
+        const root = await AssetCatalog.browse(library, {})
+        expect(root.unavailable).toContain("local WebCLAP (offline)")
+        expect(root.unavailable).toContain("local soundfonts (unreadable)")
+        expect(root.items).toContainEqual({type: "group", kind: "instrument"})
+        expect(root.items).toContainEqual({type: "group", kind: "soundfont"})
+        expect((await AssetCatalog.browse(library, {kind: "wclap"})).items).toEqual([
+            {type: "group", source: "user"}, {type: "group", source: "webclap", count: 3}
+        ])
+        expect((await AssetCatalog.browse(library, {kind: "soundfont"})).items).toEqual([
+            {type: "group", source: "stock", count: 1}, {type: "group", source: "user"}
+        ])
+        expect((await AssetCatalog.browse(library, {kind: "instrument", source: "webclap"})).items)
+            .toMatchObject([{id: device}])
+    })
+
+    it("keeps local results on a published timeout and reports missing banks as unavailable", async () => {
+        const library: AssetSources = {...sources, wclaps: async reader => {
+            await reader?.read("openDAW WebCLAP", Promise.withResolvers<never>().promise, [])
+            return wclaps.filter(entry => entry.wclap.local)
+        }}
+        vi.useFakeTimers()
+        const pending = Promise.all([
+            AssetCatalog.browse(library, {kind: "wclap", source: "user"}),
+            AssetCatalog.browse(library, {kind: "preset", device})
+        ])
+        await vi.advanceTimersByTimeAsync(3000)
+        const [local, bank] = await pending.finally(() => vi.useRealTimers())
+        expect(local.unavailable).toContain("openDAW WebCLAP (timeout)")
+        expect(local.items).toMatchObject([{id: "wclap:org.local.fx"}])
+        expect(bank.unavailable).toContain("openDAW WebCLAP (timeout)")
+        expect(bank.items).toEqual([])
+    })
+
     it("reports a missing index and keeps stock devices available without inventing counts", async () => {
         const library = {...sources, wclaps: async () => {throw new Error("offline")}}
         const result = await AssetCatalog.browse(library, {kind: "audio-effect"})
@@ -618,8 +766,8 @@ describe("CatalogCards", () => {
             {path: "Drive", value: 0.1, text: "+2 dB", default: 0.1}
         ])
         expect(cautions).toEqual([
-            "no unit in the plugin's text (2): Wow/Wobble Depth \"0.05\", Saturation \"1.0000\"; the scale is the plugin's own, measure with probe/analyze before trusting a number",
-            "risky defaults (large boost or cut out of the box): EQ1/Gain \"+17.4 dB\"; set them deliberately"
+            "no unit in the plugin's text (2): Wow/Wobble Depth \"0.05\", Saturation \"1.0000\"; the scale is the plugin's own",
+            "large default boosts or cuts: EQ1/Gain \"+17.4 dB\""
         ])
     })
 
@@ -715,7 +863,7 @@ describe("DeviceCatalog", () => {
     })
 
     it("states the Maximizer's ceiling limits and documents the soft clipper for Werkstatt", () => {
-        expect(cardOf("Maximizer")).toMatch(/0 dBFS sample peak.*not oversampled.*ZL Limiter/)
+        expect(cardOf("Maximizer")).toMatch(/0 dBFS sample peak.*not oversampled.*true-peak/)
         expect(ScriptDsp.reference("Werkstatt")).toContain("DSP Soft Clipper")
         expect(cardOf("Compressor")).not.toContain("limits:")
     })
@@ -742,16 +890,22 @@ describe("CatalogTools", () => {
         expect(tools.every(tool => tool.inputSchema.type === "object")).toBe(true)
     })
 
-    it("keeps the production workflow inside a short preview and resolves WebCLAP by name", async () => {
-        const guide = await tools[1].execute({topic: "production"})
-        const block = guide.content[0]
-        if (block.type !== "inputText") {throw new Error("Expected a guide")}
-        expect(block.text.length).toBeLessThan(2800)
-        expect(block.text).toContain("spectrogram")
-        expect(block.text).toContain("audio(block)")
-        const plugin = await tools[1].execute({topic: "WebCLAP"})
-        expect(JSON.stringify(plugin.content)).toContain("loadPreset")
-        expect((await tools[1].execute({topic: "reference-audio"})).ok).toBe(true)
+    it("resolves the technical guides and rejects the retired production topic", async () => {
+        const referenceTool = tools[1]
+        expect((await referenceTool.execute({topic: "production"})).ok).toBe(false)
+        const guides = {
+            WebCLAP: ["nextCursor", "loadPreset", "Plucks/ACME"],
+            "reference-audio": ["sample:<uuid>", "referenceAt", "LUFS"],
+            analysis: ["lufsPerBar", "sustainDb"],
+            probing: ["THD", "RT60"]
+        }
+        for (const [topic, terms] of Object.entries(guides)) {
+            const result = await referenceTool.execute({topic})
+            expect(result.ok).toBe(true)
+            const [block] = result.content
+            if (block.type !== "inputText") {throw new Error("Expected a guide")}
+            for (const term of terms) {expect(block.text).toContain(term)}
+        }
     })
 
     it("executes", async () => {

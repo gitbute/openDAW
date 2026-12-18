@@ -74,8 +74,8 @@ export namespace LoudnessDiagnosis {
         const [first] = drivers
         if (!isDefined(first)) {return ""}
         return first.share >= 0.5
-            ? `'${first.stem}' peaks carry ${Math.round(first.share * 100)}% of ${subject}: it limits the loudness; tame its transients (shorter click, clipper or transient shaper on it) before pushing the limiter`
-            : `${subject} is spread over ${drivers.map(({stem}) => `'${stem}'`).join(", ")}: no single stem limits the loudness`
+            ? `'${first.stem}' peaks carry ${Math.round(first.share * 100)}% of ${subject}`
+            : `${subject} is spread over ${drivers.map(({stem}) => `'${stem}'`).join(", ")}`
     }
 
     /** What drives the limiter (or, without a metered one, the mix peaks), attributed to the isolated stems. */

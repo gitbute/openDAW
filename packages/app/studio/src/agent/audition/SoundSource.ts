@@ -157,11 +157,11 @@ export namespace SoundSource {
             const semitones = Math.round(hzToMidi(hz) - requested)
             const octaves = Math.round(semitones / 12)
             if (Math.abs(octaves) >= 1 && Math.abs(semitones - octaves * 12) <= 2) {
-                hints.push(`plays ${Math.abs(octaves)} octave${Math.abs(octaves) === 1 ? "" : "s"} ${octaves < 0 ? "below" : "above"} the notes (pitch.hz vs MIDI ${requested}): transpose the notes or the preset before judging it`)
+                hints.push(`plays ${Math.abs(octaves)} octave${Math.abs(octaves) === 1 ? "" : "s"} ${octaves < 0 ? "below" : "above"} the notes (pitch.hz vs MIDI ${requested})`)
             }
         }
         if (loudness.integratedLufs < QuietLufs) {
-            hints.push(`quiet (${round(loudness.integratedLufs)} LUFS): judge it at gainToMatchDb, its level is not its quality`)
+            hints.push(`quiet (${round(loudness.integratedLufs)} LUFS)`)
         }
         return hints
     }
@@ -216,8 +216,8 @@ export namespace SoundSource {
                 && sameAudio(outcome.render.mix, other.render.mix))
             .map(other => [outcome.label, other.label]))
         return [
-            ...specified.map(([left, right]) => `variations '${left}' and '${right}' are identical (same sound and effects): give one of them its own params, or 'effects' overrides for the chain`),
-            ...rendered.map(([left, right]) => `variations '${left}' and '${right}' rendered the same audio: their differences have no audible effect here (check the paths, the parameter range or whether the device is reached)`)
+            ...specified.map(([left, right]) => `variations '${left}' and '${right}' are identical (same sound and effects)`),
+            ...rendered.map(([left, right]) => `variations '${left}' and '${right}' rendered the same audio`)
         ]
     }
 
@@ -246,7 +246,7 @@ export namespace SoundSource {
         const clips: Array<string> = []
         const clipSeconds: Array<number> = []
         const notes: Array<string> = [...identicalNotes(request.variations, outcomes)]
-        if (views.length > 0 && !supportsImages) {notes.push("The current model does not accept images; views were skipped.")}
+        if (views.length > 0 && !supportsImages) {notes.push("Views skipped because image output is unavailable.")}
         const variations: Array<JsonObject> = []
         let focusInfo: Optional<JsonObject> = undefined
         for (const [index, outcome] of outcomes.entries()) {
@@ -260,7 +260,7 @@ export namespace SoundSource {
                 variations.push(failed(outcome))
                 continue
             }
-            const entry = optEntry.unwrap()
+            const entry = optEntry.unwrap("optEntry")
             const {render} = entry
             const allNotes = notesOf(request.notes, request.bpm, render.sampleRate, AgentRender.frameCount(render))
             const zoom = zoomOf(render, allNotes, focus)
@@ -285,7 +285,7 @@ export namespace SoundSource {
             const drawn = views.length > 0 && supportsImages && !entry.silent
             const seconds = AgentRender.frameCount(zoomed) / zoomed.sampleRate
             const fits = clipSeconds.reduce((sum, value) => sum + value, seconds) <= AudioClip.MaxSecondsPerCall
-            if (audio === true && !entry.silent && !fits) {notes.push(`'${outcome.label}' has no audio: the clips would exceed ${AudioClip.MaxSecondsPerCall} s; hear fewer variations or a 'focus'`)}
+            if (audio === true && !entry.silent && !fits) {notes.push(`'${outcome.label}' has no audio: the clips would exceed ${AudioClip.MaxSecondsPerCall} s.`)}
             const heard = audio === true && !entry.silent && fits
             if (heard) {clipSeconds.push(seconds)}
             if (!drawn && !heard) {

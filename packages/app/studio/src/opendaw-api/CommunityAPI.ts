@@ -2,6 +2,7 @@ import {Errors, Lazy, Option, Progress} from "@opendaw/lib-std"
 import {network, Promises} from "@opendaw/lib-runtime"
 import {ScriptPreamble} from "@opendaw/studio-scripting"
 import {HttpStatus, retryTransient} from "./HttpRetry"
+import {IndexReader} from "./IndexReader"
 import {OpenDAWHeaders} from "./OpenDAWHeaders"
 import {OpenDAWHosts} from "./OpenDAWHosts"
 import {CommunityIndex, CommunityScript, CommunityScriptIndex, CommunityScriptTarget} from "./CommunityIndex"
@@ -56,9 +57,11 @@ export class CommunityAPI {
     readonly #onSite: Set<string> = new Set()
     // one unreachable server leaves the other's plugins listed; each index is kept once fetched, a failed one is asked
     // again next time (memoizeAsync forgets rejections)
-    readonly #wclaps = async (): Promise<WclapIndex> => {
+    readonly #wclaps = async (reader: IndexReader): Promise<WclapIndex> => {
         const [commons, site] = await Promise.all([
-            this.#commons().catch(() => WclapIndex.Empty), this.#site().catch(() => WclapIndex.Empty)])
+            reader.read("Commons WebCLAP", this.#commons(), WclapIndex.Empty),
+            reader.read("community WebCLAP", this.#site(), WclapIndex.Empty)
+        ])
         WclapIndex.flatten(site).forEach(({uuid, supersedes}) => [uuid, ...supersedes].forEach(id => this.#onSite.add(id)))
         return CommunityAPI.merge(commons, site)
     }
@@ -67,7 +70,9 @@ export class CommunityAPI {
 
     // the community WebCLAPs: the opendaw-commons CI's and the ones members upload on the openDAW Community, same
     // format and naming as the cloud ones
-    wclaps(): Promise<WclapIndex> {return this.#wclaps().catch(() => WclapIndex.Empty)}
+    wclaps(reader: IndexReader = IndexReader.Optional): Promise<WclapIndex> {
+        return reader.read("community WebCLAP", this.#wclaps(reader), WclapIndex.Empty)
+    }
 
     // from the server that lists it; an id neither lists (a build that left both) is asked from the Commons, then the site
     loadWclap(uuid: string, progress: Progress.Handler = Progress.Empty, signal?: AbortSignal): Promise<ArrayBuffer> {

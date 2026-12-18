@@ -28,7 +28,7 @@ export namespace CatalogToolbox {
                 key: entry.key, role: entry.category, tags: CatalogSources.tagsOf(entry.key),
                 description: entry.summary.length > 0 ? entry.summary : devices().describe(entry)
             })),
-        presets: () => ScriptAssetHost.presetEntries(service),
+        presets: reader => ScriptAssetHost.presetEntries(service, reader),
         samples: {
             stock: () => OpenSampleAPI.get().tree(),
             community: () => CommunitySampleAPI.get().tree(),

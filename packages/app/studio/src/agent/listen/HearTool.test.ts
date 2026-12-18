@@ -68,10 +68,10 @@ const decodedAudio = (result: AgentToolResult) => {
 }
 
 describe("hear tool", () => {
-    it("has an object schema and is offered only to models that take audio", () => {
+    it("has an object schema and describes the playback format", () => {
         const tool = createHearTool(createDeps())
         expect(tool.inputSchema.type).toBe("object")
-        expect(tool.requires).toEqual(["audio"])
+        expect(tool.description).toContain("24 kHz mono 16-bit WAV")
     })
 
     it("rejects malformed arguments before rendering", async () => {
@@ -93,6 +93,7 @@ describe("hear tool", () => {
             format: {container: "wav", sampleRate: 24_000, channels: 1, bitDepth: 16}
         })
         expect(payloadOf(result).lufs).toBeTypeOf("number")
+        expect(payloadOf(result)).not.toHaveProperty("check")
         const audio = decodedAudio(result)
         expect(audio.sampleRate).toBe(24_000)
         expect(audio.numberOfChannels).toBe(1)

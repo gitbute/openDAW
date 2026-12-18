@@ -28,8 +28,6 @@ export interface AgentTool {
     readonly description: string
     readonly inputSchema: JsonObject
     readonly resource?: ToolResource | Func<JsonObject, ToolResource>
-    readonly requires?: ReadonlyArray<"text" | "image" | "audio">
-    readonly requiresFor?: Readonly<Record<string, ReadonlyArray<"text" | "image" | "audio">>>
     execute(args: JsonObject, signal?: AbortSignal, committed?: Procedure<AgentToolResult>, progress?: ToolProgress): Promise<AgentToolResult>
 }
 

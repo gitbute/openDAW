@@ -118,15 +118,11 @@ export namespace AuditionSandbox {
         applyParams(effect, params, subject, warnings)
     }
 
-    const addNotes = (unit: InstrumentAudioUnit, notes: ReadonlyArray<AuditionNote>, bars: int): void => {
-        const track = unit.noteTracks.at(0) ?? unit.addNoteTrack()
-        const region = track.addRegion({position: 0, duration: bars * PPQN.Bar})
-        region.addEvents(notes.map(({pitch, position, duration, velocity}) => ({
-            pitch, velocity,
-            position: Math.round(position * PPQN.SemiQuaver),
-            duration: Math.max(1, Math.round(duration * PPQN.SemiQuaver))
-        })))
-    }
+    export const noteEvent = ({pitch, position, duration, velocity}: AuditionNote) => ({
+        pitch, velocity,
+        position: Math.round(position * PPQN.SemiQuaver),
+        duration: Math.max(1, Math.round(duration * PPQN.SemiQuaver))
+    })
 
     // a WebCLAP instrument: 'preset' names one of the plugin's own presets, params by path, label or id
     const wclapUnit = async (host: ScriptHostProtocol, scripted: ProjectImpl, device: `wclap:${string}`,
@@ -189,7 +185,8 @@ export namespace AuditionSandbox {
             : AuditionSpec.isSample(device) ? await sampleUnit(host, scripted, device, sound, warnings)
                 : await stockUnit(host, scripted, sound, warnings)
         for (const [index, effect] of effects.entries()) {await addEffect(host, unit, effect, index, warnings)}
-        addNotes(unit, notes, bars)
+        const track = unit.noteTracks.at(0) ?? unit.addNoteTrack()
+        track.addRegion({position: 0, duration: bars * PPQN.Bar}).addEvents(notes.map(noteEvent))
         return materialize(env, scripted)
     }
 

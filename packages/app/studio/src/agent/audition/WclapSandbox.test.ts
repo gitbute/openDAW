@@ -1,6 +1,8 @@
 import {describe, expect, it} from "vitest"
 import {asInstanceOf, isDefined, Option, Terminable, UUID} from "@opendaw/lib-std"
 import {WclapDeviceBox, WclapInstrumentBox, WclapParameterBox} from "@opendaw/studio-boxes"
+import {ProjectSkeleton} from "@opendaw/studio-adapters"
+import {PPQN} from "@opendaw/lib-dsp"
 import type {ScriptAddition, ScriptHostProtocol, ScriptWclapAnswer, ScriptWclapParameter, ScriptWclapQuery} from "@opendaw/studio-scripting"
 import type {ProjectEnv} from "@opendaw/studio-core"
 
@@ -62,8 +64,29 @@ const host: ScriptHostProtocol = {
 }
 
 const {AuditionSandbox} = await import("./AuditionSandbox")
+const {MixVariations} = await import("./MixVariations")
+const {ProjectImpl} = await import("@opendaw/studio-scripting")
 
 describe("WebCLAP sandboxes", () => {
+    it("loads a full patch path together with a replacement phrase on the project copy", async () => {
+        const notes = [{pitch: 60, position: 0, duration: 4, velocity: 1}]
+        const source = await AuditionSandbox.build(host, createEnv(), {
+            sound: {device: "wclap:com.test.synth", preset: undefined, code: undefined, params: []},
+            effects: [], notes, bpm: 120, bars: 1
+        })
+        const before = new Uint8Array(source.toArrayBuffer())
+        const copy = await MixVariations.build(host, createEnv(), source, AuditionSandbox.UnitLabel,
+            {device: undefined, preset: "Leads/Sync Pluck", code: undefined, params: []}, [],
+            {startPpqn: 0, endPpqn: PPQN.Bar, notes: [{...notes[0], pitch: 67}]})
+        const preview = new ProjectImpl(host, ProjectSkeleton.decode(copy.toArrayBuffer()), "Preview")
+        const unit = preview.findInstrumentUnit(AuditionSandbox.UnitLabel, "Wclap")
+        expect(unit?.instrument.parameter("Cutoff").value).toBe(3000)
+        const active = unit?.noteTracks.flatMap(track => track.regions.filter(region => !region.mute))
+        expect(active).toMatchObject([{events: [{pitch: 67}]}])
+        expect(new Uint8Array(source.toArrayBuffer())).toEqual(before)
+        copy.terminate()
+        source.terminate()
+    })
     it("builds a WebCLAP sound with a preset, params by path, label and id, and a WebCLAP effect with a text value", async () => {
         const project = await AuditionSandbox.build(host, createEnv(), {
             sound: {

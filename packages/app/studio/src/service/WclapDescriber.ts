@@ -1,6 +1,7 @@
 import {WclapPluginInfo} from "@opendaw/studio-adapters"
 import {WclapBundles, WclapStorage} from "@opendaw/studio-core"
 import {createWclapDescriber} from "@opendaw/studio-core-wasm"
+import {IndexReader} from "@/opendaw-api/IndexReader"
 
 export type StoredWclapPlugin = { url: string, info: WclapPluginInfo }
 
@@ -15,11 +16,11 @@ export namespace WclapDescriber {
 
     export const shortKind = (kind: Kind): string => kind === "instrument" ? "Inst" : kind === "note-effect" ? "Note" : "Fx"
 
-    export const stored = async (): Promise<ReadonlyArray<StoredWclapPlugin>> => {
+    export const stored = async (reader: IndexReader = IndexReader.Optional): Promise<ReadonlyArray<StoredWclapPlugin>> => {
         const ids = await WclapStorage.list()
         const lists = await Promise.all(ids.map(id => {
             const url = WclapStorage.urlOf(id)
-            return describe(url).then(plugins => plugins.map(info => ({url, info})), () => [])
+            return reader.read("local WebCLAP", describe(url), []).then(plugins => plugins.map(info => ({url, info})))
         }))
         return lists.flat()
     }

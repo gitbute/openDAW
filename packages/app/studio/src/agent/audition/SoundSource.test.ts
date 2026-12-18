@@ -337,7 +337,7 @@ describe("audition rendering", () => {
         expect(variationsOf(result).map(entry => entry.images)).toEqual([[0], [1], undefined])
         const withoutImages = await createTool([], renderView, false).execute({sound: {device: "Nano"}, views: ["spectrogram"]})
         expect(withoutImages.content.filter(item => item.type === "inputImage")).toHaveLength(0)
-        expect(payloadOf(withoutImages).notes).toEqual(["The current model does not accept images; views were skipped."])
+        expect(payloadOf(withoutImages).notes).toEqual(["Views skipped because image output is unavailable."])
     })
     it("attaches one matched-loudness clip per audible variation when asked to hear", async () => {
         const result = await createTool([]).execute({

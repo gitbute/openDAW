@@ -1,10 +1,11 @@
-import {describe, expect, it, vi} from "vitest"
+import {afterEach, describe, expect, it, vi} from "vitest"
 import {ByteArrayOutput, Option, UUID} from "@opendaw/lib-std"
 import {BoxGraph} from "@opendaw/lib-box"
 import {AudioFileBox, BoxIO, SoundfontFileBox} from "@opendaw/studio-boxes"
 import {PresetHeader} from "@opendaw/studio-adapters"
 import {PresetDevices} from "@/opendaw-api/CommunityIndex"
 import {CommunityPresetIndex} from "./CommunityPresetIndex"
+import {CommunityPresetAPI} from "./CommunityPresetAPI"
 
 vi.hoisted(() => {
     if (Reflect.get(globalThis, "AudioWorkletNode") === undefined) {Reflect.set(globalThis, "AudioWorkletNode", class {})}
@@ -37,6 +38,31 @@ const entry = (overrides: Record<string, unknown> = {}) => ({
     samples: [],
     soundfonts: [],
     ...overrides
+})
+
+describe("CommunityPresetAPI", () => {
+    afterEach(() => {
+        CommunityPresetAPI.get().forget()
+        vi.unstubAllGlobals()
+    })
+
+    it("shares a pending community index, keeps the UI fallback and retries after invalid data", async () => {
+        const pending = Promise.withResolvers<Response>()
+        const fetch = vi.fn<typeof globalThis.fetch>()
+            .mockResolvedValueOnce(Response.json({version: 2, presets: []}))
+            .mockReturnValueOnce(pending.promise)
+        vi.stubGlobal("fetch", fetch)
+        const api = CommunityPresetAPI.get()
+        const fallback = api.list(null)
+        await expect(api.index(null)).rejects.toThrow()
+        expect(await fallback).toEqual([])
+        const refreshed = api.list(null)
+        const index = api.index(null)
+        pending.resolve(Response.json({version: 1, presets: [entry()]}))
+        expect(await index).toMatchObject([{name: "Warm Pad"}])
+        expect(await refreshed).toEqual(await index)
+        expect(fetch).toHaveBeenCalledTimes(2)
+    })
 })
 
 describe("CommunityPresetIndex", () => {

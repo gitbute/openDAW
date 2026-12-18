@@ -40,7 +40,7 @@ export namespace ListenTool {
     export const HearSeconds = AudioClip.MaxSecondsPerCall
     export const HearSchema: JsonObject = {
         type: "boolean",
-        description: "Astra should set true to hear matched variations. Default false."
+        description: `Includes loudness-matched clips up to ${HearSeconds} s total. Default false. ${AudioClip.Hearing}`
     }
     export const StemBudgetSeconds = 480
     export const DescribeBudgetSeconds = 240
@@ -56,7 +56,7 @@ export namespace ListenTool {
     export const inputSchema = (audition: boolean, views: ReadonlyArray<ListenView>): JsonObject => ({
         type: "object",
         additionalProperties: false,
-        ...(audition ? {description: "Either isolated sound or variations, or a project swap. Project options including bars and fields require swap."} : {}),
+        ...(audition ? {description: "Isolated sounds take sound and/or variations. Project options including bars and fields require swap."} : {}),
         properties: {
             bars: {
                 type: "object",
@@ -105,7 +105,7 @@ export namespace ListenTool {
             },
             views: {
                 type: "array",
-                description: "Request plots and inspect each image. Use spectrogram for timing, stereo for width, spectrum for harmonics, scope for transients.",
+                description: "Optional plots returned as images.",
                 items: {type: "string", enum: views.map(({key}) => key)},
                 maxItems: views.length
             }
@@ -156,6 +156,7 @@ export namespace ListenTool {
                 .map((request): ListenArguments => ({source: {kind: "sound", request}, focus: focus.result(), views, detail, hear}))
         }
         const soundOnly = SoundOnlyKeys.find(key => isDefined(args[key]))
+        if (soundOnly === "notes" && isDefined(args.swap)) {return Attempts.err("Project notes belong in 'swap.variations[].notes', in 16th steps from the range start.")}
         if (isDefined(soundOnly)) {return Attempts.err(`'${soundOnly}' needs 'sound' or top-level 'variations'`)}
         const viewOfValue = args.viewOf
         let viewOf: ReadonlyArray<string> = []

@@ -2,9 +2,10 @@ import {isDefined, isNull} from "@opendaw/lib-std"
 import {AgentTool, AgentToolResult, JsonObject} from "@/agent/AgentTool"
 import {AgentScriptRunner, ScriptRunError, ScriptRunResult} from "./AgentScriptRunner"
 
-const Description = "Type-checked TypeScript. const project = await openDAW.getProject() gets a copy. Top-level await and return work. "
-    + "apply commits in one undo step. Use a fresh editId per commit. Identical retries reuse the last 64 receipts in the open project. "
-    + "After reload inspect before retrying. A pending plugin is already added. See reference() for API topics. For a new style brief, hear a reference or ask for a YouTube link before composing."
+const Description = "Run type-checked TypeScript with top-level await and return. const project = await openDAW.getProject() gets a copy. "
+    + "apply:false is a dry run. apply:true commits in one undo step and requires a fresh editId. "
+    + "Reuse an editId only for identical retries. The open project retains the last 64 receipts. Inspect before retrying after reload. "
+    + "Results include diagnostics, logs, the return value and a change summary. A pending plugin is already added."
 
 const InputSchema: JsonObject = {
     type: "object",

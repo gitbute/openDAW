@@ -84,7 +84,7 @@ export namespace AuditionSpec {
         }
     })
 
-    const NotesSchema: JsonObject = {
+    export const NotesSchema: JsonObject = {
         type: "array",
         minItems: 1,
         maxItems: MaxNotes,
@@ -322,7 +322,7 @@ export namespace AuditionSpec {
         return Attempts.ok(effects)
     }
 
-    const parseNotes = (value: JsonValue): Attempt<ReadonlyArray<AuditionNote>, string> => {
+    export const parseNotes = (value: JsonValue): Attempt<ReadonlyArray<AuditionNote>, string> => {
         if (!isArray(value) || value.length === 0) {return Attempts.err("'notes' must be a non-empty list of {pitch, position, duration, velocity?}")}
         if (value.length > MaxNotes) {return Attempts.err(`${value.length} notes; at most ${MaxNotes}`)}
         const notes: Array<AuditionNote> = []

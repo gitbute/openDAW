@@ -2,6 +2,7 @@ import {isDefined} from "@opendaw/lib-std"
 import {ScriptCompiler} from "@opendaw/studio-adapters"
 import {CommunityAPI} from "@/opendaw-api/CommunityAPI"
 import {CommunityScript} from "@/opendaw-api/CommunityIndex"
+import type {IndexReader} from "@/opendaw-api/IndexReader"
 import {WclapDescriber} from "@/service/WclapDescriber"
 import {DeviceCatalog as BrowserCatalog} from "@/ui/browse/DeviceCatalog"
 import {DeviceTags} from "@/ui/browse/DeviceTags"
@@ -19,12 +20,13 @@ export namespace CatalogSources {
 
     const roleOf = (kind: WclapDescriber.Kind): DeviceRole => kind === "note-effect" ? "midi-effect" : kind
 
-    export const wclaps = async (): Promise<ReadonlyArray<WclapSource>> =>
-        (await SpotlightCreate.wclaps()).map(wclap => ({wclap, role: roleOf(WclapDescriber.kindOf(wclap.info))}))
+    export const wclaps = async (reader?: IndexReader): Promise<ReadonlyArray<WclapSource>> =>
+        (await SpotlightCreate.wclaps(reader)).map(wclap => ({wclap, role: roleOf(WclapDescriber.kindOf(wclap.info))}))
 
     export const scripts = async (): Promise<ReadonlyArray<CommunityScript>> => (await CommunityAPI.get().scripts()).scripts
 
-    export const soundfonts = (): Promise<ReadonlyArray<BrowserCatalog.SoundfontSource>> => BrowserCatalog.loadSoundfonts()
+    export const soundfonts = (reader?: IndexReader): Promise<ReadonlyArray<BrowserCatalog.SoundfontSource>> =>
+        BrowserCatalog.loadSoundfonts(reader)
 
     export const loadScript = async (script: CommunityScript): Promise<string> => {
         const source = await CommunityAPI.get().loadSource(script)

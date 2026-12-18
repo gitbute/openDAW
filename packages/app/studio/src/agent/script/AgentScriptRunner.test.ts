@@ -523,6 +523,10 @@ describe("edit tool", () => {
         const tool = createRunScriptTool(new AgentScriptRunner(createLive().environment()))
         expect(tool.name).toBe("edit")
         expect(tool.description.length).toBeLessThan(1500)
+        expect(tool.description).toContain("dry run")
+        expect(tool.description).toContain("one undo step")
+        expect(tool.description).toContain("identical retries")
+        expect(tool.description).not.toMatch(/YouTube|before composing/i)
         expect(tool.inputSchema).toMatchObject({type: "object", required: ["code", "apply"], additionalProperties: false})
     })
 

@@ -42,8 +42,8 @@ export namespace HearTool {
     export const MaxPreRoll = 4
     export const DefaultPreRoll = 1
 
-    export const description = "Hear the mix and solo defining stems. Mute layers or compare an imported reference at matched loudness. Check balance with analyze. "
-        + `Request 4–8 bars or a gesture with beats, at most ${MaxSeconds} s. ` + AudioClip.Hearing
+    export const description = `Renders up to ${MaxSeconds} s of the project mix or selected stems, optionally with a loudness-matched reference. No edits. `
+        + AudioClip.Hearing
 
     const labelList = (description: string): JsonObject => ({type: "array", items: {type: "string"}, description})
 
@@ -61,23 +61,20 @@ export namespace HearTool {
             beats: {
                 type: "object",
                 additionalProperties: false,
-                description: "A window inside 'bars' in quarter notes: 'start' from the first bar's downbeat (0 = downbeat, "
-                    + "fractions allowed) and 'length', to hear one gesture, fill or transition.",
+                description: "Start and length in quarter notes at the range's initial tempo, relative to its first downbeat (0). Fractions allowed.",
                 properties: {start: {type: "number", minimum: 0}, length: {type: "number", minimum: 0.25}},
                 required: ["start", "length"]
             },
             stems: labelList("Unit labels (as inspect lists them) to hear together without the rest: each after its "
                 + "effects, volume and pan, summed without the master's devices. Omit for the full mix."),
-            without: labelList("Unit labels to take out of the mix (muted, their sends and sinks off) to hear what is left "
-                + "(the removal test). Not with 'stems'."),
+            without: labelList("Unit labels muted in a copy, including their sends and sinks. Incompatible with stems."),
             preRoll: {
                 type: "integer", minimum: 0, maximum: MaxPreRoll,
                 description: `Bars rendered before 'bars' and cut off, so compressors, delays, reverbs and voices are settled (default ${DefaultPreRoll}).`
             },
             reference: {
                 type: "string",
-                description: "'sample:<uuid>' of an imported track (browse kind sample): a second clip of the same length "
-                    + "from 'referenceAt', both loudness-matched (the louder one turned down), to compare with by ear."
+                description: "Imported sample:<uuid> for a second clip from referenceAt, up to the project clip's length."
             },
             referenceAt: {type: "number", minimum: 0, description: "Seconds into the reference where its clip starts (default 0)."}
         }
@@ -194,12 +191,12 @@ export namespace HearTool {
         const seconds = isDefined(beats) ? beats.length * beatSeconds : barSeconds
         if (seconds > MaxSeconds) {
             return AgentToolResult.failure(`Bars ${span.bars.from}-${span.bars.to} last ${Math.round(seconds)} s, `
-                + `more than ${MaxSeconds} s; hear fewer bars (4-8 bars of the part in question) or a 'beats' window.`)
+                + `more than ${MaxSeconds} s.`)
         }
         const preRoll = Math.min(request.preRoll, span.bars.from - 1)
         const barCount = span.bars.to - span.bars.from + 1
         if (barSeconds * (barCount + preRoll) / barCount > MaxRenderSeconds) {
-            return AgentToolResult.failure(`Rendering bars ${span.bars.from}-${span.bars.to} takes more than ${MaxRenderSeconds} s of audio; pass fewer bars.`)
+            return AgentToolResult.failure(`Rendering bars ${span.bars.from}-${span.bars.to} with pre-roll exceeds ${MaxRenderSeconds} s of audio.`)
         }
         const built = without.length > 0 ? tryCatch(() => buildWithout(source, without)) : undefined
         if (built?.status === "failure") {return AgentToolResult.failure(AgentJson.errorMessage(built.error))}
@@ -234,15 +231,12 @@ export namespace HearTool {
             ...(preRoll > 0 ? {preRollBars: preRoll} : {}),
             bpm: full.bpm,
             ...loudnessOf(channels, cut.sampleRate),
-            ...(stems.length === 0 && without.length === 0 && !isDefined(beats) ? {
-                check: "Solo key parts with hear(stems). For balance use analyze on these bars with stems and views [spectrogram, stereo]."
-            } : {}),
             ...(isDefined(second) ? {
                 clips: clips.map(({clip, lufs, gainDb}, index) => ({
                     audio: index, label: clip.label, ...(isDefined(lufs) ? {lufs: round(lufs)} : {silent: true}), gainDb: round(gainDb),
                     ...(index === 1 ? {at: referenceAt} : {})
                 })),
-                match: "both clips at the loudness of the quieter one: compare balance, tone and energy, not level"
+                match: "Both clips matched to the quieter one."
             } : {}),
             format: AudioClip.format,
             ...(notes.length > 0 ? {notes} : {})
@@ -256,7 +250,6 @@ export const createHearTool = (deps: HearToolDeps): AgentTool => ({
     description: HearTool.description,
     inputSchema: HearTool.inputSchema,
     resource: "project",
-    requires: ["audio"],
     execute: (args, signal, _committed, progress): Promise<AgentToolResult> => HearTool.parseArguments(args).match({
         err: (message: string) => Promise.resolve(AgentToolResult.failure(message)),
         ok: (request: HearRequest) => HearTool.run(deps, request, signal, progress)

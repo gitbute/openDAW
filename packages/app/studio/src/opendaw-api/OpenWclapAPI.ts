@@ -1,6 +1,7 @@
 import {Lazy, Option, Progress} from "@opendaw/lib-std"
 import {network, Promises} from "@opendaw/lib-runtime"
 import {HttpStatus, retryTransient} from "./HttpRetry"
+import {IndexReader} from "./IndexReader"
 import {OpenDAWHeaders} from "./OpenDAWHeaders"
 import {OpenDAWHosts} from "./OpenDAWHosts"
 import {WclapIndex, WclapIndexEntry} from "./WclapIndex"
@@ -22,7 +23,9 @@ export class OpenWclapAPI {
     private constructor() {}
 
     // a missing or broken index is an empty catalogue for now, unlike samples nothing waits for it
-    tree(): Promise<WclapIndex> {return this.#memoized().catch(() => WclapIndex.Empty)}
+    tree(reader: IndexReader = IndexReader.Optional): Promise<WclapIndex> {
+        return reader.read("openDAW WebCLAP", this.#memoized(), WclapIndex.Empty)
+    }
 
     async all(): Promise<ReadonlyArray<WclapIndexEntry>> {return WclapIndex.flatten(await this.tree())}
 

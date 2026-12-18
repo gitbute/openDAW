@@ -68,8 +68,8 @@ export namespace WclapCardParameters {
             return value === defaultValue && isDefined(decibels) && Math.abs(Number(decibels[1])) >= RiskyDb && !NotALevel.test(String(path))
         })
         return [
-            ...(bare.length > 0 ? [`no unit in the plugin's text (${bare.length}): ${listed(bare)}; the scale is the plugin's own, measure with probe/analyze before trusting a number`] : []),
-            ...(risky.length > 0 ? [`risky defaults (large boost or cut out of the box): ${listed(risky)}; set them deliberately`] : [])
+            ...(bare.length > 0 ? [`no unit in the plugin's text (${bare.length}): ${listed(bare)}; the scale is the plugin's own`] : []),
+            ...(risky.length > 0 ? [`large default boosts or cuts: ${listed(risky)}`] : [])
         ]
     }
 }

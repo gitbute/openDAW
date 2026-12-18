@@ -67,12 +67,13 @@ export namespace CatalogTools {
 
     export const reference = (catalog: DeviceCatalog, cards: CatalogCards, api: ApiReference): AgentTool => ({
         name: "reference",
-        description: "Call with no arguments for the scripting index. Use topic for chapters or methods, device for controls, manuals and examples.",
+        description: "Call with no arguments for the scripting index. Use topic for chapters or methods, device for controls, manuals and examples. " +
+            "WebCLAP device cards download missing bundles.",
         inputSchema: {
             type: "object",
             additionalProperties: false,
             properties: {
-                topic: {type: "string", description: "guide, 1 (getting started), 9 (cookbook), production, reference-audio, WebCLAP, analysis, probing, devices, symbol, Type.member or members:Type"},
+                topic: {type: "string", description: "guide, 1 (getting started), 9 (cookbook), reference-audio, WebCLAP, analysis, probing, devices, symbol, Type.member or members:Type"},
                 device: {type: "string", description: "Device key (Vaporisateur, Compressor, Apparat) or id (stock:, wclap:, community:, manual:)"},
                 example: {type: "string", description: "Script devices only: example name to return its code"},
                 section: {type: "string", enum: [...CardSections], description: "Stock devices: card (default), views (script devices' custom-view guide), manual, full"},

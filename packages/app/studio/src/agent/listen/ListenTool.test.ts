@@ -1,10 +1,11 @@
 import {describe, expect, it} from "vitest"
 import {DefaultObservableValue, isDefined, Optional} from "@opendaw/lib-std"
-import {ConstantTempoMap} from "@opendaw/lib-dsp"
+import {ConstantTempoMap, PPQN} from "@opendaw/lib-dsp"
 import type {AgentToolResult, JsonObject} from "@/agent/AgentTool"
 import type {SignatureEvent} from "@opendaw/studio-adapters"
 import type {Project} from "@opendaw/studio-core"
 import type {AgentRender, AgentRenderRequest} from "./AgentRender"
+import {AudioClip} from "./AudioClip"
 import {BarRange, RenderTimeline} from "./RenderTimeline"
 import type {AudioTools as Audio} from "./AudioTools"
 import type {ListenView} from "./ListenViews"
@@ -77,6 +78,7 @@ describe("listen tool", () => {
         expect(ListenTool.parseArguments({sound: variations[0], fields}).isFailure()).toBe(true)
         expect(ListenTool.parseArguments({variations, swap}).isFailure()).toBe(true)
         expect(ListenTool.parseArguments({swap, soundBars: 2}).isFailure()).toBe(true)
+        expect(ListenTool.parseArguments({swap, notes: []}).failureReason()).toContain("swap.variations[].notes")
         expect(ListenTool.parseArguments({swap, detail: "full"}).failureReason()).toContain("'fields'")
         expect(ListenTool.parseArguments({swap, focus: {note: 1}}).isFailure()).toBe(true)
         expect(ListenTool.parseArguments({swap, fields: ["reference"]}).isFailure()).toBe(true)
@@ -177,7 +179,7 @@ describe("listen tool", () => {
         const tool = AudioTools.create(createDeps({supportsImages: () => false}))
         const result = await tool.execute({views: ["spectrogram"]})
         expect(result.content).toHaveLength(1)
-        expect(payloadOf(result).notes).toEqual(["The current model does not accept images; views were skipped."])
+        expect(payloadOf(result).notes).toEqual(["Views skipped because image output is unavailable."])
     })
     it("caps the range with a clear error", async () => {
         const tool = AudioTools.create(createDeps())
@@ -363,13 +365,46 @@ describe("listen tool", () => {
         expect(payloadOf(missing).notes).toEqual([`Reference sample:${uuid} could not be loaded: not found`])
     })
     const auditionTool = (deps: Audio.Dependencies) => AudioTools.create(deps, "audition")
-    it("offers 'hear' only to models with audio input and refuses it for the plain project or too much audio", () => {
+    it("describes optional audio in audition and refuses it for the plain project", () => {
         const tool = auditionTool(createDeps())
-        expect(tool.requiresFor).toEqual({hear: ["audio"]})
-        expect(JSON.stringify(tool.inputSchema)).toContain("\"hear\"")
+        expect(tool.inputSchema.properties).toMatchObject({hear: {description: expect.stringContaining("24 kHz mono")}})
         expect(ListenTool.parseArguments({hear: true}).failureReason()).toMatch(/'hear' is for 'sound' and 'swap'/)
         expect(ListenTool.parseArguments({hear: "yes"}).failureReason()).toMatch(/true or false/)
         expect(ListenTool.parseArguments({swap: {unit: "Bass", variations: [{label: "b", device: "Nano"}]}, hear: true}).result().hear).toBe(true)
+    })
+    it("resolves phrase bounds in 3/4 before rendering and passes the patch and notes together", async () => {
+        const bars = {from: 2, to: 2}
+        const span = RenderTimeline.span([{...events[0], nominator: 3}], tempoMap, bars, 48_000, 0)
+        const builds: Array<string> = []
+        const renders: Array<Project> = []
+        const tool = auditionTool(createDeps({
+            resolveSpan: () => span,
+            buildVariation: async (source, unit, sound, _warnings, phrase) => {
+                builds.push(unit)
+                expect(sound.preset).toBe("Leads/Sync")
+                expect(phrase).toEqual({
+                    startPpqn: 12 * PPQN.SemiQuaver, endPpqn: 24 * PPQN.SemiQuaver,
+                    notes: [{pitch: 60, position: 11, duration: 1, velocity: 1}]
+                })
+                return source
+            },
+            render: async (project, request) => {
+                renders.push(project)
+                return fakeRender(request)
+            }
+        }))
+        const preview = (position: number) => tool.execute({bars, swap: {unit: "Bass", variations: [{
+            label: "lead", preset: "Leads/Sync", notes: [{pitch: 60, position, duration: 1, velocity: 127}]
+        }]}})
+        for (const position of [11.5, 12, 240]) {
+            const rejected = await preview(position)
+            expect(rejected.ok).toBe(false)
+            expect(rejected.content[0]).toMatchObject({text: expect.stringContaining("12 16th steps")})
+        }
+        expect(renders).toHaveLength(0)
+        expect((await preview(11)).ok).toBe(true)
+        expect(builds).toEqual(["Bass"])
+        expect(renders).toHaveLength(2)
     })
     it("attaches one loudness-matched clip per swap variation when asked to hear", async () => {
         const variationProject = {terminate: () => {}} as unknown as Project
@@ -391,6 +426,63 @@ describe("listen tool", () => {
         expect(long.ok).toBe(false)
         const [first] = long.content
         expect(first.type === "inputText" ? first.text : "").toContain(`exceed ${ListenTool.HearSeconds} s of audio`)
+    })
+    it("shows the silent original unmatched and matches audible phrase views and clips to the quietest take", async () => {
+        const drawn: Array<AgentRender> = []
+        const titles: Array<string> = []
+        const state = {level: 0}
+        const tool = auditionTool(createDeps({
+            buildVariation: async (source, _unit, _sound, _warnings, phrase) => {
+                state.level = phrase?.notes[0].velocity ?? 0
+                return source
+            },
+            render: async (_source, request) => {
+                const render = fakeRender(request)
+                const channels = [new Float32Array(32).fill(state.level)]
+                const mix = [new Float32Array(32).fill(0.125 + state.level)]
+                return {...render, mix, sampleRate: AudioClip.SampleRate, warnings: [],
+                    stems: [{...render.stems[1], channels, silent: state.level === 0}]}
+            },
+            analyze: ({stems}): JsonObject => ({
+                mix: {lufs: -9},
+                stems: [stems[0].silent ? {label: "Lead", silent: true} : {label: "Lead", lufs: stems[0].channels[0][0] === 0.5 ? -12 : -18}]
+            }),
+            views: [{key: "spectrogram", summary: "spectrogram", render: async ({render, title}) => {
+                drawn.push(render)
+                titles.push(title ?? "")
+                return "data:image/png;base64,x"
+            }}]
+        }))
+        const phrase = (label: string, velocity: number) => ({label, notes: [{pitch: 60, position: 0, duration: 1, velocity}]})
+        const swap = {unit: "Lead", variations: [phrase("loud", 0.5), phrase("quiet", 0.25)]}
+        const result = await tool.execute({swap, views: ["spectrogram"], hear: true})
+        expect(payloadOf(result)).toMatchObject({
+            swap: {note: expect.stringContaining("quietest stem (-18 LUFS)")},
+            clipOrder: ["current", "loud", "quiet"],
+            variations: [
+                {label: "current", gainToMatchDb: null, images: [0], imagesMatched: false, audio: 0, audioMatched: false},
+                {label: "loud", gainToMatchDb: -6, images: [1], audio: 1},
+                {label: "quiet", gainToMatchDb: 0, images: [2], audio: 2}
+            ]
+        })
+        expect(titles).toEqual(["current (unmatched)", "loud (-6.0 dB)", "quiet (0.0 dB)"])
+        expect(drawn.map(render => render.mix[0][0])).toEqual([0.125, expect.closeTo(0.125 + 0.5 * 10 ** (-6 / 20), 6), 0.375])
+        expect(result.content.filter(item => item.type === "inputImage")).toHaveLength(3)
+        expect(result.content.flatMap(item => item.type === "inputAudio" ? [item.audioUrl] : []))
+            .toEqual(drawn.map(render => AudioClip.encode(render.mix, render.sampleRate)))
+    })
+    it("returns unmatched plots without audio when no take has measurable stem loudness", async () => {
+        const tool = auditionTool(createDeps({
+            buildVariation: async source => source,
+            analyze: () => ({stems: [{label: "Lead", silent: true}]})
+        }))
+        const swap = {unit: "Lead", variations: [{label: "new", notes: [{pitch: 60, position: 0, duration: 1}]}]}
+        const result = await tool.execute({swap, views: ["loudness"]})
+        expect(result.content.map(item => item.type)).toEqual(["inputText", "inputImage", "inputImage"])
+        expect(payloadOf(result)).toMatchObject({
+            swap: {note: expect.stringContaining("Stem matching is unavailable")},
+            variations: [{images: [0], imagesMatched: false}, {images: [1], imagesMatched: false}]
+        })
     })
     it("swaps one unit in copies of the project, loudness-matched, and never renders the live one changed", async () => {
         const built: Array<string> = []

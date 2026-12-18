@@ -1,16 +1,21 @@
 import {asInstanceOf, Attempt, Attempts, Class, int, isDefined, Optional, panic, UUID} from "@opendaw/lib-std"
+import {PPQN} from "@opendaw/lib-dsp"
 import {AudioSinkDeviceBox, AudioUnitBox, WclapInstrumentBox} from "@opendaw/studio-boxes"
 import {InstrumentFactories, ProjectSkeleton} from "@opendaw/studio-adapters"
 import {ApiImpl, InstrumentAudioUnit, ProjectImpl, ScriptHostProtocol, StockInstrumentKey} from "@opendaw/studio-scripting"
 import {Project, ProjectEnv} from "@opendaw/studio-core"
 import type {JsonObject, JsonValue} from "@/agent/AgentTool"
+import {InspectUnits} from "@/agent/inspect/InspectUnits"
 import type {AgentRender} from "@/agent/listen/AgentRender"
+import type {RenderSpan} from "@/agent/listen/RenderTimeline"
 import {AgentRenderer} from "@/agent/listen/AgentRenderer"
 import {AuditionSandbox} from "./AuditionSandbox"
-import {AuditionSpec, SoundSpec} from "./AuditionSpec"
+import {AuditionNote, AuditionSpec, SoundSpec} from "./AuditionSpec"
+
+export type MixPhrase = Pick<RenderSpan, "startPpqn" | "endPpqn"> & {readonly notes: ReadonlyArray<AuditionNote>}
 
 export type MixVariation =
-    | { readonly kind: "sound", readonly label: string, readonly sound: SoundSpec }
+    | { readonly kind: "sound", readonly label: string, readonly sound: SoundSpec, readonly notes: Optional<ReadonlyArray<AuditionNote>> }
     | { readonly kind: "mute", readonly label: string }
 
 export type MixSwap = { readonly unit: string, readonly variations: ReadonlyArray<MixVariation> }
@@ -18,9 +23,6 @@ export type MixSwap = { readonly unit: string, readonly variations: ReadonlyArra
 const isObject = (value: Optional<JsonValue>): value is JsonObject =>
     isDefined(value) && typeof value === "object" && !Array.isArray(value)
 
-const NotePlayers: ReadonlyArray<string> = ["Tape"]
-
-// A/B inside the real mix: each variation is the live project's copy with one unit's instrument swapped or changed
 export namespace MixVariations {
     export const MaxVariations = 3
     export const CurrentLabel = "current"
@@ -28,12 +30,9 @@ export namespace MixVariations {
     export const Schema: JsonObject = {
         type: "object",
         additionalProperties: false,
-        description: "Project only. A/B inside the real arrangement: the bars render once as they are ('current') and once per variation,"
-            + " each a copy of the project where only this unit changes, with the same stems and numbers (the unit's descriptors with"
-            + " fields ['descriptors']). 'device' swaps the instrument (stock key or browse instrument/sample id; notes, effects,"
-            + " sends and automation stay), else 'preset', 'code' and 'params' change the current one; matched on the unit's stem loudness"
-            + " (gainToMatchDb). {label, mute: true} is the removal test: the mix without the unit (any unit; its sends and sinks removed,"
-            + " sidechains it drives keep ducking), matched on mix loudness (mixGainToMatchDb), with densityDelta.",
+        description: "Renders the requested bars unchanged ('current') and in one project copy per variation."
+            + " Device replaces the instrument. Preset, code and params apply to the resulting instrument."
+            + " Notes default to the arrangement. Tape supports mute only.",
         properties: {
             unit: {type: "string", description: "Unit label as inspect lists it (an instrument unit unless every variation mutes)"},
             variations: {
@@ -42,7 +41,12 @@ export namespace MixVariations {
                     type: "object", additionalProperties: false,
                     properties: {
                         label: {type: "string"}, device: {type: "string"}, preset: {type: "string"}, code: {type: "string"},
-                        params: AuditionSpec.ShortParamsSchema, mute: {type: "boolean"}
+                        params: AuditionSpec.ShortParamsSchema,
+                        notes: {
+                            ...AuditionSpec.NotesSchema,
+                            description: "Replacement phrase, alone or with sound changes. Same note format as top-level notes. Position 0 is the range start. Position and duration must fit in the range in 16th steps."
+                        },
+                        mute: {type: "boolean", description: "Alone. Removes the unit, sends and sinks from the mix. Sidechains remain active."}
                     },
                     required: ["label"]
                 }
@@ -50,6 +54,9 @@ export namespace MixVariations {
         },
         required: ["unit", "variations"]
     }
+
+    const changesSound = ({device, preset, code, params}: SoundSpec): boolean =>
+        isDefined(device) || isDefined(preset) || isDefined(code) || params.length > 0
 
     export const parse = (value: JsonValue): Attempt<MixSwap, string> => {
         if (!isObject(value)) {return Attempts.err("'swap' must be {unit, variations}")}
@@ -70,19 +77,35 @@ export namespace MixVariations {
             if (isDefined(mute) && typeof mute !== "boolean") {return Attempts.err(`'swap.variations[${index}].mute' must be true or false`)}
             const sound = AuditionSpec.parseSound(entry, `swap.variations[${index}]`)
             if (sound.isFailure()) {return Attempts.err(sound.failureReason())}
-            const {device, preset, code, params} = sound.result()
-            const changes = isDefined(device) || isDefined(preset) || isDefined(code) || params.length > 0
+            const changes = changesSound(sound.result())
+            const hasNotes = Object.hasOwn(entry, "notes")
             if (mute === true) {
-                if (changes) {return Attempts.err(`Variation '${name}' mutes the unit; device, preset, code and params belong in a variation of their own`)}
+                if (changes || hasNotes) {return Attempts.err(`Variation '${name}' mutes the unit. Sound changes and notes belong in a variation of their own.`)}
                 parsed.push({kind: "mute", label: name})
                 continue
             }
-            if (!changes) {
-                return Attempts.err(`Variation '${name}' changes nothing: give a device, preset, code or params, or mute: true`)
+            const notes = hasNotes ? AuditionSpec.parseNotes(entry.notes) : Attempts.ok(undefined)
+            if (notes.isFailure()) {return Attempts.err(`Variation '${name}': ${notes.failureReason()}`)}
+            if (!changes && !isDefined(notes.result())) {
+                return Attempts.err(`Variation '${name}' changes nothing. Expected device, preset, code, params, notes or mute: true.`)
             }
-            parsed.push({kind: "sound", label: name, sound: sound.result()})
+            parsed.push({kind: "sound", label: name, sound: sound.result(), notes: notes.result()})
         }
         return Attempts.ok({unit: unit.trim(), variations: parsed})
+    }
+
+    export const validateRange = (swap: MixSwap, {startPpqn, endPpqn}: RenderSpan): Attempt<void, string> => {
+        const duration = endPpqn - startPpqn
+        const steps = duration / PPQN.SemiQuaver
+        for (const variation of swap.variations) {
+            if (variation.kind === "mute" || !isDefined(variation.notes)) {continue}
+            const outside = variation.notes.findIndex(note => {
+                const event = AuditionSandbox.noteEvent(note)
+                return note.position + note.duration > steps || event.position + event.duration > duration
+            })
+            if (outside >= 0) {return Attempts.err(`Variation '${variation.label}' notes[${outside}] must fit within ${steps} 16th steps from the start of the range.`)}
+        }
+        return Attempts.Ok
     }
 
     const boxOf = <T>(scripted: ProjectImpl, uuid: string, type: Class<T>): T =>
@@ -148,17 +171,37 @@ export namespace MixVariations {
         if (unit.label !== label) {unit.label = label}
     }
 
-    /** The live project's copy with the variation applied; unknown parameter paths land in `warnings` when given. */
     export const build = async (host: ScriptHostProtocol, env: ProjectEnv, source: Project, unitLabel: string,
-                                sound: SoundSpec, warnings?: Array<string>): Promise<Project> => {
-        const scripted = new ProjectImpl(host, ProjectSkeleton.decode(source.toArrayBuffer() as ArrayBuffer), "A/B")
-        const unit = scripted.findInstrumentUnit(unitLabel)
-        if (unit === null) {
-            const labels = scripted.instrumentUnits.map(entry => entry.label).join(", ")
+                                sound: SoundSpec, warnings?: Array<string>, phrase?: MixPhrase): Promise<Project> => {
+        const instruments = InspectUnits.list(source).filter(({adapter}) => adapter.isInstrument)
+        const target = InspectUnits.find(instruments, unitLabel)
+        if (target.isEmpty()) {
+            const labels = instruments.map(entry => entry.label).join(", ")
             return panic(`'${unitLabel}' is no instrument unit. Instrument units: ${labels}`)
         }
-        if (NotePlayers.includes(unit.instrument.key)) {return panic(`'${unitLabel}' plays audio regions (${unit.instrument.key}), it has no instrument to swap`)}
-        await vary(host, scripted, unit, sound, warnings)
+        const uuid = UUID.toString(target.unwrap("target").adapter.uuid)
+        return buildByUuid(host, env, source, uuid, sound, warnings, phrase)
+    }
+
+    export const buildByUuid = async (host: ScriptHostProtocol, env: ProjectEnv, source: Pick<Project, "toArrayBuffer">,
+                                      uuid: string, sound: SoundSpec, warnings?: Array<string>, phrase?: MixPhrase): Promise<Project> => {
+        const scripted = new ProjectImpl(host, ProjectSkeleton.decode(source.toArrayBuffer()), "A/B")
+        const unit = scripted.instrumentUnits.find(entry => entry.uuid === uuid)
+        if (!isDefined(unit)) {return panic(`Missing instrument unit '${uuid}' in project copy`)}
+        if (unit.instrument.key === "Tape") {return panic(`'${unit.label}' plays audio regions (Tape). Only mute is available.`)}
+        if (changesSound(sound)) {await vary(host, scripted, unit, sound, warnings)}
+        if (isDefined(phrase)) {
+            const {notes, startPpqn, endPpqn} = phrase
+            scripted.context.edit(() => {
+                for (const track of unit.noteTracks) {
+                    for (const region of track.regions) {
+                        if (region.position < endPpqn && region.complete > startPpqn) {region.mute = true}
+                    }
+                }
+                const region = unit.addNoteTrack().addRegion({position: startPpqn, duration: endPpqn - startPpqn})
+                region.addEvents(notes.map(AuditionSandbox.noteEvent))
+            })
+        }
         return AuditionSandbox.materialize(env, scripted)
     }
 

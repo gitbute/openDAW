@@ -1,5 +1,9 @@
-import {describe, expect, it} from "vitest"
+import {afterEach, describe, expect, it, vi} from "vitest"
 import {CommunityIndex, PresetDevices} from "./CommunityIndex"
+import {OpenPresetAPI} from "./OpenPresetAPI"
+import type {IndexReader} from "./IndexReader"
+
+vi.mock("@opendaw/studio-core", () => ({EffectFactories: {AudioNamed: {Delay: {}}}}))
 
 const Devices: PresetDevices = {
     isInstrument: (key: string): key is never => ["Vaporisateur", "Apparat"].includes(key),
@@ -26,6 +30,43 @@ const entry = (overrides: Record<string, unknown> = {}) => ({
     modified: 2,
     source: "https://github.com/andremichelle/opendaw-commons/tree/main/presets/Delay/flanger",
     ...overrides
+})
+
+describe("OpenPresetAPI", () => {
+    afterEach(() => {
+        vi.unstubAllGlobals()
+        vi.restoreAllMocks()
+    })
+
+    it("reports a broken stock index to each caller, keeps dev presets and retries only the failed index", async () => {
+        vi.spyOn(OpenPresetAPI, "readsDevPresets").mockReturnValue(true)
+        const fetch = vi.fn<typeof globalThis.fetch>()
+            .mockResolvedValueOnce(Response.json({version: 2, presets: []}))
+            .mockResolvedValueOnce(Response.json({version: 1, presets: [entry()]}))
+            .mockResolvedValueOnce(Response.json({version: 1, presets: []}, {status: 503}))
+            .mockResolvedValueOnce(Response.json({version: 1, presets: []}))
+        vi.stubGlobal("fetch", fetch)
+        const api = OpenPresetAPI.get()
+        const unavailable = vi.fn()
+        const reader: IndexReader = {
+            read: (source, task, fallback) => task.catch(() => {
+                unavailable(source)
+                return fallback
+            })
+        }
+        const [ui, catalogue] = await Promise.all([api.list(), api.list(reader)])
+        expect(ui).toMatchObject([{name: "Flanger"}])
+        expect(catalogue).toEqual(ui)
+        expect(unavailable).toHaveBeenCalledWith("stock presets")
+        unavailable.mockClear()
+        expect(await api.list(reader)).toEqual(ui)
+        expect(unavailable).toHaveBeenCalledWith("stock presets")
+        unavailable.mockClear()
+        expect(await api.list(reader)).toEqual(ui)
+        expect(unavailable).not.toHaveBeenCalled()
+        expect(fetch).toHaveBeenCalledTimes(4)
+        expect(fetch.mock.calls[2][0]).toContain("/community/presets/index.json")
+    })
 })
 
 describe("CommunityIndex.parsePresets", () => {

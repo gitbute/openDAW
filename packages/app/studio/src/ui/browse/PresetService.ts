@@ -126,10 +126,10 @@ export class PresetService {
     get cloudReady(): Promise<void> {return this.#cloudReady}
 
     // Merged user + cloud snapshot tagged with source.
-    presets(): ReadonlyArray<PresetEntry> {
-        const user = this.userIndex.getValue().map(meta => ({...meta, source: "user"} as PresetEntry))
-        const cloud = this.#cloudIndex.getValue().map(meta => ({...meta, source: "stock"} as PresetEntry))
-        const community = this.#communityIndex.getValue().map(meta => ({...meta, source: "community"} as PresetEntry))
+    presets(stock = this.#cloudIndex.getValue(), shared = this.#communityIndex.getValue()): ReadonlyArray<PresetEntry> {
+        const user = this.userIndex.getValue().map<PresetEntry>(meta => ({...meta, source: "user"}))
+        const cloud = stock.map<PresetEntry>(meta => ({...meta, source: "stock"}))
+        const community = shared.map<PresetEntry>(meta => ({...meta, source: "community"}))
         return [...user, ...cloud, ...community]
     }
 

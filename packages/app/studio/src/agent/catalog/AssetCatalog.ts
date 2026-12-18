@@ -4,12 +4,14 @@ import {AgentJson, JsonObject} from "@/agent/AgentTool"
 import type {PresetEntry} from "@opendaw/studio-core"
 import type {Sample} from "@opendaw/studio-adapters"
 import type {CommunityScript, CommunityScriptTarget} from "@/opendaw-api/CommunityIndex"
+import type {IndexReader} from "@/opendaw-api/IndexReader"
 import type {SampleIndex, SampleIndexEntry, SampleIndexFolder} from "@/opendaw-api/SampleIndex"
 import type {DeviceCatalog as BrowserCatalog} from "@/ui/browse/DeviceCatalog"
 import type {SpotlightCreate} from "@/ui/spotlight/SpotlightCreate"
 import {WclapIndex} from "@/opendaw-api/WclapIndex"
 import type {TubularCartridge} from "../../../../../../crates/stock-devices/device-tubular/editor/TubularCartridges"
 import {CatalogPage, CatalogPath} from "./CatalogPage"
+import {CatalogResolver} from "./CatalogResolver"
 
 export const AssetKinds = [
     "device", "instrument", "audio-effect", "midi-effect", "preset", "sample", "soundfont", "script", "wclap", "cartridge"
@@ -30,16 +32,16 @@ const SampleOrigins: ReadonlyArray<SampleOrigin> = ["stock", "community", "user"
 
 export interface AssetSources {
     devices(): ReadonlyArray<StockDevice>
-    presets(): Promise<ReadonlyArray<PresetEntry>>
+    presets(reader?: IndexReader): Promise<ReadonlyArray<PresetEntry>>
     readonly samples: {
         stock(): Promise<SampleIndex>
         community(): Promise<SampleIndex>
         user(): Promise<ReadonlyArray<Sample>>
     }
     pluginPresets(source: WclapSource): Promise<ReadonlyArray<string>>
-    soundfonts(): Promise<ReadonlyArray<BrowserCatalog.SoundfontSource>>
+    soundfonts(reader?: IndexReader): Promise<ReadonlyArray<BrowserCatalog.SoundfontSource>>
     scripts(): Promise<ReadonlyArray<CommunityScript>>
-    wclaps(): Promise<ReadonlyArray<WclapSource>>
+    wclaps(reader?: IndexReader): Promise<ReadonlyArray<WclapSource>>
     cartridges(): Promise<ReadonlyArray<TubularCartridge>>
     readonly cartridgeCount?: int
 }
@@ -58,6 +60,12 @@ export namespace AssetCatalog {
     }
 
     const tagsOf = (tags: ReadonlyArray<string> = []): JsonObject => tags.length > 0 ? {tags: tags.join(", ")} : {}
+
+    // ScriptAssetHost resolves a preset UUID to the first library entry.
+    const distinctPresets = (entries: ReadonlyArray<PresetEntry>): ReadonlyArray<PresetEntry> => {
+        const seen = new Set<string>()
+        return entries.filter(({uuid}) => !seen.has(uuid) && seen.add(uuid))
+    }
 
     const deviceOf = (entry: PresetEntry): string => {
         switch (entry.category) {
@@ -141,8 +149,29 @@ export namespace AssetCatalog {
             unavailable.push(`${label} (${AgentJson.errorMessage(result.error)})`)
             return Option.None
         }
+        const invoke = async <T>(load: Provider<Promise<T>>): Promise<T> => load()
         const read = <T>(label: string, load: Provider<Promise<T>>, seconds: int = 3): Promise<Option<T>> =>
-            report(label, Promises.timeout(Promise.resolve().then(load), TimeSpan.seconds(seconds)))
+            report(label, Promises.timeout(invoke(load), TimeSpan.seconds(seconds)))
+        const missing = new Set<IndexReader.Source>()
+        const reader: IndexReader = {
+            read: async (source, task, fallback) => {
+                const result = await Promises.tryCatch(Promises.timeout(task, TimeSpan.seconds(2)))
+                if (result.status === "resolved") {return result.value}
+                if (!missing.has(source)) {
+                    missing.add(source)
+                    unavailable.push(`${source} (${AgentJson.errorMessage(result.error)})`)
+                }
+                return fallback
+            }
+        }
+        const publishedMissing = (): boolean => missing.has("openDAW WebCLAP") || missing.has("Commons WebCLAP")
+            || missing.has("community WebCLAP")
+        const pluginsMissing = (): boolean => publishedMissing() || missing.has("local WebCLAP")
+        const readPlugins = () => read("wclap", async () => CatalogResolver.wclapsById(await sources.wclaps(reader)))
+        const presetsMissing = (): boolean => missing.has("stock presets") || missing.has("dev presets")
+            || missing.has("community presets") || missing.has("user presets")
+        const readLibrary = () => read("preset", async () => distinctPresets(await sources.presets(reader)))
+        const readFonts = () => read("soundfont", () => sources.soundfonts(reader))
         const invalidSource = (): never => {throw new Error(`Invalid source '${source}' for ${kind}`)}
         if (isDefined(device) && kind !== "preset") {throw new Error("Specify kind=preset with device")}
         if (isDefined(folder) && !(kind === "preset" && isDefined(device) || kind === "sample" && isDefined(source))) {
@@ -152,20 +181,23 @@ export namespace AssetCatalog {
             if (isDefined(source)) {throw new Error("Specify kind with source")}
             const stock = sources.devices()
             const [plugins, library, scripts, fonts] = await Promise.all([
-                read("wclap", sources.wclaps), read("preset", sources.presets),
-                read("script", sources.scripts), read("soundfont", sources.soundfonts)
+                readPlugins(), readLibrary(), read("script", sources.scripts), readFonts()
             ])
             const counts: Partial<Record<AssetKind, int>> = {cartridge: sources.cartridgeCount}
-            plugins.ifSome(entries => {
+            plugins.ifSome(index => {
+                if (pluginsMissing()) {return}
+                const entries = Array.from(index.values())
                 counts.wclap = entries.length
                 counts.device = stock.length + entries.length
                 for (const role of ["instrument", "audio-effect", "midi-effect"] as const) {
                     counts[role] = stock.filter(entry => entry.role === role).length + entries.filter(entry => entry.role === role).length
                 }
             })
-            library.ifSome(entries => {counts.preset = entries.length})
+            if (!presetsMissing()) {library.ifSome(entries => {counts.preset = entries.length})}
             scripts.ifSome(entries => {counts.script = entries.length})
-            fonts.ifSome(entries => {counts.soundfont = entries.length})
+            if (!missing.has("local soundfonts") && !missing.has("stock soundfonts")) {
+                fonts.ifSome(entries => {counts.soundfont = entries.length})
+            }
             return page(AssetKinds.map(kind => ({type: "group", kind, count: counts[kind]})))
         }
         switch (kind) {
@@ -184,16 +216,22 @@ export namespace AssetCatalog {
             }
             case "preset": {
                 if (isDefined(device) && device.startsWith("wclap:")) {
-                    const plugins = await read("wclap", sources.wclaps)
+                    const plugins = await readPlugins()
                     if (plugins.isEmpty()) {return page([])}
-                    const plugin = plugins.unwrap("wclaps").find(entry => "wclap:" + entry.wclap.info.clapId === device)
-                    if (isAbsent(plugin)) {throw new Error("Unknown WebCLAP device " + device)}
-                    if (isDefined(source) && source !== wclapOrigin(plugin)) {return invalidSource()}
+                    const plugin = plugins.unwrap("wclaps").get(device.slice("wclap:".length))
+                    if (isAbsent(plugin)) {
+                        if (pluginsMissing()) {return page([])}
+                        throw new Error("Unknown WebCLAP device " + device)
+                    }
+                    if (isDefined(source) && source !== wclapOrigin(plugin)) {
+                        if (source === "webclap" && publishedMissing()) {return page([])}
+                        return invalidSource()
+                    }
                     const names = await read(device, () => sources.pluginPresets(plugin), 40)
                     return page(names.mapOr(entries => bank(entries, device, folder), Arrays.empty()))
                 }
                 if (source === "webclap") {return invalidSource()}
-                const library = await read("preset", sources.presets)
+                const library = await readLibrary()
                 return page(library.mapOr(entries => presets(entries, request), Arrays.empty()))
             }
             case "script": {
@@ -214,12 +252,14 @@ export namespace AssetCatalog {
             }
             case "soundfont": {
                 if (source === "community" || source === "webclap") {return invalidSource()}
-                const fonts = await read("soundfont", sources.soundfonts)
+                const fonts = await readFonts()
                 if (fonts.isEmpty()) {return page([])}
                 const entries = fonts.unwrap("soundfonts")
                 if (isAbsent(source)) {
                     return page((["stock", "user"] as const).map(source => ({
-                        type: "group", source, count: entries.filter(font => fontOrigin(font) === source).length
+                        type: "group", source,
+                        count: missing.has(source === "stock" ? "stock soundfonts" : "local soundfonts")
+                            ? undefined : entries.filter(font => fontOrigin(font) === source).length
                     })))
                 }
                 return page(entries.filter(font => fontOrigin(font) === source).map(({soundfont: {uuid, name, size}}) => ({
@@ -237,16 +277,17 @@ export namespace AssetCatalog {
                         ...(kind === "device" ? {role} : {})
                     })))
                 }
-                const plugins = (await read("wclap", sources.wclaps))
-                    .map<ReadonlyArray<WclapSource>>(entries => entries.filter(entry =>
+                const plugins = (await readPlugins())
+                    .map<ReadonlyArray<WclapSource>>(index => Array.from(index.values()).filter(entry =>
                         kind === "wclap" || kind === "device" || entry.role === kind))
                 if (isAbsent(source)) {
                     return page([
                         ...(kind === "wclap" ? [] : [{type: "group" as const, source: "stock" as const, count: stock.length}]),
                         ...(["webclap", "user"] as const).map(source => ({
                             type: "group" as const, source,
-                            count: plugins.map(entries => entries.filter(plugin => wclapOrigin(plugin) === source).length)
-                                .unwrapOrUndefined()
+                            count: (source === "webclap" ? publishedMissing() : missing.has("local WebCLAP"))
+                                ? undefined : plugins.map(entries => entries.filter(plugin =>
+                                    wclapOrigin(plugin) === source).length).unwrapOrUndefined()
                         }))
                     ])
                 }

@@ -34,7 +34,7 @@ describe("DeviceLoad", () => {
             {uuid: "arp", processSeconds: 0.05, worstQuantumSeconds: blockSeconds * 1.5, overBudgetQuanta: 10}
         ]), identify)
         const warnings = DeviceLoad.warnings(loads)
-        expect(warnings[0]).toBe("Sky Chords (Apparat) uses ~140% of the real-time budget: live playback will glitch and drop out. Optimise the script (real-time budget rules).")
+        expect(warnings[0]).toBe("Sky Chords (Apparat) uses ~140% of the real-time budget: live playback will glitch and drop out.")
         expect(warnings[1]).toContain("Growl (Werkstatt) on 'Bass' uses ~60% of the real-time budget on its own")
         expect(warnings[2]).toContain("Spielwerk on 'Keys' overruns a whole block in 2.8% of blocks (worst ~150% of a block)")
         expect(warnings[3]).toContain("Script devices together use ~205% of the real-time budget")

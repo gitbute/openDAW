@@ -1,11 +1,12 @@
 import {
-    asDefined, isDefined, Lazy, panic, Procedure, tryCatch, unitValue, UUID
+    Arrays, asDefined, isDefined, Lazy, panic, Procedure, Provider, unitValue, UUID
 } from "@opendaw/lib-std"
 import {network, Promises} from "@opendaw/lib-runtime"
 import {Browser} from "@opendaw/lib-dom"
 import {InstrumentFactories} from "@opendaw/studio-adapters"
 import {EffectFactories, PresetMeta} from "@opendaw/studio-core"
 import {OpenDAWHeaders} from "./OpenDAWHeaders"
+import {IndexReader} from "./IndexReader"
 import {OpenDAWHosts} from "./OpenDAWHosts"
 import {CommunityIndex, PresetDevices} from "./CommunityIndex"
 
@@ -25,32 +26,26 @@ export class OpenPresetAPI {
     static readsDevPresets(): boolean {return Browser.isLocalHost() || location.origin.includes("dev.opendaw.studio")}
 
     readonly #files: Map<string, string>
+    readonly #groups: ReadonlyMap<string, Provider<Promise<ReadonlyArray<PresetMeta>>>>
 
-    private constructor() {this.#files = new Map()}
-
-    @Lazy
-    async list(): Promise<ReadonlyArray<PresetMeta>> {
+    private constructor() {
+        this.#files = new Map()
         const groups = OpenPresetAPI.readsDevPresets() ? ["presets", "dev/presets"] : ["presets"]
-        const lists = await Promise.all(groups.map(group => this.#listGroup(group)))
-        const presets = lists.flat()
-        console.info(`OpenPresetAPI.list loaded ${presets.length} stock preset(s)`)
-        return presets
+        this.#groups = new Map(groups.map(group => [group, Promises.memoizeAsync(() => this.#listGroup(group))]))
+    }
+
+    async list(reader: IndexReader = IndexReader.Optional): Promise<ReadonlyArray<PresetMeta>> {
+        const lists = await Promise.all(Array.from(this.#groups, ([group, load]) =>
+            reader.read(group === "presets" ? "stock presets" : "dev presets", load(), Arrays.empty())))
+        return lists.flat()
     }
 
     async #listGroup(group: string): Promise<ReadonlyArray<PresetMeta>> {
         const url = `${OpenPresetAPI.FileRoot}/${group}/index.json?t=${Date.now()}`
-        const result = await Promises.tryCatch(Promises.retry(() =>
-            network.defaultFetch(url, OpenDAWHeaders).then(response => response.json())))
-        if (result.status === "rejected") {
-            console.warn("OpenPresetAPI.list fetch failed", url, result.error)
-            return []
-        }
-        const parsed = tryCatch(() => CommunityIndex.parsePresets(result.value))
-        if (parsed.status === "failure") {
-            console.warn("OpenPresetAPI.list unexpected payload", url, parsed.error)
-            return []
-        }
-        return parsed.value.flatMap(entry => CommunityIndex.toPresetMeta(entry, Devices).match({
+        const response = await Promises.retry(() => network.defaultFetch(url, OpenDAWHeaders))
+        if (!response.ok) {return panic(`${response.status} ${response.statusText}`)}
+        const entries = CommunityIndex.parsePresets(await response.json())
+        return entries.flatMap(entry => CommunityIndex.toPresetMeta(entry, Devices).match({
             none: () => [],
             some: meta => {
                 this.#files.set(entry.uuid, `${group}/${entry.url}`)
@@ -62,9 +57,10 @@ export class OpenPresetAPI {
     async load(uuid: UUID.Bytes,
                progress?: Procedure<unitValue>,
                signal?: AbortSignal): Promise<ArrayBuffer> {
-        await this.list()
-        const file = this.#files.get(UUID.toString(uuid))
-        if (!isDefined(file)) {return panic(`Unknown stock preset ${UUID.toString(uuid)}`)}
+        const id = UUID.toString(uuid)
+        if (!this.#files.has(id)) {await this.list()}
+        const file = this.#files.get(id)
+        if (!isDefined(file)) {return panic(`Unknown stock preset ${id}`)}
         const url = `${OpenPresetAPI.FileRoot}/${file}`
         // Cancellable fetches skip the auto-retry: a user-cancelled download
         // must not silently retry after the dialog has already closed.
@@ -72,7 +68,7 @@ export class OpenPresetAPI {
             ? await network.limitFetch(url, {...OpenDAWHeaders, signal})
             : await Promises.retry(() => network.limitFetch(url, OpenDAWHeaders))
         if (!response.ok) {
-            return panic(`Failed to fetch preset ${UUID.toString(uuid)}: ${response.status} ${response.statusText}`)
+            return panic(`Failed to fetch preset ${id}: ${response.status} ${response.statusText}`)
         }
         if (!isDefined(progress)) {return response.arrayBuffer()}
         const total = parseInt(response.headers.get("Content-Length") ?? "0")

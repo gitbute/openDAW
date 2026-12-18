@@ -14,6 +14,7 @@ import {ListenFocus} from "./ListenFocus"
 import {ListenFields} from "./ListenFields"
 import {ReferenceAudio, ReferenceCompare} from "@/agent/analysis/ReferenceCompare"
 import type {SoundSpec} from "@/agent/audition/AuditionSpec"
+import type {MixPhrase} from "@/agent/audition/MixVariations"
 import {ListenTool, ListenArguments, ProjectListen} from "./ListenTool"
 import {MixAudition} from "./MixAudition"
 
@@ -28,7 +29,7 @@ export namespace AudioTools {
         readonly views?: ReadonlyArray<ListenView>
         readonly stemCount?: (project: Project) => int
         readonly loadReference?: (uuid: string) => Promise<ReferenceAudio>
-        readonly buildVariation?: (source: Project, unit: string, sound: SoundSpec, warnings: Array<string>) => Promise<Project>
+        readonly buildVariation?: (source: Project, unit: string, sound: SoundSpec, warnings: Array<string>, phrase?: MixPhrase) => Promise<Project>
         readonly buildMuted?: (source: Project, unit: string) => Project
     }
 
@@ -73,21 +74,21 @@ export namespace AudioTools {
             const {bars, musicalFrames} = planned.value
             const count = ListenTool.barCount(bars)
             if (count > ListenTool.MaxBars) {
-                return AgentToolResult.failure(`Requested ${count} bars (${bars.from}-${bars.to}); analyze renders at most ${ListenTool.MaxBars} bars per call. Pass a smaller 'bars' range.`)
+                return AgentToolResult.failure(`Requested ${count} bars (${bars.from}-${bars.to}); analyze renders at most ${ListenTool.MaxBars} bars per call.`)
             }
             const seconds = musicalFrames / AgentRenderer.DefaultSampleRate
             if (seconds > ListenTool.MaxSeconds) {
-                return AgentToolResult.failure(`Bars ${bars.from}-${bars.to} last ${Math.round(seconds)} s; analyze is capped at ${ListenTool.MaxSeconds} s per call. Pass fewer bars.`)
+                return AgentToolResult.failure(`Bars ${bars.from}-${bars.to} last ${Math.round(seconds)} s; analyze is capped at ${ListenTool.MaxSeconds} s per call.`)
             }
             const stemTotal = stems === "all" || !isDefined(stems) ? stemCount(source) : stems === "none" ? 0 : stems.length
             const withinBudget = stemTotal * seconds <= ListenTool.StemBudgetSeconds
             if (isDefined(stems) && stems !== "none" && !withinBudget) {
-                return AgentToolResult.failure(`${stemTotal} stems x ${Math.round(seconds)} s exceeds the stem budget of ${ListenTool.StemBudgetSeconds} stem-seconds. Pass fewer bars or fewer stem labels.`)
+                return AgentToolResult.failure(`${stemTotal} stems x ${Math.round(seconds)} s exceeds the stem budget of ${ListenTool.StemBudgetSeconds} stem-seconds.`)
             }
             const mixOnly = isDefined(fields) && fields.every(field => ["loudness", "spectrum", "stereo", "reference"].includes(field))
             const effectiveStems: StemRequest = stems ?? (mixOnly && viewStems.length === 0 && viewKeys.length === 0 ? "none" : (withinBudget ? "all" : viewStems.length > 0 ? viewStems : "none"))
             const budgetNote = !mixOnly && !isDefined(stems) && !withinBudget
-                ? [`Stems skipped: ${stemTotal} stems x ${Math.round(seconds)} s exceeds ${ListenTool.StemBudgetSeconds} stem-seconds; pass fewer bars or a list of stem labels.`] : []
+                ? [`Stems skipped: ${stemTotal} stems x ${Math.round(seconds)} s exceeds ${ListenTool.StemBudgetSeconds} stem-seconds.`] : []
             const dynamics = !isDefined(fields) || fields.includes("dynamics") || fields.includes("diagnosis")
             progress?.("render")
             const rendered = await Promises.tryCatch(render(source, {bars, stems: effectiveStems, dynamics}, signal))
@@ -106,7 +107,7 @@ export namespace AudioTools {
             const wantsDescriptors = fields?.includes("descriptors") ?? (isDefined(window) || Array.isArray(stems))
             const describe = wantsDescriptors && describedSeconds <= ListenTool.DescribeBudgetSeconds
             const describeNote = wantsDescriptors && !describe
-                ? [`Sound descriptors skipped: ${Math.round(describedSeconds)} stem-seconds exceed ${ListenTool.DescribeBudgetSeconds}; list fewer stems or bars, or focus on a shorter window.`] : []
+                ? [`Sound descriptors skipped: ${Math.round(describedSeconds)} stem-seconds exceed ${ListenTool.DescribeBudgetSeconds}.`] : []
             const analysed = tryCatch(() => analyze(result, window, describe, {detail, perNoteChannel: noteChannel, relate}))
             if (analysed.status === "failure") {return AgentToolResult.failure("Analysis failed: " + ListenTool.describeError(analysed.error))}
             const notes: Array<string> = [...budgetNote, ...describeNote]
@@ -115,13 +116,13 @@ export namespace AudioTools {
             if (isDefined(compared) && compared.isFailure()) {notes.push(compared.failureReason())}
             const density = analysed.value.density
             const partial: JsonObject = Array.isArray(effectiveStems) && AgentJson.isJsonObject(density) && !isDefined(density.note)
-                ? {density: {...density, note: "over the rendered stems only; omit 'stems' for all"}} : {}
+                ? {density: {...density, note: "over the rendered stems only"}} : {}
             const analysis = {...analysed.value, ...partial, ...(isDefined(compared) && compared.isSuccess() ? {reference: compared.result()} : {})}
             const images: Array<string> = []
             const renderedViews: Array<string> = []
             const requested = viewsOf(viewKeys)
             if (requested.length > 0 && !supportsImages()) {
-                notes.push("The current model does not accept images; views were skipped.")
+                notes.push("Views skipped because image output is unavailable.")
             } else if (requested.length > 0) {
                 const zoomed = isDefined(window) ? AgentRender.crop(result, window) : result
                 const single = requested.filter(view => view.multiChannel !== true)
@@ -182,13 +183,12 @@ export namespace AudioTools {
         return {
             name, inputSchema,
             description: audition
-                ? "Compare labeled variations on the same notes, then swap finalists into a copy of the mix. Pass browse ids as device. Use hear=true for matched clips. Views are optional. No edits."
-                : "Check balance and masking before delivery. Pass stems and fields, request spectrogram and stereo views, or relate kick and bass with overlay. Inspect image(block) and also hear the mix.",
-            ...(audition ? {requiresFor: {hear: ["audio"] as const}} : {}),
+                ? "Compares isolated sounds or previews instrument, note and mute changes in project copies. Returns measurements, optional plots and optional loudness-matched clips. No edits."
+                : `Measures the project mix and stems, with optional plots and reference comparison. Up to ${ListenTool.MaxBars} bars and ${ListenTool.MaxSeconds} s. No audio or edits.`,
             resource: args => ListenTool.usesSound(args) ? "sandbox" : "project",
             execute: async (args, signal, _committed, progress): Promise<AgentToolResult> => {
                 if (audition && !isDefined(args.sound) && !isDefined(args.variations) && !isDefined(args.swap)) {
-                    return AgentToolResult.failure("Specify sound, variations or swap. Use analyze for the project.")
+                    return AgentToolResult.failure("Audition requires 'sound', top-level 'variations' or 'swap'.")
                 }
                 const properties = inputSchema.properties
                 const unknown = Object.keys(args).find(key => !AgentJson.isJsonObject(properties) || !Object.hasOwn(properties, key))

@@ -1,5 +1,6 @@
 import {Errors, Lazy, Option, Progress} from "@opendaw/lib-std"
 import {CommunityAPI} from "./CommunityAPI"
+import type {IndexReader} from "./IndexReader"
 import {OpenWclapAPI} from "./OpenWclapAPI"
 import {WclapIndex, WclapIndexEntry, WclapIndexFolder} from "./WclapIndex"
 
@@ -13,17 +14,17 @@ export class WclapCatalog {
 
     private constructor() {}
 
-    async trees(): Promise<{ cloud: WclapIndex, community: WclapIndex }> {
-        const [cloud, community] = await Promise.all([OpenWclapAPI.get().tree(), CommunityAPI.get().wclaps()])
+    async trees(reader?: IndexReader): Promise<{ cloud: WclapIndex, community: WclapIndex }> {
+        const [cloud, community] = await Promise.all([OpenWclapAPI.get().tree(reader), CommunityAPI.get().wclaps(reader)])
         return {cloud, community: {...community, folders: community.folders.filter(hasContent)}}
     }
 
-    async tree(): Promise<WclapIndex> {
-        const {cloud, community} = await this.trees()
+    async tree(reader?: IndexReader): Promise<WclapIndex> {
+        const {cloud, community} = await this.trees(reader)
         return {version: 1, folders: [...cloud.folders, ...community.folders]}
     }
 
-    async all(): Promise<ReadonlyArray<WclapIndexEntry>> {return WclapIndex.flatten(await this.tree())}
+    async all(reader?: IndexReader): Promise<ReadonlyArray<WclapIndexEntry>> {return WclapIndex.flatten(await this.tree(reader))}
 
     async find(uuid: string): Promise<Option<WclapIndexEntry>> {
         return Option.wrap((await this.all()).find(entry => entry.uuid === uuid))

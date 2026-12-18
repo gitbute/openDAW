@@ -13,22 +13,7 @@ import {AgentRoom} from "@/agent/AgentRoom"
 
 // our toolset for an outside agent over upstream's MCP relay
 export class AgentMcp {
-    static readonly HearsOnly = "GPT-6.3 Astra supports audio. Forward audio blocks with audio(block) in Codex. Other clients need audio input."
-
     static failure(text: string): AgentMcp.Result {return {content: [{type: "inputText", text}], isError: true}}
-
-    static #describe(tool: AgentTool): AgentMcp.Tool {
-        const hears = tool.requires?.includes("audio") ?? false
-        const options = Object.entries(tool.requiresFor ?? {})
-            .flatMap(([property, inputs]) => inputs.includes("audio") ? [`'${property}'`] : [])
-        const note = hears ? ` ${AgentMcp.HearsOnly}`
-            : options.length > 0 ? ` The ${options.join(", ")} option: ${AgentMcp.HearsOnly}` : ""
-        return {
-            name: tool.name,
-            description: `${tool.description}${note}`,
-            inputSchema: tool.inputSchema
-        }
-    }
 
     readonly #service: StudioService
 
@@ -41,7 +26,7 @@ export class AgentMcp {
 
     async agent(): Promise<AgentMcp.Agent> {
         const instructions = await AgentToolboxes.developerInstructions()
-        const tools = this.#tools().map(tool => AgentMcp.#describe(tool))
+        const tools = this.#tools().map(({name, description, inputSchema}) => ({name, description, inputSchema}))
         return {instructions: this.#service.chatService.nonEmpty()
             ? `${instructions}\n${AgentRoom.Instructions}` : instructions, tools}
     }

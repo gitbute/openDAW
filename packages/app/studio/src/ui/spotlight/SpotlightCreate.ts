@@ -10,6 +10,7 @@ import {
 import {AudioUnitInsertion, EffectFactories, EffectFactory, PresetEntry, Project, WclapBoxes, WclapStates, WclapStorage} from "@opendaw/studio-core"
 import type {StudioService} from "@/service/StudioService"
 import {CommunityAPI} from "@/opendaw-api/CommunityAPI"
+import {IndexReader} from "@/opendaw-api/IndexReader"
 import {CommunityScript, CommunityScriptTarget} from "@/opendaw-api/CommunityIndex"
 import {WclapCatalog} from "@/opendaw-api/WclapCatalog"
 import {WclapIndex} from "@/opendaw-api/WclapIndex"
@@ -132,10 +133,10 @@ export namespace SpotlightCreate {
         }
     }
 
-    export const wclaps = async (): Promise<ReadonlyArray<Wclap>> => {
+    export const wclaps = async (reader: IndexReader = IndexReader.Optional): Promise<ReadonlyArray<Wclap>> => {
         const [published, stored] = await Promise.all([
-            WclapCatalog.get().all().catch(() => []),
-            WclapDescriber.stored().catch(() => [])
+            reader.read("openDAW WebCLAP", WclapCatalog.get().all(reader), []),
+            reader.read("local WebCLAP", WclapDescriber.stored(reader), [])
         ])
         const cloud = published.flatMap(WclapIndex.devices)
         const cloudIds = new Set(published.map(({uuid}) => uuid))

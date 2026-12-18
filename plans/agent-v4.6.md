@@ -54,3 +54,11 @@ For optional phrase comparison, add `swap.variations[].notes` in sixteenth steps
 5. **Independent review** — Check the combined diff for stale guidance, dead code, hidden downloads, pagination gaps, lost media and live edits. Record checks and limitations here.
 
 Compare LARYNX and the new take in random order at matched loudness on full-band stereo playback. Gather unprompted impressions first, then revisit congestion, bass weight versus attack and high-end definition. Keep those observations out of producer prompts. LARYNX received three selected Apple Music previews, so reference access also changed. Report human judgments only when received.
+
+## Verification
+
+Before the review fixes, two fresh Playwright sessions exposed the same eight tools and solo instructions. The smoke test traversed 111 distinct Surge XT Plucks over six pages and auditioned and loaded `Plucks/80s Gliss` verbatim. A separate Astra High producer made KÔRA in 40 successful studio calls. Seven studio audio clips reached the client. The producer reported listening to four public previews. Their URLs worked, but delivery to the model could not be verified. It used 14 Apparat instruments and never called browse or audition. The saved project reopened and rendered all 32 bars without silence or warnings.
+
+Independent review led to fixes for partial index failures, retrying cartridge downloads, duplicate plugin and preset identities, duplicate unit labels and unmatched previews of silent passages. Missing sources now accompany the available results. A failure that underlying storage reports as an empty directory remains indistinguishable from an empty library.
+
+After integration both package type checks passed. Two earlier suites timed out at full concurrency. With six workers and a 20-second timeout, 1,050 studio tests passed and 53 were skipped. All 237 stock plugin tests, 15 relay tests and 2,044 Rust tests passed. The music test was not repeated after the review fixes.

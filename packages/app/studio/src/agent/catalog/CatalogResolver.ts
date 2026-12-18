@@ -1,4 +1,4 @@
-import {isDefined, Option, panic} from "@opendaw/lib-std"
+import {isAbsent, isDefined, Option, panic} from "@opendaw/lib-std"
 import type {ScriptAddition, ScriptPreset} from "@opendaw/studio-scripting"
 import type {CommunityScript} from "@/opendaw-api/CommunityIndex"
 import type {DeviceCatalog as BrowserCatalog} from "@/ui/browse/DeviceCatalog"
@@ -19,8 +19,21 @@ const ScriptDevices = {apparat: "Apparat", werkstatt: "Werkstatt", spielwerk: "S
 
 // resolves the catalogue ids browse hands out into what openDAW.add needs inside the script worker
 export namespace CatalogResolver {
+    // Published order is authoritative. Local directory order can change between scans.
+    export const wclapsById = (entries: ReadonlyArray<WclapSource>): ReadonlyMap<string, WclapSource> => {
+        const byId = new Map<string, WclapSource>()
+        for (const entry of entries) {
+            const {id, local, info: {clapId}} = entry.wclap
+            const previous = byId.get(clapId)
+            if (isAbsent(previous) || (previous.wclap.local && (!local || id < previous.wclap.id))) {
+                byId.set(clapId, entry)
+            }
+        }
+        return byId
+    }
+
     export const findWclap = async (sources: Pick<ResolverSources, "wclaps">, clapId: string): Promise<Option<WclapSource>> =>
-        Option.wrap((await sources.wclaps()).find(({wclap}) => wclap.info.clapId === clapId))
+        Option.wrap(wclapsById(await sources.wclaps()).get(clapId))
 
     export const findScript = async (sources: Pick<ResolverSources, "scripts">, slug: string): Promise<Option<CommunityScript>> =>
         Option.wrap((await sources.scripts()).find(script => script.slug === slug || script.uuid === slug))

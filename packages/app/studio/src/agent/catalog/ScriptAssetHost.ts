@@ -1,6 +1,10 @@
-import {int, isDefined, Option, panic} from "@opendaw/lib-std"
+import {Arrays, int, isDefined, Option, panic} from "@opendaw/lib-std"
 import {PresetEntry, PresetStorage} from "@opendaw/studio-core"
 import {ScriptAddition, ScriptHostProtocol, ScriptPreset} from "@opendaw/studio-scripting"
+import {CommunityConnection} from "@/community/CommunityConnection"
+import {CommunityPresetAPI} from "@/community/CommunityPresetAPI"
+import {IndexReader} from "@/opendaw-api/IndexReader"
+import {OpenPresetAPI} from "@/opendaw-api/OpenPresetAPI"
 import type {StudioService} from "@/service/StudioService"
 import {PresetApplication} from "@/ui/browse/PresetApplication"
 import {TubularCartridge, TubularCartridges} from "../../../../../../crates/stock-devices/device-tubular/editor/TubularCartridges"
@@ -11,9 +15,17 @@ import {WclapInspection} from "./WclapInspection"
 export type ScriptAssetProtocol = Pick<ScriptHostProtocol, "fetchPreset" | "fetchTubularVoice" | "fetchAddition" | "queryWclap">
 
 export namespace ScriptAssetHost {
-    export const presetEntries = async (service: StudioService): Promise<ReadonlyArray<PresetEntry>> => {
-        await Promise.all([service.presets.cloudReady, PresetStorage.readIndex()])
-        return service.presets.presets()
+    export const presetEntries = async (service: StudioService, reader: IndexReader = IndexReader.Optional): Promise<ReadonlyArray<PresetEntry>> => {
+        const connection = CommunityConnection.current.unwrapOrNull()
+        const [stock, community] = await Promise.all([
+            OpenPresetAPI.get().list(reader),
+            reader.read("community presets", CommunityPresetAPI.get().index(connection), Arrays.empty()),
+            reader.read("user presets", PresetStorage.readIndex(), Arrays.empty())
+        ])
+        if (CommunityPresetAPI.keyOf(connection) !== CommunityPresetAPI.keyOf(CommunityConnection.current.unwrapOrNull())) {
+            return panic("Community connection changed while listing presets. Retry the request.")
+        }
+        return service.presets.presets(stock, community)
     }
 
     export const findCartridge = (cartridges: ReadonlyArray<TubularCartridge>, name: string): Option<TubularCartridge> => {

@@ -208,7 +208,7 @@ export namespace AgentRenderer {
             warnings.push(`Live project has muted units: ${muted.join(", ")}. They are silent in this mix and in their stems.`)
         }
         if (soloed.length > 0) {
-            warnings.push(`Live project has soloed units: ${soloed.join(", ")}. All other units are silent in this mix and in their stems (buses fed by a soloed unit stay audible); unsolo before judging the mix.`)
+            warnings.push(`Live project has soloed units: ${soloed.join(", ")}. All other units are silent in this mix and in their stems (buses fed by a soloed unit stay audible).`)
         }
         return {
             sampleRate, mix, stems, bars,

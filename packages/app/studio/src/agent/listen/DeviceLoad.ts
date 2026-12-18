@@ -68,16 +68,16 @@ export namespace DeviceLoad {
         loads.forEach(entry => {
             const {loadPercent, worstBlockPercent, overBudgetBlocksPercent} = entry
             if (loadPercent >= OverloadPercent) {
-                result.push(`${name(entry)} uses ${percent(loadPercent)} of the real-time budget: live playback will glitch and drop out. Optimise the script (real-time budget rules).`)
+                result.push(`${name(entry)} uses ${percent(loadPercent)} of the real-time budget: live playback will glitch and drop out.`)
             } else if (loadPercent >= HeavyPercent) {
-                result.push(`${name(entry)} uses ${percent(loadPercent)} of the real-time budget on its own: live playback is at risk with the rest of the project. Optimise the script (real-time budget rules).`)
+                result.push(`${name(entry)} uses ${percent(loadPercent)} of the real-time budget on its own: live playback is at risk with the rest of the project.`)
             } else if (overBudgetBlocksPercent >= SpikeBlocksPercent) {
-                result.push(`${name(entry)} overruns a whole block in ${overBudgetBlocksPercent.toFixed(1)}% of blocks (worst ${percent(worstBlockPercent)} of a block): expect crackles on busy passages. Spread per-note setup and coefficient work across blocks.`)
+                result.push(`${name(entry)} overruns a whole block in ${overBudgetBlocksPercent.toFixed(1)}% of blocks (worst ${percent(worstBlockPercent)} of a block). Busy passages may crackle.`)
             }
         })
         const total = totalPercent(loads)
         if (loads.length > 1 && total >= TotalRiskPercent) {
-            result.push(`Script devices together use ${percent(total)} of the real-time budget: live playback will likely glitch. Optimise the heaviest scripts first.`)
+            result.push(`Script devices together use ${percent(total)} of the real-time budget: live playback will likely glitch.`)
         }
         return result
     }

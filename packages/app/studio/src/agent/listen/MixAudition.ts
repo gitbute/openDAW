@@ -7,7 +7,7 @@ import {AgentRender, StemRequest} from "./AgentRender"
 import {AgentRenderer} from "./AgentRenderer"
 import {ListenFields} from "./ListenFields"
 import {AudioClip} from "./AudioClip"
-import {MixSwap, MixVariation, MixVariations} from "@/agent/audition/MixVariations"
+import {MixPhrase, MixSwap, MixVariation, MixVariations} from "@/agent/audition/MixVariations"
 import {MixDensity} from "@/agent/analysis/MixDensity"
 import type {SoundSpec} from "@/agent/audition/AuditionSpec"
 import {ListenTool, ProjectListen} from "./ListenTool"
@@ -17,8 +17,8 @@ export namespace MixAudition {
     export const create = (deps: AudioTools.Prepared, {buildVariation: variationBuilder, buildMuted: muteBuilder}: AudioTools.Dependencies) => {
         const {project, analyze, supportsImages, sandbox, render, resolveSpan, viewsOf, stemCount} = deps
         const buildVariation = variationBuilder ?? (isDefined(sandbox)
-            ? (source: Project, unit: string, sound: SoundSpec, warnings: Array<string>) =>
-                MixVariations.build(sandbox.host, sandbox.env(), source, unit, sound, warnings)
+            ? (source: Project, unit: string, sound: SoundSpec, warnings: Array<string>, phrase?: MixPhrase) =>
+                MixVariations.build(sandbox.host, sandbox.env(), source, unit, sound, warnings, phrase)
             : undefined)
         const buildMuted = muteBuilder ?? MixVariations.buildMuted
         return async (swap: MixSwap, {bars: requestedBars, stems: listedStems, viewOf, relate, band, fields}: ProjectListen,
@@ -28,14 +28,16 @@ export namespace MixAudition {
             const source = project()
             const planned = tryCatch(() => resolveSpan(source, requestedBars))
             if (planned.status === "failure") {return AgentToolResult.failure(ListenTool.describeError(planned.error))}
-            const {bars, musicalFrames} = planned.value
+            const range = MixVariations.validateRange(swap, planned.value)
+            if (range.isFailure()) {return AgentToolResult.failure(range.failureReason())}
+            const {bars, musicalFrames, startPpqn, endPpqn} = planned.value
             const seconds = musicalFrames / AgentRenderer.DefaultSampleRate
             const renders = swap.variations.length + 1
             if (MixVariations.renderSeconds(swap.variations.length, seconds) > ListenTool.SwapBudgetSeconds) {
-                return AgentToolResult.failure(`${renders} renders x ${Math.round(seconds)} s exceed ${ListenTool.SwapBudgetSeconds} s for 'swap'; pass fewer bars (the drop, 8-16 bars) or fewer variations.`)
+                return AgentToolResult.failure(`${renders} renders x ${Math.round(seconds)} s exceed ${ListenTool.SwapBudgetSeconds} s for 'swap'.`)
             }
             if (hear && renders * seconds > ListenTool.HearSeconds) {
-                return AgentToolResult.failure(`${renders} clips x ${Math.round(seconds)} s exceed ${ListenTool.HearSeconds} s of audio for 'hear'; pass fewer bars (4-8 bars of the part in question) or fewer variations.`)
+                return AgentToolResult.failure(`${renders} clips x ${Math.round(seconds)} s exceed ${ListenTool.HearSeconds} s of audio for 'hear'.`)
             }
             const focusStems = [swap.unit, ...viewStems].filter((label, index, array) => array.indexOf(label) === index)
             const stems: StemRequest = Array.isArray(listedStems) ? [...listedStems, ...focusStems.filter(label => !listedStems.includes(label))]
@@ -49,7 +51,8 @@ export namespace MixAudition {
             }
             const buildOf = (variation: MixVariation, setup: Array<string>): Promise<Project> => variation.kind === "mute"
                 ? Promise.resolve().then(() => buildMuted(source, swap.unit))
-                : isDefined(buildVariation) ? buildVariation(source, swap.unit, variation.sound, setup)
+                : isDefined(buildVariation) ? buildVariation(source, swap.unit, variation.sound, setup,
+                    isDefined(variation.notes) ? {notes: variation.notes, startPpqn, endPpqn} : undefined)
                     : Promise.reject(new Error("'swap' is not available here"))
             const rendered: Array<Rendered> = []
             for (const variation of variations) {
@@ -79,7 +82,7 @@ export namespace MixAudition {
                 || (Array.isArray(listedStems) && listedStems.some(label => label.toLowerCase() === unitLower))
             const describe = wantsDescriptors && renders * seconds <= ListenTool.DescribeBudgetSeconds
             if (wantsDescriptors && !describe) {
-                notes.push(`Descriptors skipped: ${renders} renders x ${Math.round(seconds)} s exceed ${ListenTool.DescribeBudgetSeconds} stem-seconds; pass fewer bars.`)
+                notes.push(`Descriptors skipped: ${renders} renders x ${Math.round(seconds)} s exceed ${ListenTool.DescribeBudgetSeconds} stem-seconds.`)
             }
             const measured = rendered.map(entry => {
                 if (!isDefined(entry.render)) {return {...entry, analysis: undefined, sound: undefined}}
@@ -100,21 +103,27 @@ export namespace MixAudition {
             const unitStemOf = (analysis: Optional<JsonObject>): Optional<JsonObject> => (Array.isArray(analysis?.stems) ? analysis.stems : [])
                 .find((stem): stem is JsonObject => AgentJson.isJsonObject(stem) && typeof stem.label === "string" && stem.label.toLowerCase() === unitLower)
             const unitLufsOf = (analysis: Optional<JsonObject>): Optional<number> => finite(unitStemOf(analysis)?.lufs)
-            // the unit's own stem, matched to its loudness in 'current' (the mix stays as rendered)
-            const reference = unitLufsOf(measured.find(entry => entry.label === MixVariations.CurrentLabel)?.analysis)
-                ?? measured.reduce<Optional<number>>((min, {analysis}) => {
-                    const lufs = unitLufsOf(analysis)
-                    return isDefined(lufs) && (!isDefined(min) || lufs < min) ? lufs : min
-                }, undefined)
+            const currentAnalysis = measured.find(entry => entry.label === MixVariations.CurrentLabel)?.analysis
+            const original = unitLufsOf(currentAnalysis)
+            const reference = original ?? measured.reduce<Optional<number>>((min, {analysis, muted}) => {
+                if (muted) {return min}
+                const lufs = unitLufsOf(analysis)
+                return isDefined(lufs) && (!isDefined(min) || lufs < min) ? lufs : min
+            }, undefined)
+            const matching = isDefined(original)
+                ? `gainToMatchDb matches the '${swap.unit}' stem to its original loudness.`
+                : isDefined(reference)
+                    ? `The original stem has no loudness reading. gainToMatchDb matches audible variations to the quietest stem (${reference} LUFS).`
+                    : `No loudness reading for '${swap.unit}' in any variation. Stem matching is unavailable.`
             const pickKeys = (value: Optional<JsonValue>, keys: ReadonlyArray<string>): Optional<JsonObject> =>
                 AgentJson.isJsonObject(value) ? Object.fromEntries(Object.entries(value).filter(([key]) => keys.includes(key))) : undefined
-            const currentAnalysis = measured.find(entry => entry.label === MixVariations.CurrentLabel)?.analysis
             const currentMixLufs = finite(AgentJson.isJsonObject(currentAnalysis?.mix) ? currentAnalysis.mix.lufs : undefined)
             const currentSeconds = rendered.find(entry => entry.label === MixVariations.CurrentLabel && isDefined(entry.render))?.seconds
             const images: Array<string> = []
             const clips: Array<string> = []
             const requested = viewsOf(viewKeys)
-            if (requested.length > 0 && !supportsImages()) {notes.push("The current model does not accept images; views were skipped.")}
+            const drawViews = requested.length > 0 && supportsImages()
+            if (requested.length > 0 && !drawViews) {notes.push("Views skipped because image output is unavailable.")}
             const summaries: Array<JsonObject> = []
             for (const {label, muted, render: result, error, seconds: elapsed, analysis, sound, setup} of measured) {
                 if (!isDefined(result) || !isDefined(analysis)) {
@@ -131,15 +140,15 @@ export namespace MixAudition {
                 const dynamics = (result.dynamics ?? []).filter(reading => reading.unit === "Master" || reading.unit.toLowerCase() === unitLower)
                     .map(({unit, device, grAvgDb, grMaxDb, reducingShare}) => ({unit, device, grAvgDb, grMaxDb, reducingShare}))
                 const indices: Array<int> = []
-                const matched = isDefined(gain) && (hear || (requested.length > 0 && supportsImages()))
+                const preview = isDefined(gain) && (hear || drawViews)
                     ? muted ? MixVariations.matchMix(result, 10 ** (gain / 20)) : MixVariations.matchUnit(result, swap.unit, 10 ** (gain / 20))
-                    : undefined
-                const heard = matched ?? result
-                const clip = hear ? clips.push(AudioClip.encode(heard.mix, heard.sampleRate)) - 1 : undefined
-                if (requested.length > 0 && supportsImages() && isDefined(matched) && isDefined(gain)) {
+                    : result
+                const clip = hear ? clips.push(AudioClip.encode(preview.mix, preview.sampleRate)) - 1 : undefined
+                if (drawViews) {
+                    const level = isDefined(gain) ? `${muted ? "mix " : ""}${gain.toFixed(1)} dB` : "unmatched"
                     for (const view of requested) {
                         const image = await Promises.tryCatch(view.render({
-                            render: matched, notes: [], compact: false, title: `${label} (${muted ? "mix " : ""}${gain.toFixed(1)} dB)`,
+                            render: preview, notes: [], compact: false, title: `${label} (${level})`,
                             ...(view.multiChannel === true ? {channels: overlaid, band} : {})
                         }))
                         if (image.status === "resolved") {
@@ -168,16 +177,21 @@ export namespace MixAudition {
                     ...(dynamics.length > 0 ? {dynamics} : {}),
                     ...(deviceErrors.length > 0 ? {deviceErrors} : {}),
                     ...(setup.length > 0 ? {warnings: [...setup]} : {}),
-                    ...(indices.length > 0 ? {images: indices} : {}),
-                    ...(isDefined(clip) ? {audio: clip, ...(isDefined(matched) ? {} : {audioMatched: false})} : {})
+                    ...(indices.length > 0 ? {images: indices, ...(isDefined(gain) ? {} : {imagesMatched: false})} : {}),
+                    ...(isDefined(clip) ? {audio: clip, ...(isDefined(gain) ? {} : {audioMatched: false})} : {})
                 })
             }
-            if (clips.length > 0) {notes.push(`audio: one clip per variation, matched like the views (audioMatched false = as rendered). ${AudioClip.Hearing}`)}
+            if (clips.length > 0) {notes.push(`One clip per successful render in clipOrder. ${AudioClip.Hearing}`)}
             const payload: JsonObject = {
                 ...ListenFields.takes(summaries),
                 range: {bars: {from: bars.from, to: bars.to}, seconds: Math.round(seconds * 100) / 100},
-                swap: {unit: swap.unit, note: `'${MixVariations.CurrentLabel}' is the project as it is; gainToMatchDb is the gain on '${swap.unit}' that brings its own stem to its loudness in '${MixVariations.CurrentLabel}' (mix numbers are as rendered, views draw the unit matched inside the mix); 'sound' holds its descriptors when 'fields' asks for descriptors; renderSeconds is the offline render's wall time (renderVsCurrent above 1 = the swapped device costs more CPU)`
-                        + (swap.variations.some(({kind}) => kind === "mute") ? `; a muted variation is the mix without '${swap.unit}', its mixGainToMatchDb brings that mix to the loudness of '${MixVariations.CurrentLabel}' (views drawn matched), densityDelta is its change in density` : "")},
+                swap: {
+                    unit: swap.unit,
+                    note: `'${MixVariations.CurrentLabel}' is the unchanged project. ${matching} Gain applies to clips and views only. A null gain leaves them unmatched.`
+                        + " renderSeconds measures offline wall time. renderVsCurrent is the ratio to the original render time."
+                        + (swap.variations.some(({kind}) => kind === "mute")
+                            ? " For muted variations mixGainToMatchDb matches the original mix loudness and densityDelta reports the change in density." : "")
+                },
                 variations: summaries,
                 ...(notes.length > 0 ? {notes} : {})
             }
