@@ -3,7 +3,8 @@ import {ProjectSkeleton} from "@opendaw/studio-adapters"
 import {int, isDefined, isNull, Nullable, panic} from "@opendaw/lib-std"
 import {
     AnyAudioEffect, AnyAudioUnit, AnyDevice, AnyInstrument, AnyMIDIEffect, Api, Apparat, AudioEffectHost, AudioEffects,
-    DialogField, DialogSpec, DialogValues, Instruments, MIDIEffects, Project, Sample, SpielwerkEffect,
+    AddSoundOptions, DialogField, DialogSpec, DialogValues, InstrumentAudioUnit, Instruments, MIDIEffects, Project,
+    Sample, SoundSpec, SpielwerkEffect,
     StockAudioEffectKey, StockInstrumentKey, StockMIDIEffectKey, WclapEffect, WclapInstrument, WclapMIDIEffect,
     WerkstattEffect
 } from "../Api"
@@ -14,6 +15,7 @@ import {Guard} from "./Guard"
 import {Facade} from "./Common"
 import {Presets} from "./Presets"
 import {Additions} from "./Additions"
+import {Sounds} from "./Sounds"
 import {TubularImpl} from "./devices/PluginInstrumentImpls"
 import {DialogSpecs} from "./DialogSpecs"
 
@@ -67,6 +69,10 @@ export class ApiImpl implements Api {
     }
 
     listSamples(): Promise<ReadonlyArray<Sample>> {return this.#protocol.listSamples()}
+
+    addSound(project: Project, sound: SoundSpec, options?: AddSoundOptions): Promise<InstrumentAudioUnit> {
+        return Sounds.add(this, project, sound, options)
+    }
 
     async saveFile(data: ArrayBuffer | ArrayBufferView, fileName: string, mimeType?: string): Promise<void> {
         const buffer = toArrayBuffer(data)

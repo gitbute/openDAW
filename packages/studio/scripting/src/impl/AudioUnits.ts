@@ -25,6 +25,8 @@ import {
     ParameterPath,
     PresetOptions,
     Send,
+    SetSoundOptions,
+    SoundSpec,
     Track,
     ValueTrack
 } from "../Api"
@@ -38,6 +40,7 @@ import {AnyMIDIEffectImpl, MIDIEffectImpls} from "./devices/MIDIEffects"
 import {AnyAudioEffectImpl, AudioEffectImpls} from "./devices/AudioEffects"
 import {AnyInstrumentImpl, InstrumentImpls} from "./devices/Instruments"
 import {SendImpl, Sends} from "./Sends"
+import {Sounds} from "./Sounds"
 import {AudioTrackImpl, NoteTrackImpl, TrackImpls, ValueTrackImpl} from "./timeline/Tracks"
 
 export abstract class AudioUnitFacade extends Facade<AudioUnitBox> implements AudioUnit {
@@ -223,6 +226,10 @@ export class InstrumentAudioUnitImpl extends SendableAudioUnitFacade implements 
             const instrumentBox = DeviceBoxes.createInstrument(this.context.boxGraph, key, this.box.input, label)
             return Props.apply(InstrumentImpls.wrap(this.context, instrumentBox), props) as unknown as Instruments[N]
         })
+    }
+
+    setSound(sound: SoundSpec, options?: SetSoundOptions): Promise<void> {
+        return Sounds.set(this, sound, options)
     }
 
     encodePreset(options?: PresetOptions): ArrayBuffer {

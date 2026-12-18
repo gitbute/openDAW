@@ -5,7 +5,8 @@ import {UpdateTask} from "@opendaw/lib-box"
 import {BoxIO} from "@opendaw/studio-boxes"
 import {
     AnyAudioEffect, AnyAudioUnit, AnyDevice, AnyInstrument, AnyMIDIEffect, Api, Apparat, AudioEffectHost, AudioEffects,
-    DialogField, DialogSpec, DialogValues, Instruments, MIDIEffects, Project, Sample, SpielwerkEffect,
+    AddSoundOptions, DialogField, DialogSpec, DialogValues, InstrumentAudioUnit, Instruments, MIDIEffects, Project,
+    Sample, SoundSpec, SpielwerkEffect,
     StockAudioEffectKey, StockInstrumentKey, StockMIDIEffectKey, WclapEffect, WclapInstrument, WclapMIDIEffect,
     WerkstattEffect
 } from "../Api"
@@ -128,6 +129,9 @@ class AgentApi implements Api {
     }
     addSample(data: AudioData, name: string, bpm?: number): Promise<Sample> {return this.#api.addSample(data, name, bpm)}
     listSamples(): Promise<ReadonlyArray<Sample>> {return this.#api.listSamples()}
+    addSound(project: Project, sound: SoundSpec, options?: AddSoundOptions): Promise<InstrumentAudioUnit> {
+        return this.#api.addSound(project, sound, options)
+    }
     saveFile(data: ArrayBuffer | ArrayBufferView, fileName: string, mimeType?: string): Promise<void> {
         return this.#api.saveFile(data, fileName, mimeType)
     }

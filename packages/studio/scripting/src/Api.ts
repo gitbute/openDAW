@@ -22,6 +22,18 @@ import type {PluginAudioEffects, PluginInstruments, PluginMIDIEffects, Soundfont
 export {PPQN, FFT, Chord, dbToGain, gainToDb, midiToHz, ClassicWaveform, VoicingMode, Mixing, TransientPlayMode, AudioSendRouting, WavFile}
 export type {ppqn, seconds, bpm, samples}
 
+export type SoundParameter = { readonly path: string, readonly value: Nullable<number | boolean | string> }
+
+export type SoundSpec = {
+    readonly device?: string
+    readonly preset?: string
+    readonly code?: string
+    readonly params?: ReadonlyArray<SoundParameter>
+}
+
+export type AddSoundOptions = { readonly label?: string, readonly warnings?: Array<string> }
+export type SetSoundOptions = { readonly acceptLosses?: boolean, readonly warnings?: Array<string> }
+
 /**
  * A sample known to the studio. Obtain one via {@link Api.addSample} or {@link Api.listSamples}.
  * @group Samples
@@ -1273,6 +1285,8 @@ export interface InstrumentAudioUnit<K extends keyof UnitInstruments = keyof Uni
      * ```
      */
     setInstrument<N extends StockInstrumentKey>(key: N, props?: DeepPartial<Instruments[N]>): Instruments[N]
+
+    setSound(sound: SoundSpec, options?: SetSoundOptions): Promise<void>
     /**
      * Whether the unit plays the given instrument type. Narrows `instrument` when true
      * @example
@@ -2869,6 +2883,8 @@ export interface Api {
     addSample(data: AudioData, name: string, bpm?: number): Promise<Sample>
     /** All samples available in the studio (stock and user samples) */
     listSamples(): Promise<ReadonlyArray<Sample>>
+
+    addSound(project: Project, sound: SoundSpec, options?: AddSoundOptions): Promise<InstrumentAudioUnit>
     /**
      * Offer a file for download. The studio asks for confirmation, then shows the save dialog
      * @param data - File content

@@ -32,6 +32,35 @@ const fakePlugin = (query: ScriptWclapQuery): ScriptWclapAnswer => {
 }
 
 describe("WebCLAP devices in one script", () => {
+    it("swaps by unit identity and replays the exact plugin patch and ordered parameter edits", async () => {
+        const {api, host, project} = createFixture()
+        host.wclap = fakePlugin
+        const device = "wclap:com.test.mno"
+        host.additions.set(device, {type: "wclap", role: "instrument", url: "opfs:/wclap/m", clapId: "com.test.mno", name: "MNO"})
+        const first = project.addInstrumentUnit("Vaporisateur", {label: "Lead"})
+        const second = project.addInstrumentUnit("Nano")
+        second.label = first.label
+        project.openInStudio()
+        const copy = await api.getProject()
+        const preset = "Banks/Folder A/Pluck"
+        const params = [{path: "Envelope 2/Decay", value: 2.5}, {path: "3", value: "0.75 s"}]
+        await copy.instrumentUnits[1].setSound({device, preset, params})
+        copy.openInStudio()
+        expect(host.wclapQueries.find(query => query.type === "preset")).toMatchObject({name: preset})
+        const reopened = await api.getProject()
+        expect(reopened.instrumentUnits.map(unit => unit.uuid)).toEqual([first.uuid, second.uuid])
+        expect(reopened.instrumentUnits[0].instrument.key).toBe("Vaporisateur")
+        const unit = reopened.instrumentUnits[1]
+        if (!unit.hasInstrument("Wclap")) {throw Error("Expected WebCLAP")}
+        expect(unit.label).toBe(first.label)
+        expect(unit.instrument.parameter(2).value).toBe(1.5)
+        expect(unit.instrument.parameter(3).value).toBe(0.75)
+        const lane = unit.addValueTrack(unit.instrument.parameter(3), "value")
+        await unit.setSound({preset})
+        expect(unit.valueTracks).toEqual([lane])
+        await expect(unit.setSound({device: "Nano"})).rejects.toThrow(lane.uuid)
+    })
+
     it("loads parameters with ready(), resolves paths and ids, reads and writes texts", async () => {
         const {api, host, project} = createFixture()
         host.wclap = fakePlugin

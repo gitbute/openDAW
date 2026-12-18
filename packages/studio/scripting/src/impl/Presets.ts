@@ -54,12 +54,12 @@ export namespace Presets {
         Object.hasOwn(InstrumentFactories.Named, key)
         && InstrumentFactories.Named[key as keyof typeof InstrumentFactories.Named].defaultName === label ? undefined : label
 
-    const replaceInstrument = (context: Context, preset: ScriptPreset, audioUnitBox: AudioUnitBox): AnyDevice => {
+    export const replaceInstrument = (context: Context, preset: ScriptPreset, audioUnitBox: AudioUnitBox,
+                                      keep: boolean = preset.category === "instrument"): AnyDevice => {
         if (audioUnitBox.type.getValue() !== AudioUnitType.Instrument) {
             return panic(new TypeError(`'${preset.name}' is an instrument preset and needs an instrument unit`))
         }
         const label = ownLabel(instrumentOf(context, audioUnitBox))
-        const keep = preset.category === "instrument"
         succeed(PresetDecoder.replaceAudioUnit(preset.buffer, audioUnitBox,
             {keepMIDIEffects: keep, keepAudioEffects: keep, keepTimeline: keep}), preset)
         const instrument = instrumentOf(context, audioUnitBox)
