@@ -19,8 +19,6 @@ import {WclapPlugins} from "./WclapPlugins"
 
 export namespace CatalogToolbox {
 
-    const NotAutomatable = (1 << 2) | (1 << 3)
-
     export const sources = (service: StudioService): AssetSources => ({
         devices: () => devices().entries
             .filter(entry => entry.key !== "Wclap" && entry.key !== "WclapMidi")
@@ -42,7 +40,7 @@ export namespace CatalogToolbox {
     const describePlugin = async (service: StudioService, {wclap}: WclapSource): Promise<Option<PluginDescription>> => {
         const {clapId} = wclap.info
         const inspected = await Promises.tryCatch(CatalogSources.storeWclap(wclap).then(async url => {
-            const params = (await WclapInspection.describe(url, clapId)).filter(({flags}) => (flags & NotAutomatable) === 0)
+            const params = (await WclapInspection.describe(url, clapId)).filter(({flags}) => WclapPlugins.isAutomatable(flags))
             const parameters = WclapPlugins.describe(params, new Map(params.map(param => [param.id, param])))
             return {parameters, presets: await WclapInspection.presets(url, clapId)}
         }))

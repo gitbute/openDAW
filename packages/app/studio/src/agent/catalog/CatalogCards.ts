@@ -1,6 +1,7 @@
 import {isDefined, Option, Optional} from "@opendaw/lib-std"
 import type {JsonObject} from "@/agent/AgentTool"
 import type {CommunityScript} from "@/opendaw-api/CommunityIndex"
+import {WclapIndex} from "@/opendaw-api/WclapIndex"
 import type {WclapSource} from "./AssetCatalog"
 import {CatalogResolver} from "./CatalogResolver"
 import {WclapFacts} from "./WclapFacts"
@@ -121,7 +122,7 @@ export class CatalogCards {
     async #wclapCard(source: WclapSource, search: Optional<string>): Promise<string> {
         const {wclap: {name, description, info, local, license}, role} = source
         const target = role === "instrument" ? "project" : "unit, index?"
-        const features = info.features.filter(feature => !feature.startsWith("opendaw:"))
+        const features = WclapIndex.tagsOf(info)
         const described = await this.#sources.describePlugin(source)
         const lines = [
             `# ${name} (WebCLAP ${role}, wclap:${info.clapId})`,

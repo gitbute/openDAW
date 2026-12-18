@@ -13,6 +13,7 @@ import {CommunityConnection} from "@/community/CommunityConnection"
 import {CommunityScriptAPI} from "@/community/CommunityScriptAPI"
 import {CommunityScriptIndex} from "@/community/CommunityScriptIndex"
 import {WclapDescriber} from "@/service/WclapDescriber"
+import {WclapIndex} from "@/opendaw-api/WclapIndex"
 import {deviceKeyOf} from "@/ui/browse/PresetService"
 import {PresetApplication} from "@/ui/browse/PresetApplication"
 import {DeviceSlot} from "@/ui/browse/DeviceSlot"
@@ -295,8 +296,7 @@ export namespace DeviceCatalog {
             {label: "Size", value: wclap.size > 0 ? Bytes.toString(wclap.size) : "-"},
             {label: "Stored", value: wclap.local ? "On this device" : "openDAW cloud"}
         ],
-        // openDAW's own features (the device panel, its width) are for the studio, not tags
-        tags: wclap.info.features.filter(feature => !feature.startsWith("opendaw:")), preset: Option.None, bundle: Option.None,
+        tags: WclapIndex.tagsOf(wclap.info), preset: Option.None, bundle: Option.None,
         download: wclap.local ? Option.None : Option.wrap({size: wclap.size, stored: () => WclapStorage.exists(wclap.id)}),
         prepare: async () => {
             const url = await SpotlightCreate.storeWclap(wclap)

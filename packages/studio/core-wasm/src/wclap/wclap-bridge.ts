@@ -1,5 +1,5 @@
 // The JS host of a WCLAP plugin: a wasm32 CLAP module with its own memory, run next to the engine per device
-import {isDefined, isNotNull, isNull, Nullable, Optional, Procedure, tryCatch, UUID} from "@opendaw/lib-std"
+import {isDefined, isNotNull, isNull, Nullable, Option, Optional, Procedure, tryCatch, UUID} from "@opendaw/lib-std"
 import {
     WclapAudioPort, WclapBundle, WclapGuiInfo, WclapGuiSize, WclapPanelInfo, WclapParamGesture, WclapParamInfo, WclapPluginInfo,
     WclapSaveCause, WclapStatus
@@ -251,29 +251,19 @@ export class WclapBridges {
     // The plugin's own text for a plain CLAP value (clap_plugin_params.value_to_text), "" when it has none
     valueToText(uuid: string, paramId: number, value: number): string {
         const plugin = this.#pluginByUuid(uuid)
-        if (!isDefined(plugin) || isNull(plugin.loaded) || plugin.loaded.params === 0) {return ""}
+        if (!isDefined(plugin) || isNull(plugin.loaded)) {return ""}
         const loaded = plugin.loaded
-        const slot = loaded.params + ClapAbi.Params.VALUE_TO_TEXT
-        if (!this.#hasFunction(loaded, slot)) {return ""}
-        return this.#contain(plugin, "", () => this.#call(loaded, slot, loaded.plugin, paramId, value, loaded.uriPtr, URI_CAPACITY) === 0
-            ? "" : this.#cstr(loaded.memory, loaded.uriPtr))
+        return this.#contain(plugin, "", () => this.#formatValue(loaded, paramId, value, URI_CAPACITY))
     }
 
     // The plain CLAP value the plugin reads from a text (clap_plugin_params.text_to_value), null when it cannot
     textToValue(uuid: string, paramId: number, text: string): Nullable<number> {
         const plugin = this.#pluginByUuid(uuid)
-        if (!isDefined(plugin) || isNull(plugin.loaded) || plugin.loaded.params === 0) {return null}
+        if (!isDefined(plugin) || isNull(plugin.loaded)) {return null}
         const loaded = plugin.loaded
-        const slot = loaded.params + ClapAbi.Params.TEXT_TO_VALUE
-        if (!this.#hasFunction(loaded, slot)) {return null}
-        return this.#contain<Nullable<number>>(plugin, null, () => {
+        return this.#contain(plugin, null, () => {
             const bytes = encodeUtf8(text).subarray(0, URI_CAPACITY - 1)
-            const memory = new Uint8Array(loaded.memory.buffer)
-            memory.set(bytes, loaded.uriPtr)
-            memory[loaded.uriPtr + bytes.length] = 0
-            if (this.#call(loaded, slot, loaded.plugin, paramId, loaded.uriPtr, loaded.sizePtr) === 0) {return null}
-            const value = new DataView(loaded.memory.buffer).getFloat64(loaded.sizePtr, true)
-            return isFinite(value) ? value : null
+            return this.#parseValue(loaded, paramId, bytes).unwrapOrNull()
         })
     }
 
@@ -645,7 +635,10 @@ export class WclapBridges {
     }
 
     inspectValue(url: string, clapId: string, id: number, text: string): Promise<Optional<number>> {
-        return this.#inspect(url, clapId, undefined, (_plugin, loaded) => this.#textValue(loaded, id, text))
+        return this.#inspect(url, clapId, undefined, (_plugin, loaded) => {
+            const bytes = encodeUtf8(text)
+            return bytes.length >= TEXT_CAPACITY ? undefined : this.#parseValue(loaded, id, bytes).unwrapOrUndefined()
+        })
     }
 
     // the presets the bundle's clap.preset-discovery-factory finds inside the plugin (files are not reachable)
@@ -787,26 +780,28 @@ export class WclapBridges {
     }
 
     #valueText(loaded: Loaded, id: number, value: number): Optional<string> {
-        const slot = loaded.params + ClapAbi.Params.VALUE_TO_TEXT
-        if (loaded.params === 0 || !this.#hasFunction(loaded, slot)) {return undefined}
-        new Uint8Array(loaded.memory.buffer)[loaded.uriPtr] = 0
-        if (this.#call(loaded, slot, loaded.plugin, id, value, loaded.uriPtr, TEXT_CAPACITY) === 0) {return undefined}
-        new Uint8Array(loaded.memory.buffer)[loaded.uriPtr + TEXT_CAPACITY - 1] = 0
-        const text = this.#cstr(loaded.memory, loaded.uriPtr).trim()
+        const text = this.#formatValue(loaded, id, value, TEXT_CAPACITY).trim()
         return text.length > 0 ? text : undefined
     }
 
-    #textValue(loaded: Loaded, id: number, text: string): Optional<number> {
+    #formatValue(loaded: Loaded, id: number, value: number, capacity: number): string {
+        const slot = loaded.params + ClapAbi.Params.VALUE_TO_TEXT
+        if (loaded.params === 0 || !this.#hasFunction(loaded, slot)) {return ""}
+        new Uint8Array(loaded.memory.buffer)[loaded.uriPtr] = 0
+        if (this.#call(loaded, slot, loaded.plugin, id, value, loaded.uriPtr, capacity) === 0) {return ""}
+        new Uint8Array(loaded.memory.buffer)[loaded.uriPtr + capacity - 1] = 0
+        return this.#cstr(loaded.memory, loaded.uriPtr)
+    }
+
+    #parseValue(loaded: Loaded, id: number, bytes: Uint8Array): Option<number> {
         const slot = loaded.params + ClapAbi.Params.TEXT_TO_VALUE
-        const bytes = encodeUtf8(text)
-        if (loaded.params === 0 || !this.#hasFunction(loaded, slot) || bytes.length >= TEXT_CAPACITY) {return undefined}
+        if (loaded.params === 0 || !this.#hasFunction(loaded, slot)) {return Option.None}
         const memory = new Uint8Array(loaded.memory.buffer)
         memory.set(bytes, loaded.uriPtr)
         memory[loaded.uriPtr + bytes.length] = 0
-        const valueOut = loaded.uriPtr + URI_CAPACITY - 8
-        if (this.#call(loaded, slot, loaded.plugin, id, loaded.uriPtr, valueOut) === 0) {return undefined}
-        const value = new DataView(loaded.memory.buffer).getFloat64(valueOut, true)
-        return Number.isFinite(value) ? value : undefined
+        if (this.#call(loaded, slot, loaded.plugin, id, loaded.uriPtr, loaded.sizePtr) === 0) {return Option.None}
+        const value = this.#view(loaded).getFloat64(loaded.sizePtr, true)
+        return Number.isFinite(value) ? Option.wrap(value) : Option.None
     }
 
     #presetFactory(loaded: Loaded): number {

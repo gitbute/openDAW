@@ -12,6 +12,7 @@ import type {StudioService} from "@/service/StudioService"
 import {CommunityAPI} from "@/opendaw-api/CommunityAPI"
 import {CommunityScript, CommunityScriptTarget} from "@/opendaw-api/CommunityIndex"
 import {WclapCatalog} from "@/opendaw-api/WclapCatalog"
+import {WclapIndex} from "@/opendaw-api/WclapIndex"
 import {WclapDescriber} from "@/service/WclapDescriber"
 import {WclapNames} from "@/service/WclapNames"
 import {PresetApplication} from "@/ui/browse/PresetApplication"
@@ -141,13 +142,7 @@ export namespace SpotlightCreate {
             WclapCatalog.get().all().catch(() => []),
             WclapDescriber.stored().catch(() => [])
         ])
-        const cloud = published.flatMap(({uuid, name, plugins, license, size, description}) => {
-            const shortNames = WclapNames.distinct(plugins.map(info => info.name))
-            return plugins.map((info, index) => ({
-                id: uuid, name: plugins.length > 1 ? shortNames[index] : name, info, local: false, license, size,
-                description: plugins.length > 1 && info.description.length > 0 ? info.description : description
-            }))
-        })
+        const cloud = published.flatMap(WclapIndex.devices)
         const cloudIds = new Set(published.map(({uuid}) => uuid))
         // a stored build of a published plugin (an older one, kept for the projects using it) is not offered
         const cloudClapIds = new Set(published.flatMap(({plugins}) => plugins.map(({clapId}) => clapId)))

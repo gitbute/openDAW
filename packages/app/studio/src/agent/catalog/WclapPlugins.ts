@@ -3,6 +3,8 @@ import {Promises, Wait} from "@opendaw/lib-runtime"
 import {Box, BoxGraph} from "@opendaw/lib-box"
 import {WclapDeviceBox, WclapInstrumentBox, WclapMidiEffectBox, WclapParameterBox} from "@opendaw/studio-boxes"
 import type {JsonObject} from "@/agent/AgentTool"
+import type {WclapParamInfo} from "@opendaw/studio-adapters"
+import type {WclapParamDescription, WclapParamValue} from "@opendaw/studio-core-wasm"
 
 export type PluginBox = WclapDeviceBox | WclapInstrumentBox | WclapMidiEffectBox
 
@@ -15,7 +17,7 @@ export namespace WclapPlugins {
     export const BoxNames: ReadonlyArray<string> = ["WclapDeviceBox", "WclapInstrumentBox", "WclapMidiEffectBox"]
 
     // CLAP_PARAM_IS_HIDDEN | CLAP_PARAM_IS_READONLY
-    const NotAutomatable = (1 << 2) | (1 << 3)
+    export const isAutomatable = (flags: number): boolean => (flags & ((1 << 2) | (1 << 3))) === 0
 
     // unnamed slots plugins report for unused sections, e.g. Surge XT's "FX A1 -" (paths add "#id" when they repeat)
     const PlaceholderName = /^\s*$|\s-$|^-+$|^(unused|n\/a|none|reserved|param(eter)?\s*\d+)$/i
@@ -30,25 +32,23 @@ export namespace WclapPlugins {
     export const Usage = "device.parameter(\"<path or id>\").value = x (plugin units, min..max) | " +
         "await device.parameter(\"<path>\").setText(\"<text>\") | unit.addValueTrack(device.parameter(\"<path>\"), \"value\")"
 
-    export type ParameterView = { readonly text: string, readonly steps: ReadonlyArray<{ readonly value: number, readonly text: string }> }
+    export type ParameterView = Pick<WclapParamDescription, "text" | "steps">
 
     export const kindOf = (flags: number): string =>
         (flags & (1 << 4)) !== 0 ? "bypass" : (flags & (1 << 16)) !== 0 ? "enum" : (flags & 1) !== 0 ? "stepped" : "continuous"
 
     const automatable = (box: PluginBox): ReadonlyArray<WclapParameterBox> => box.parameters.pointerHub.incoming()
         .map(({box: paramBox}) => asInstanceOf(paramBox, WclapParameterBox))
-        .filter(paramBox => (paramBox.flags.getValue() & NotAutomatable) === 0)
+        .filter(paramBox => isAutomatable(paramBox.flags.getValue()))
 
     // "module/label" as the scripting API names them, "#id" appended where that still repeats
-    export const paths = (boxes: ReadonlyArray<{ readonly id: number, readonly name: string, readonly module: string }>): ReadonlyArray<string> => {
+    export const paths = (boxes: ReadonlyArray<Pick<WclapParamInfo, "id" | "name" | "module">>): ReadonlyArray<string> => {
         const bases = boxes.map(({name, module}) => module.trim().length > 0 ? `${module.trim()}/${name}` : name)
         return bases.map((base, index) => bases.filter(other => other === base).length > 1 ? `${base}#${boxes[index].id}` : base)
     }
 
-    export const describe = (entries: ReadonlyArray<{
-        readonly id: number, readonly name: string, readonly module: string, readonly flags: number,
-        readonly value: number, readonly min: number, readonly max: number, readonly defaultValue: number
-    }>, views: ReadonlyMap<number, ParameterView> = new Map()): ReadonlyArray<JsonObject> => {
+    export const describe = (entries: ReadonlyArray<WclapParamInfo>,
+                             views: ReadonlyMap<number, ParameterView> = new Map()): ReadonlyArray<JsonObject> => {
         const named = paths(entries)
         return entries.map(({id, flags, value, min, max, defaultValue}, index) => {
             const view = views.get(id)
@@ -71,7 +71,7 @@ export namespace WclapPlugins {
         describe(entriesOf(box), views)
 
     // the current values, to ask the plugin for their texts
-    export const values = (box: PluginBox): ReadonlyArray<{ id: number, value: number }> =>
+    export const values = (box: PluginBox): ReadonlyArray<WclapParamValue> =>
         entriesOf(box).map(({id, value}) => ({id, value}))
 
     export const MaxChanged = 10

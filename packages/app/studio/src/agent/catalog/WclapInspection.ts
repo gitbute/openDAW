@@ -1,11 +1,10 @@
-import {isDefined, Nullable, Optional, panic} from "@opendaw/lib-std"
+import {isDefined, isNull, Nullable, Optional, panic} from "@opendaw/lib-std"
 import {WclapBundles} from "@opendaw/studio-core"
 import type {WclapBundleFile} from "@opendaw/studio-adapters"
-import {createWclapInspector, WclapInspector, WclapParamDescription, WclapParamStep} from "@opendaw/studio-core-wasm"
+import {createWclapInspector, WclapInspector, WclapParamDescription, WclapParamValue} from "@opendaw/studio-core-wasm"
 import type {ScriptWclapAnswer, ScriptWclapParameter, ScriptWclapQuery} from "@opendaw/studio-scripting"
 import {WclapPresetMemory} from "./WclapPresetMemory"
-
-export type WclapParameterView = { readonly text: string, readonly steps: ReadonlyArray<WclapParamStep> }
+import type {WclapPlugins} from "./WclapPlugins"
 
 // The agent's view into WebCLAPs: plugin instances of their own on the main thread, apart from any engine. They hold
 // the plugins' memories, so they go after a quiet minute.
@@ -22,7 +21,7 @@ export namespace WclapInspection {
             holder.inspector?.release()
             holder.inspector = null
         }, IdleMillis)
-        if (holder.inspector === null) {holder.inspector = createWclapInspector(WclapBundles.fetch)}
+        if (isNull(holder.inspector)) {holder.inspector = createWclapInspector(WclapBundles.fetch)}
         return holder.inspector
     }
 
@@ -32,7 +31,7 @@ export namespace WclapInspection {
     export const describe = (url: string, clapId: string, state?: Uint8Array): Promise<ReadonlyArray<WclapParamDescription>> =>
         use().describe(url, clapId, state, MaxSteps)
 
-    export const texts = (url: string, clapId: string, values: ReadonlyArray<{ id: number, value: number }>): Promise<ReadonlyArray<Optional<string>>> =>
+    export const texts = (url: string, clapId: string, values: ReadonlyArray<WclapParamValue>): Promise<ReadonlyArray<Optional<string>>> =>
         use().texts(url, clapId, values)
 
     const FxpHeader = 60
@@ -66,8 +65,8 @@ export namespace WclapInspection {
     }
 
     // the texts of current values and the steps, by clap id, for parameter cards
-    export const views = async (url: string, clapId: string, values: ReadonlyArray<{ id: number, value: number }>,
-                                state?: Uint8Array): Promise<ReadonlyMap<number, WclapParameterView>> => {
+    export const views = async (url: string, clapId: string, values: ReadonlyArray<WclapParamValue>,
+                                state?: Uint8Array): Promise<ReadonlyMap<number, WclapPlugins.ParameterView>> => {
         const described = new Map((await describe(url, clapId, state)).map(param => [param.id, param]))
         const shown = await texts(url, clapId, values)
         return new Map(values.map(({id}, index) => [id, {text: shown[index] ?? "", steps: described.get(id)?.steps ?? []}]))

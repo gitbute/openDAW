@@ -4,6 +4,7 @@ import {JsonObject} from "@/agent/AgentTool"
 import type {PresetEntry} from "@opendaw/studio-core"
 import type {Sample} from "@opendaw/studio-adapters"
 import type {CommunityScript} from "@/opendaw-api/CommunityIndex"
+import {WclapIndex} from "@/opendaw-api/WclapIndex"
 import {ScriptDsp} from "@opendaw/studio-adapters"
 import declarations from "@opendaw/studio-scripting/api.declaration?raw"
 import guide01 from "@opendaw/studio-scripting/guide/01-getting-started.md?raw"
@@ -306,6 +307,27 @@ describe("AssetCatalog", () => {
         const voices = await AssetCatalog.browse(sources, {kind: "cartridge", query: "rh"})
         expect(voices.items).toEqual([{id: "cartridge:Tubular Classics", cartridge: "Tubular Classics", author: "openDAW", voices: "0:Rhodes, 1:Soft Rhds"}])
         expect(JSON.stringify(voices.usage)).toContain("loadTubularVoice")
+    })
+
+    it("uses each bundled plugin's description for search and reference", async () => {
+        const plugin = (clapId: string, name: string, description: string) =>
+            ({clapId, name, vendor: "Acme", description, features: ["audio-effect", "opendaw:device-panel"]})
+        const bundle = {
+            uuid: UUID.toString(UUID.generate()), name: "Basics", description: "Reverb and chorus",
+            size: 100, credits: "", license: "MIT", url: "", supersedes: [],
+            plugins: [plugin("room", "Room", "Network reverb"), plugin("wide", "Wide", "Stereo chorus")]
+        }
+        const wclaps = async (): Promise<ReadonlyArray<WclapSource>> =>
+            WclapIndex.devices(bundle).map(wclap => ({wclap, role: "audio-effect"}))
+        const result = await AssetCatalog.browse({...sources, wclaps}, {kind: "wclap", query: "reverb"})
+        expect(itemsOf(result)).toMatchObject([{id: "wclap:room", brief: "Network reverb", tags: "audio-effect"}])
+        const reference = new CatalogCards({...resolverSources, wclaps, describePlugin: async () => Option.None}, [])
+        const card = (await reference.card("wclap:wide")).unwrap("wide")
+        expect(card).toContain("Stereo chorus")
+        expect(card).not.toMatch(/reverb|opendaw:device-panel/i)
+        expect(WclapIndex.devices({...bundle, plugins: [bundle.plugins[0]]})[0].description).toBe(bundle.description)
+        const legacy = {...bundle, plugins: bundle.plugins.map(info => ({...info, description: ""}))}
+        expect(WclapIndex.devices(legacy)[0].description).toBe(bundle.description)
     })
 
     it("lists WebCLAPs and community scripts with their ids, roles and tags", async () => {

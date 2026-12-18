@@ -1,14 +1,9 @@
 import * as z from "zod"
+import type {WclapPluginInfo} from "@opendaw/studio-adapters"
+import {WclapNames} from "@/service/WclapNames"
 
 // The folder tree published to assets.opendaw.studio/wclaps/index.json, same contract as SoundfontIndex
-export type WclapIndexPlugin = {
-    readonly clapId: string
-    readonly name: string
-    readonly vendor: string
-    // the plugin's own descriptor text (empty in an index written before it was listed)
-    readonly description: string
-    readonly features: ReadonlyArray<string>
-}
+export type WclapIndexPlugin = Readonly<WclapPluginInfo>
 
 export type WclapIndexEntry = {
     readonly uuid: string
@@ -38,6 +33,17 @@ export type WclapIndex = {
 
 export namespace WclapIndex {
     export const Empty: WclapIndex = {version: 1, folders: []}
+
+    export const tagsOf = ({features}: WclapIndexPlugin): ReadonlyArray<string> =>
+        features.filter(feature => !feature.startsWith("opendaw:"))
+
+    export const devices = ({uuid, name, plugins, license, size, description}: WclapIndexEntry) => {
+        const shortNames = WclapNames.distinct(plugins.map(info => info.name))
+        return plugins.map((info, index) => ({
+            id: uuid, name: plugins.length > 1 ? shortNames[index] : name, info, local: false, license, size,
+            description: plugins.length > 1 && info.description.length > 0 ? info.description : description
+        }))
+    }
 
     const Plugin = z.object({
         clapId: z.string(), name: z.string(), vendor: z.string(), description: z.string().default(""),

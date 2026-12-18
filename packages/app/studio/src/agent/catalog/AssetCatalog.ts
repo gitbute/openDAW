@@ -6,6 +6,7 @@ import type {Sample} from "@opendaw/studio-adapters"
 import type {CommunityScript, CommunityScriptTarget} from "@/opendaw-api/CommunityIndex"
 import type {DeviceCatalog as BrowserCatalog} from "@/ui/browse/DeviceCatalog"
 import type {SpotlightCreate} from "@/ui/spotlight/SpotlightCreate"
+import {WclapIndex} from "@/opendaw-api/WclapIndex"
 import type {TubularCartridge} from "../../../../../../crates/stock-devices/device-tubular/editor/TubularCartridges"
 
 export type AssetKind =
@@ -168,7 +169,7 @@ export namespace AssetCatalog {
     }
 
     const wclapItem = ({wclap: {name, description, info, local}, role}: WclapSource): Item => {
-        const tags = info.features.filter(feature => !feature.startsWith("opendaw:"))
+        const tags = WclapIndex.tagsOf(info)
         const origin: AssetOrigin = local ? "user" : "webclap"
         return {
             kind: "wclap", group: "wclap", role, origin, device: role === "midi-effect" ? "WclapMidi" : "Wclap", name,

@@ -22,10 +22,9 @@ export namespace WclapFacts {
             "note slides. A new pattern starts at the next bar line.",
             "Tune is in semitones, the knobs in percent of the device's 0..127 range; Sound: 2.0 or Vintage."
         ],
-        "studio.opendaw.openrb.pcf": ["Its 55 patterns follow the host's beat position while playing."],
-        "studio.opendaw.openrb.delay": ["Steps of 16ths or 8th triplets at the host's tempo; Send is a send knob, the dry signal passes."],
+        "studio.opendaw.openrb.delay": ["Send leaves the dry signal intact."],
         "studio.opendaw.openrb.distortion": ["Shape 0 is Clip, 1..32 the curves."],
-        "studio.opendaw.openrb.compressor": ["Linked stereo, as on the original's master."]
+        "studio.opendaw.openrb.compressor": ["The stereo channels are linked."]
     }
 
     export const of = (clapId: string): ReadonlyArray<string> => Facts[clapId] ?? []
