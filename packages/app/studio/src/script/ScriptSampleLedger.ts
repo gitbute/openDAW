@@ -17,6 +17,8 @@ export class ScriptSampleLedger {
         this.#added = UUID.newSet<UUID.Bytes>(uuid => uuid)
     }
 
+    hasTemporarySamples(): boolean {return !this.#added.isEmpty()}
+
     async add(arrayBuffer: ArrayBuffer, importer: (uuid: UUID.Bytes) => Promise<Sample>): Promise<Sample> {
         const uuid = await UUID.sha256(arrayBuffer)
         const existed = await this.#storage.exists(uuid)

@@ -114,6 +114,7 @@ export namespace StudioScriptHost {
     }
 
     export interface Headless extends ScriptHostProtocol {
+        hasTemporarySamples(): boolean
         discardUnusedSamples(): Promise<void>
         abortMixdowns(): void
     }
@@ -132,6 +133,7 @@ export namespace StudioScriptHost {
                 const arrayBuffer = WavFile.encodeFloats(data)
                 return ledger.add(arrayBuffer, uuid => service.sampleService.importFile({uuid, name, bpm, arrayBuffer}))
             },
+            hasTemporarySamples: () => ledger.hasTemporarySamples(),
             discardUnusedSamples: async (): Promise<void> => {
                 await ledger.discardUnused(uuid => service.optProject.mapOr(project => project.boxGraph.findBox(uuid).nonEmpty(), false))
             },
