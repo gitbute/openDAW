@@ -89,6 +89,18 @@ const read = ({content}: AgentToolResult) => {
 }
 
 describe("compare_project_changes", () => {
+    it("explains how to compare arrangements at a new tempo without applying the proposal", async () => {
+        const {tool, project, render} = setup()
+        const origin = project.boxGraph.checksum()
+        const faster = {label: "Faster", code: "const project = await openDAW.getProject(); project.bpm = 140"}
+        const response = await tool.execute({bars, changes: [faster]})
+        const {candidates: [candidate]} = read(response)
+        expect(response.ok).toBe(false)
+        expect(candidate.error).toContain("edit_project first")
+        expect(candidate).not.toHaveProperty("id")
+        expect(render).toHaveBeenCalledTimes(1)
+        expect(Arrays.equals(project.boxGraph.checksum(), origin)).toBe(true)
+    })
     it("renders one captured group proposal, survives another proposal failing and applies exactly the measured graph", async () => {
         const {tool, project, runner, execute, cleanup, checksums, render} = setup()
         const origin = project.boxGraph.checksum()

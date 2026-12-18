@@ -18,6 +18,7 @@ type Take = {readonly summary: JsonObject, readonly measured?: ComparisonAudio, 
 
 export namespace CompareProjectChanges {
     const Description = "Compare the current mix with 1–3 alternatives on copies of the same 1–8 bars (1-based inclusive). "
+        + "Keep bar timing unchanged. Set a new project tempo with edit_project before comparing. "
         + "Pass changes [{label, code}] or trackId + sounds. Use swap for preview-only mutes or notes in sixteenth steps. "
         + "Returns original levels, stereo balance, gain reduction, losses and eligible IDs for edit_project. "
         + "audio:true adds matched mono clips (90 s total). No live edits."
@@ -51,7 +52,7 @@ export namespace CompareProjectChanges {
                 const changed = deps.resolveSpan(copy, bars)
                 if (changed.startPpqn !== span.startPpqn || changed.endPpqn !== span.endPpqn
                     || changed.totalFrames !== span.totalFrames || !Arrays.equals(changed.barStartFrames, span.barStartFrames)) {
-                    return panic("The proposal changes the timing of this passage. Compare equal-length bars.")
+                    return panic("The proposal changes bar timing. Set the shared tempo and meter with edit_project first, then compare at that timing.")
                 }
             }
             const units = AgentRenderer.stemLabels(copy)
