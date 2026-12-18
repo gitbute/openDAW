@@ -1,5 +1,6 @@
 import {isDefined, Option, Optional} from "@opendaw/lib-std"
 import {Declaration, DeclarationIndex, DeclarationMember, Declarations, ResolvedMember} from "./Declarations"
+import type {DeviceCatalog} from "./DeviceCatalog"
 
 export type GuideChapter = {
     readonly order: number
@@ -69,26 +70,28 @@ export class ApiReference {
     get declarations(): DeclarationIndex {return this.#index}
     get chapters(): ReadonlyArray<GuideChapter> {return this.#chapters}
 
-    overview(): string {
+    overview(devices?: DeviceCatalog): string {
         const chapters = this.#chapters.map(chapter => `${chapter.order} ${chapter.title}`).join(" | ")
         const entries = EntryPoints.flatMap(name => this.#index.find(name).match({
             none: () => [],
             some: declaration => [`- ${declaration.name}: ${this.#headline(declaration)}`]
         }))
         return [
-            "openDAW scripting API for edit (TypeScript worker, global openDAW, no imports).",
-            "Use const project = await openDAW.getProject(). Check with apply:false. Commit with apply:true and a fresh editId.",
-            "reference({topic}): a guide chapter, a symbol (`NoteRegion`, `Project.addInstrumentUnit`) or `members:<Type>` (all, inherited too).",
-            "Devices (Instruments, AudioEffects, MIDIEffects): reference({device}). Asset ids: browse({kind}).",
+            ...(isDefined(devices) ? [devices.listing()] : []),
+            'WebCLAP: browse({kind:"instrument",source:"webclap"}) or browse({kind:"audio-effect",source:"webclap"})',
+            'Banks: browse({kind:"preset",device:id}). Library: browse({kind:"preset"}), browse({kind:"sample"})',
+            "audition({sound:{device:id,preset:path}}) returns measurements. Optional audio: hear:true",
+            "edit (TypeScript, no imports): const project = await openDAW.getProject()",
+            "reference({topic}): chapter, symbol, Type.member or members:Type",
             `Guide: ${chapters}`,
             "Entry points:",
             ...entries
         ].join("\n")
     }
 
-    lookup(topic: string): Option<string> {
+    lookup(topic: string, devices?: DeviceCatalog): Option<string> {
         const query = topic.trim()
-        if (query.length === 0 || /^(guide|api index)$/i.test(query)) {return Option.wrap(this.overview())}
+        if (query.length === 0 || /^(guide|api index)$/i.test(query)) {return Option.wrap(this.overview(devices))}
         const listing = /^members?[:\s]+([\w$]+)$|^([\w$]+)\.\*$/i.exec(query)
         if (isDefined(listing)) {return this.membersOf(listing[1] ?? listing[2]).map(text => ApiReference.cap(text))}
         const chapter = (): Option<string> =>
@@ -182,13 +185,10 @@ export class ApiReference {
     }
 
     #headline(declaration: Declaration): string {
-        const full = Declarations.plainLinks(Declarations.summaryOf(declaration.doc))
-        const summary = full.length > 64 ? `${full.slice(0, 63)}…` : full
         const members = declaration.members.map(member => member.method ? `${member.name}()` : member.name)
             .filter((name, index, names) => names.indexOf(name) === index)
         const max = FullEntryPoints.includes(declaration.name) ? members.length : 8
-        const list = members.length > max ? `${members.slice(0, max).join(", ")}, …` : members.join(", ")
-        return [summary, list.length > 0 ? `[${list}]` : ""].filter(part => part.length > 0).join(" ")
+        return members.length > max ? `${members.slice(0, max).join(",")},…` : members.join(",")
     }
 
     #chapter(query: string): Option<GuideChapter> {

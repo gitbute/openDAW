@@ -18,7 +18,7 @@ const isCardSection = (value: string): value is CardSection => CardSections.some
 export namespace CatalogTools {
     export const browse = (sources: AssetSources): AgentTool => ({
         name: "browse",
-        description: "List catalogue items. Start with {} for kinds, then follow group and folder fields. " +
+        description: "Browse instruments, effects, preset banks, samples, soundfonts and scripts. Start with {} for kinds or pass a kind directly. " +
             "Use instrument or sample ids as audition devices. For a WebCLAP bank, pass kind=preset and its device id " +
             "(downloads a missing bundle). Use the returned preset path verbatim. Repeat the same arguments with " +
             "cursor=nextCursor until omitted. If unavailable lists missing sources, restart without cursor after recovery.",
@@ -67,14 +67,14 @@ export namespace CatalogTools {
 
     export const reference = (catalog: DeviceCatalog, cards: CatalogCards, api: ApiReference): AgentTool => ({
         name: "reference",
-        description: "Call with no arguments for the scripting index. Use topic for chapters or methods, device for controls, manuals and examples. " +
+        description: "Call with no arguments for device keys, sound libraries and the scripting index. Use topic for chapters or methods, device for controls, manuals and examples. " +
             "WebCLAP device cards download missing bundles.",
         inputSchema: {
             type: "object",
             additionalProperties: false,
             properties: {
                 topic: {type: "string", description: "guide, 1 (getting started), 9 (cookbook), reference-audio, WebCLAP, analysis, probing, devices, symbol, Type.member or members:Type"},
-                device: {type: "string", description: "Device key (Vaporisateur, Compressor, Apparat) or id (stock:, wclap:, community:, manual:)"},
+                device: {type: "string", description: "Device key from reference() or id (stock:, wclap:, community:, manual:)"},
                 example: {type: "string", description: "Script devices only: example name to return its code"},
                 section: {type: "string", enum: [...CardSections], description: "Stock devices: card (default), views (script devices' custom-view guide), manual, full"},
                 search: {type: "string", description: "wclap: cards only: list just the parameters whose name, module or value texts contain this (several terms with |, e.g. 'filter|cutoff')"}
@@ -90,11 +90,11 @@ export namespace CatalogTools {
                     return AgentToolResult.failure("Specify a device for search, example or section")
                 }
                 if (topic === "devices") {return AgentToolResult.text(listing())}
-                if (!isDefined(topic)) {return AgentToolResult.text(api.overview())}
+                if (!isDefined(topic)) {return AgentToolResult.text(api.overview(catalog))}
                 if (/^w(eb)?clap$/i.test(topic)) {return AgentToolResult.text(ProductionGuides.webclap)}
                 const guide = ProductionGuides.get(topic)
                 if (guide.nonEmpty()) {return AgentToolResult.text(guide.unwrap())}
-                return api.lookup(topic).match({
+                return api.lookup(topic, catalog).match({
                     none: () => {
                         const suggestions = api.suggestions(topic)
                         return AgentToolResult.failure(`No chapter or symbol '${topic}'.` +

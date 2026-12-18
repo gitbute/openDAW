@@ -231,8 +231,7 @@ describe("Declarations", () => {
 
 describe("ApiReference", () => {
     it("keeps the index compact", () => {
-        const overview = reference.overview()
-        // next-release added openDrum, Sampler, Guitar, Surgeon and dialog types
+        const overview = reference.overview(devices)
         expect(overview.length).toBeLessThanOrEqual(2700)
         expect(overview).toContain("Getting Started")
         expect(overview).toContain("Project:")
@@ -888,6 +887,28 @@ describe("CatalogTools", () => {
 
     it("declares object schemas", () => {
         expect(tools.every(tool => tool.inputSchema.type === "object")).toBe(true)
+    })
+
+    it("shows devices and sound discovery in the text index without fetching any plugin", async () => {
+        const wclaps = vi.fn(sources.wclaps)
+        const tool = CatalogTools.reference(devices, new CatalogCards({
+            wclaps, scripts: sources.scripts, loadScript: resolverSources.loadScript, describePlugin: async () => Option.None
+        }, []), reference)
+        const index = await tool.execute({})
+        expect(index.ok).toBe(true)
+        expect(index.content).toHaveLength(1)
+        const [block] = index.content
+        if (block.type !== "inputText") {throw new Error("Expected a text index")}
+        expect(block.text).toContain(devices.listing())
+        expect(block.text).toContain('browse({kind:"instrument",source:"webclap"})')
+        expect(block.text).toContain('browse({kind:"preset",device:id})')
+        expect(block.text).toContain('browse({kind:"sample"})')
+        expect(block.text).toContain("audition({sound:{device:id,preset:path}})")
+        expect(block.text).toContain("measurements")
+        expect(await tool.execute({topic: "guide"})).toEqual(index)
+        expect(await tool.execute({topic: "API index"})).toEqual(index)
+        expect(wclaps).not.toHaveBeenCalled()
+        expect(JSON.stringify(tool.inputSchema)).not.toContain("Apparat")
     })
 
     it("resolves the technical guides and rejects the retired production topic", async () => {
