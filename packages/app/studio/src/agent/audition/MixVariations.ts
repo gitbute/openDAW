@@ -1,8 +1,8 @@
-import {asInstanceOf, Attempt, Attempts, Class, int, isDefined, Optional, panic, UUID} from "@opendaw/lib-std"
+import {Attempt, Attempts, int, isDefined, Optional, panic, UUID} from "@opendaw/lib-std"
 import {PPQN} from "@opendaw/lib-dsp"
-import {AudioSinkDeviceBox, AudioUnitBox, WclapInstrumentBox} from "@opendaw/studio-boxes"
-import {InstrumentFactories, ProjectSkeleton} from "@opendaw/studio-adapters"
-import {ApiImpl, InstrumentAudioUnit, ProjectImpl, ScriptHostProtocol, StockInstrumentKey} from "@opendaw/studio-scripting"
+import {AudioSinkDeviceBox} from "@opendaw/studio-boxes"
+import {ProjectSkeleton} from "@opendaw/studio-adapters"
+import {ProjectImpl, ScriptHostProtocol} from "@opendaw/studio-scripting"
 import {Project, ProjectEnv} from "@opendaw/studio-core"
 import type {JsonObject, JsonValue} from "@/agent/AgentTool"
 import {InspectUnits} from "@/agent/inspect/InspectUnits"
@@ -108,69 +108,6 @@ export namespace MixVariations {
         return Attempts.Ok
     }
 
-    const boxOf = <T>(scripted: ProjectImpl, uuid: string, type: Class<T>): T =>
-        asInstanceOf(scripted.context.boxGraph.findBox(UUID.parse(uuid)).unwrap(`No box ${uuid}`), type)
-
-    const isWclap = (id: string): id is `wclap:${string}` => id.startsWith("wclap:")
-
-    const isInstrumentKey = (key: string): key is StockInstrumentKey => key !== "Wclap" && Object.hasOwn(InstrumentFactories.Named, key)
-
-    // the plugin arrives on a unit of its own, then moves into the varied unit, which keeps its tracks, chain and routing
-    const swapToWclap = async (host: ScriptHostProtocol, scripted: ProjectImpl, unit: InstrumentAudioUnit,
-                               id: `wclap:${string}`): Promise<void> => {
-        const label = unit.label
-        const plugin = await new ApiImpl(host).add(id, scripted)
-        if (plugin.key !== "Wclap" || plugin.audioUnit.kind !== "instrument") {return panic(`${id} is not an instrument`)}
-        const carrier = plugin.audioUnit
-        const unitBox = boxOf(scripted, unit.uuid, AudioUnitBox)
-        const pluginBox = boxOf(scripted, plugin.uuid, WclapInstrumentBox)
-        scripted.context.edit(() => {
-            unitBox.input.pointerHub.incoming().forEach(pointer => pointer.box.delete())
-            pluginBox.host.refer(unitBox.input)
-            pluginBox.label.setValue(label)
-        })
-        carrier.remove()
-    }
-
-    const vary = async (host: ScriptHostProtocol, scripted: ProjectImpl, unit: InstrumentAudioUnit, {device, preset, code, params}: SoundSpec,
-                        warnings: Optional<Array<string>>): Promise<void> => {
-        const label = unit.label
-        const api = new ApiImpl(host)
-        const target = device?.replace(/^stock:/, "")
-        if (isDefined(target) && isWclap(target)) {
-            await swapToWclap(host, scripted, unit, target)
-        } else if (AuditionSpec.isSample(target)) {
-            await AuditionSandbox.setSample(host, unit.setInstrument("Nano"), target)
-        } else if (isDefined(target) && (target.startsWith("community:") || target.startsWith("soundfont:"))) {
-            const addition = await host.fetchAddition(target)
-            if (addition.type === "soundfont") {
-                unit.setInstrument("Soundfont").file = {uuid: addition.uuid, name: addition.name}
-            } else if (addition.type === "script" && addition.device === "Apparat") {
-                unit.setInstrument("Apparat").code = addition.code
-            } else {return panic(`${target} is not an instrument`)}
-        } else if (isDefined(target) && target.startsWith("preset:")) {
-            await api.applyPreset(unit, target)
-        } else if (isDefined(target)) {
-            if (!isInstrumentKey(target)) {return panic(`Unknown instrument '${target}': use an instrument id from browse`)}
-            unit.setInstrument(target)
-        }
-        const instrument = unit.instrument
-        if (isDefined(preset)) {
-            if (instrument.key === "Wclap") {await instrument.loadPreset(preset)} else {await api.applyPreset(unit, preset)}
-        }
-        const current = unit.instrument
-        if (isDefined(code)) {
-            if (current.key !== "Apparat") {return panic(`'code' needs an Apparat instrument, '${label}' plays ${current.key}`)}
-            current.code = code
-        }
-        if (current.key === "Wclap") {
-            await AuditionSandbox.applyWclapParams(current, params, `params (${label})`, warnings)
-        } else {
-            AuditionSandbox.applyParams(current, params, `params (${label})`, warnings)
-        }
-        if (unit.label !== label) {unit.label = label}
-    }
-
     export const build = async (host: ScriptHostProtocol, env: ProjectEnv, source: Project, unitLabel: string,
                                 sound: SoundSpec, warnings?: Array<string>, phrase?: MixPhrase): Promise<Project> => {
         const instruments = InspectUnits.list(source).filter(({adapter}) => adapter.isInstrument)
@@ -189,7 +126,7 @@ export namespace MixVariations {
         const unit = scripted.instrumentUnits.find(entry => entry.uuid === uuid)
         if (!isDefined(unit)) {return panic(`Missing instrument unit '${uuid}' in project copy`)}
         if (unit.instrument.key === "Tape") {return panic(`'${unit.label}' plays audio regions (Tape). Only mute is available.`)}
-        if (changesSound(sound)) {await vary(host, scripted, unit, sound, warnings)}
+        if (changesSound(sound)) {await unit.setSound(sound, {acceptLosses: true, warnings})}
         if (isDefined(phrase)) {
             const {notes, startPpqn, endPpqn} = phrase
             scripted.context.edit(() => {
