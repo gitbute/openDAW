@@ -88,7 +88,8 @@ const preset = (name: string, category: PresetEntry["category"], device: string,
 
 const wclapSource = (clapId: string, name: string, role: DeviceRole, features: ReadonlyArray<string>, local: boolean = false): WclapSource => ({
     wclap: {
-        id: UUID.toString(UUID.generate()), name, info: {clapId, name, vendor: "Acme", features}, local, license: "MIT", size: 1024,
+        id: UUID.toString(UUID.generate()), name, info: {clapId, name, vendor: "Acme", description: "", features},
+        local, license: "MIT", size: 1024,
         description: local ? "" : `${name} is a plugin. It has more to say.`
     },
     role

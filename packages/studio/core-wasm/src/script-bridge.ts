@@ -63,6 +63,7 @@ export interface ScriptEngine {
     host_resolve_input(id: number, outPtr: number): number
     input_reserve(length: number): number
     host_harmony_at(pulse: number, outPtr: number): void
+    host_base_frequency(): number
 }
 
 export type ScriptKey = Readonly<{ root: number, steps: ReadonlyArray<number> }>
@@ -213,6 +214,7 @@ export class ScriptBridges {
         this.#onMessage = onMessage
         this.#meter = meter
         this.#broadcaster = broadcaster
+        Object.defineProperty(globalThis, "baseFrequency", {get: () => engine.host_base_frequency(), configurable: true})
     }
 
     /// The `host_script_*` (+ no engine `host_self_uuid`) closures to bind into each scriptable device's `env`.

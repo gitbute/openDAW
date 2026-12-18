@@ -46,12 +46,15 @@ export interface Engine extends Terminable {
     wclapReceive(uuid: UUID.Bytes, bytes: ArrayBuffer): void
     wclapSaveState(uuid: UUID.Bytes): void
     wclapDescribe(url: string): Promise<ReadonlyArray<WclapPluginInfo>>
+    wclapValueToText(uuid: UUID.Bytes, paramId: number, value: number): Promise<string>
+    wclapTextToValue(uuid: UUID.Bytes, paramId: number, text: string): Promise<Nullable<number>>
     wclapRetry(url: string): void
     querySignalGraph(): Promise<SignalGraph>
     scriptMessage(uuid: UUID.Bytes, message: unknown): void
     // a local value for a device's plain field: never written to the box, not undoable, not synced
     overrideDeviceField(uuid: UUID.Bytes, key: int, value: boolean | number): void
     noteSignal(signal: NoteSignal): void
+    /** @deprecated never notifies, read played notes with a NoteStreamReceiver bound to the audio unit's address */
     subscribeNotes(observer: Observer<NoteSignal>): Subscription
     /** where the transport started, jumped and stopped, in audio context time, as the engine rendered it */
     subscribeTransportAnchors(observer: Observer<ReadonlyArray<TransportAnchor>>): Subscription
