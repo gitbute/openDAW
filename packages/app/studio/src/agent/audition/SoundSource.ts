@@ -1,4 +1,6 @@
 import {AudioClip} from "@/agent/listen/AudioClip"
+import {RenderDeadline} from "@/agent/listen/RenderDeadline"
+import {PreviewSequence} from "./PreviewSequence"
 import {Attempt, Attempts, int, isDefined, Nullable, Option, Optional, Provider, tryCatch} from "@opendaw/lib-std"
 import {AudioMetrics, dbToGain, hzToMidi} from "@opendaw/lib-dsp"
 import {Promises} from "@opendaw/lib-runtime"
@@ -32,6 +34,7 @@ export type SoundListenOptions = {
     readonly detail?: ListenDetail
     // attach each variation's audio at matched loudness
     readonly audio?: boolean
+    readonly preview?: JsonObject
 }
 
 export type AuditionOutcome = {
@@ -230,13 +233,20 @@ export namespace SoundSource {
     }
 
     export const listen = async (deps: SoundSourceDeps, request: AuditionRequest,
-                                 {views, focus, supportsImages, detail, audio}: SoundListenOptions): Promise<AgentToolResult> => {
+                                 {views, focus, supportsImages, detail, audio, preview}: SoundListenOptions): Promise<AgentToolResult> => {
         const startTime = performance.now()
         const listSamples = Promises.memoizeAsync(() => deps.host.listSamples())
         const batch = {...deps, host: {...deps.host, listSamples}}
-        const tasks = request.variations.map(variation => () => {
+        const tasks = request.variations.map(variation => async (): Promise<AuditionOutcome> => {
             deps.signal?.throwIfAborted()
-            return renderVariation(batch, variation, request)
+            if (!isDefined(preview)) {return renderVariation(batch, variation, request)}
+            const result = await Promises.tryCatch(RenderDeadline.run(40, deps.signal, signal =>
+                renderVariation({...batch, signal}, variation, request)))
+            deps.signal?.throwIfAborted()
+            return result.status === "resolved" ? result.value : {
+                label: variation.label, render: undefined, error: AgentJson.errorMessage(result.error),
+                deviceErrors: [], warnings: [], seconds: 0
+            }
         })
         const outcomes = await Promises.sequentialAll(tasks)
         const renderSeconds = (performance.now() - startTime) / 1000
@@ -244,12 +254,14 @@ export namespace SoundSource {
         const reference = referenceOf(measured.flatMap(entry => entry.status === "success" ? entry.value.mapOr(value => [value], []) : []))
         const images: Array<string> = []
         const clips: Array<string> = []
+        const sequence: Array<Float32Array> = []
         const clipSeconds: Array<number> = []
         const notes: Array<string> = [...identicalNotes(request.variations, outcomes)]
         if (views.length > 0 && !supportsImages) {notes.push("Views skipped because image output is unavailable.")}
         const variations: Array<JsonObject> = []
         let focusInfo: Optional<JsonObject> = undefined
         for (const [index, outcome] of outcomes.entries()) {
+            deps.signal?.throwIfAborted()
             const attempt = measured[index]
             if (attempt.status === "failure") {
                 variations.push(failed({...outcome, error: "Analysis failed: " + AgentJson.errorMessage(attempt.error)}))
@@ -278,7 +290,7 @@ export namespace SoundSource {
                 !AuditionSpec.isSample(request.variations[index].sound.device))
             const compact = audio === true && detail !== "full" && !isDefined(focus)
             const summary = {
-                ...summarize(entry, reference), ...(compact ? {} : {sound}),
+                ...summarize(entry, reference), ...(isDefined(preview) ? {descriptors: sound} : compact ? {} : {sound}),
                 ...(hints.length > 0 ? {hints} : {}),
                 renderSeconds: round(outcome.seconds, 2)
             }
@@ -294,7 +306,8 @@ export namespace SoundSource {
             }
             const gain = gainToMatch(entry, reference) ?? 0.0
             const matched: AgentRender = {...zoomed, mix: scale(zoomed.mix, dbToGain(gain))}
-            const clip = heard ? clips.push(AudioClip.encode(matched.mix, matched.sampleRate)) - 1 : undefined
+            const clip = !heard ? undefined : isDefined(preview) ? PreviewSequence.append(sequence, matched)
+                : clips.push(AudioClip.encode(matched.mix, matched.sampleRate)) - 1
             const indices: Array<int> = []
             for (const view of drawn ? views : []) {
                 const image = await Promises.tryCatch(view.render({
@@ -309,7 +322,10 @@ export namespace SoundSource {
             }
             variations.push({...summary, ...(indices.length > 0 ? {images: indices} : {}), ...(isDefined(clip) ? {audio: clip} : {})})
         }
-        if (clips.length > 0) {notes.push(`audio: one clip per sounding variation at matched loudness. ${AudioClip.Hearing}`)}
+        if (sequence.length > 0) {
+            clips.push(PreviewSequence.encode(sequence))
+            notes.push(`One matched clip in candidate order. Each audio range is in seconds. ${AudioClip.Hearing}`)
+        } else if (clips.length > 0) {notes.push(`audio: one clip per sounding variation at matched loudness. ${AudioClip.Hearing}`)}
         const payload: JsonObject = {
             ...ListenFields.takes(variations),
             setup: {
@@ -321,7 +337,9 @@ export namespace SoundSource {
                 reference: label, referenceLufs: round(loudness.integratedLufs),
                 note: "gainToMatchDb brings each variation to the quietest one; views are drawn at matched loudness"
             }), null),
-            variations,
+            ...(isDefined(preview) ? {
+                ...preview, candidates: variations.map((entry, index) => PreviewSequence.candidate(request.variations[index], entry))
+            } : {variations}),
             renderSeconds: Math.round(renderSeconds * 100) / 100,
             ...(notes.length > 0 ? {notes} : {})
         }

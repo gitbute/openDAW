@@ -3,7 +3,7 @@ import {Float32Field, SchemaBox, BooleanField, PointerField} from "@opendaw/lib-
 import {asInstanceOf} from "@opendaw/lib-std"
 import {describe, expect, it, vi} from "vitest"
 import {isDefined, Option, Terminable, UUID} from "@opendaw/lib-std"
-import {PPQN} from "@opendaw/lib-dsp"
+import {PPQN, WavFile} from "@opendaw/lib-dsp"
 import {AgentToolResult, JsonObject} from "@/agent/AgentTool"
 import {ApparatDeviceBox, NoteEventBox} from "@opendaw/studio-boxes"
 import type {ScriptHostProtocol} from "@opendaw/studio-scripting"
@@ -78,6 +78,8 @@ const fakeEngine = (captured: Array<Captured>): AgentRenderEngine =>
 const {AudioTools} = await import("@/agent/listen/AudioTools")
 const createAuditionTool = (deps: Parameters<typeof AudioTools.create>[0]) => AudioTools.create(deps, "audition")
 const {SoundSource} = await import("./SoundSource")
+const {PreviewSounds} = await import("./PreviewSounds")
+const {WclapInspection} = await import("@/agent/catalog/WclapInspection")
 
 const textOf = (result: AgentToolResult): string =>
     result.content.map(item => item.type === "inputText" ? item.text : "").join("")
@@ -382,6 +384,92 @@ describe("audition rendering", () => {
         expect(variationsOf(result).map(entry => entry.label)).toEqual(["a", "b", "c"])
         expect(SoundSource.countNonFinite([Float32Array.of(0, NaN, Infinity)])).toBe(2)
         expect(PPQN.SemiQuaver * 16).toBe(PPQN.Bar)
+    })
+})
+
+describe("preview_sounds", () => {
+    const preview = (library: ScriptHostProtocol = host) => PreviewSounds.create({
+        project: () => {throw new Error("Preview read the live project")}, analyze: () => ({}),
+        supportsImages: () => false, sandbox: {host: library, env: createEnv, engine: fakeEngine([])}
+    })
+    const bank = {device: "wclap:test"}
+    const library: ScriptHostProtocol = {
+        ...host,
+        fetchAddition: async () => ({type: "wclap", role: "instrument", url: "opfs:/test", clapId: "test", name: "Test"}),
+        queryWclap: async query => {
+            if (query.type === "preset" && query.name === "Pads//Bad") {throw new Error("Unreadable patch")}
+            return {presets: [], parameters: [], value: null, texts: [], state: new Int8Array([4])}
+        }
+    }
+    it("keeps the original levels and ordered sound settings, matching only the playback", async () => {
+        const sound = (value: number) => ({device: "Vaporisateur", params: [{path: "cutoff", value}]})
+        const args = {
+            sounds: [sound(1000), {device: "NoSuch"}, sound(2000)], soundBars: 1,
+            notes: [{pitch: 63, startStep: 2, lengthSteps: 3}], detail: "full"
+        }
+        const result = await preview().execute({...args, audio: true})
+        expect(result.ok).toBe(true)
+        expect(payloadOf(result).candidates).toMatchObject([
+            {sound: sound(1000), gainToMatchDb: 0, audio: {fromSeconds: 0, toSeconds: 3},
+                descriptors: {notes: {list: [{pitch: 63, startSeconds: 0.25, heldMs: 375}]}}},
+            {sound: {device: "NoSuch"}, error: expect.any(String)},
+            {sound: sound(2000), gainToMatchDb: -6, audio: {fromSeconds: 3, toSeconds: 6}}
+        ])
+        const clips = result.content.filter(item => item.type === "inputAudio")
+        expect(clips).toHaveLength(1)
+        const bytes = Uint8Array.from(atob(clips[0].audioUrl.split(",")[1]), character => character.charCodeAt(0))
+        const {frames, sampleRate} = WavFile.decodeFloats(bytes.buffer)
+        expect(frames[0]).toHaveLength(sampleRate * 6)
+        const peak = (start: number) => frames[0].subarray(start, start + sampleRate)
+            .reduce((level, sample) => Math.max(level, Math.abs(sample)), 0)
+        expect(peak(0)).toBeCloseTo(peak(sampleRate * 3), 3)
+    })
+    it("pages across folders independently of enumeration order with exact reusable paths and failures", async () => {
+        const paths = ["Bass/Two", "Pads//Bad", "Bass/One", "Bass/One", "Pads//Two"]
+        const presets = vi.spyOn(WclapInspection, "presets").mockResolvedValue(paths)
+        const tool = preview(library)
+        const args = {bank, count: 2, soundBars: 1, pattern: "arp"}
+        const first = await tool.execute(args)
+        expect(first.ok).toBe(true)
+        expect(first.content).toHaveLength(1)
+        const {nextCursor, candidates} = payloadOf(first)
+        expect(candidates).toMatchObject([
+            {sound: {...bank, preset: "Bass/One"}, lufs: expect.any(Number), descriptors: {envelope: expect.any(Object)}},
+            {sound: {...bank, preset: "Pads//Bad"}, error: expect.stringContaining("Unreadable patch")}
+        ])
+        expect(nextCursor).toEqual(expect.any(String))
+        presets.mockResolvedValue([...paths].reverse())
+        const page = payloadOf(await tool.execute({...args, cursor: nextCursor}))
+        expect(page.candidates).toMatchObject([{sound: {preset: "Bass/Two"}}, {sound: {preset: "Pads//Two"}}])
+        expect(page.nextCursor).toBeUndefined()
+        const scoped = {...args, bank: {...bank, folder: "Pads"}}
+        expect((await tool.execute({...scoped, cursor: nextCursor})).ok).toBe(false)
+        expect(payloadOf(await tool.execute(scoped)).candidates).toMatchObject([{label: "Pads//Bad"}, {label: "Pads//Two"}])
+        presets.mockResolvedValue([...paths, "Bass/Four"])
+        expect((await tool.execute({...args, cursor: nextCursor})).ok).toBe(false)
+        presets.mockRestore()
+    }, 20_000)
+    it("rejects conflicting inputs and tick-like starts before loading the bank", async () => {
+        const fetchAddition = vi.fn(library.fetchAddition)
+        const tool = preview({...library, fetchAddition})
+        for (const args of [{bank, count: 7}, {bank, sound: bank}, {bank, sounds: [bank]}, {sound: bank, cursor: "abc"},
+            {bank, notes: [{pitch: 60, startStep: 240, lengthSteps: 240}]}, {bank, audio: "true"}]) {
+            expect((await tool.execute(args)).ok).toBe(false)
+        }
+        expect(fetchAddition).not.toHaveBeenCalled()
+    })
+    it("bounds stalled downloads and cancels before rendering", async () => {
+        const pending = Promise.withResolvers<never>()
+        const tool = preview({...library, fetchAddition: () => pending.promise})
+        const controller = new AbortController()
+        const cancelled = tool.execute({bank}, controller.signal)
+        controller.abort()
+        expect((await cancelled).ok).toBe(false)
+        vi.useFakeTimers()
+        const timed = tool.execute({bank})
+        await vi.advanceTimersByTimeAsync(40_001)
+        vi.useRealTimers()
+        expect(textOf(await timed)).toContain("40 s")
     })
 })
 
