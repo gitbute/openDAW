@@ -30,9 +30,9 @@ const GuideFiles: ReadonlyArray<[string, string]> = [
 const scriptGuide = (starter: string, entryPoints: string, dsp: string, routing: string = ""): string =>
     [starter.trim(), entryPoints, dsp, routing].filter(part => part.length > 0).join("\n\n")
 
-const SidechainRouting = "## Routing a // @sidechain from edit\n" +
-    "device.sidechain(\"<name>\").source = kickUnit (a unit, instrument or effect; null disconnects), or device.sideChain = kickUnit " +
-    "for the first declared one. Assign the code first: it declares the inputs. reference(\"ScriptSidechain\")."
+const SidechainRouting = "## Routing a // @sidechain from edit_project\n" +
+    "device.sidechain(\"<name>\").source = kickUnit (a unit, instrument or effect, null disconnects), or device.sideChain = kickUnit " +
+    "for the first declared one. Assign the code first to declare the inputs. get_studio_docs({topic:\"ScriptSidechain\"})."
 
 const ScriptDocs: Readonly<Record<string, ScriptDeviceDocs>> = {
     Apparat: {

@@ -1,4 +1,4 @@
-import {isDefined, Option, Optional} from "@opendaw/lib-std"
+import {isAbsent, isDefined, Option, Optional} from "@opendaw/lib-std"
 import type {JsonObject} from "@/agent/AgentTool"
 import type {CommunityScript} from "@/opendaw-api/CommunityIndex"
 import {WclapIndex} from "@/opendaw-api/WclapIndex"
@@ -15,7 +15,7 @@ export interface CardSources {
     describePlugin(source: WclapSource): Promise<Option<PluginDescription>>
 }
 
-export type PluginDescription = { readonly parameters: ReadonlyArray<JsonObject>, readonly presets: ReadonlyArray<string> }
+export type PluginDescription = { readonly parameters: ReadonlyArray<JsonObject>, readonly presets?: ReadonlyArray<string> }
 
 const MaxCardParameters = 200
 const MaxCardPresets = 60
@@ -93,7 +93,7 @@ export class CatalogCards {
     get topics(): ReadonlyArray<ManualTopic> {return this.#topics}
 
     topicListing(): string {
-        return `manual topics (reference({device: "manual:<slug>"})): ${this.#topics.map(({slug}) => slug).join(", ")}`
+        return `manual topics (get_studio_docs({device: "manual:<slug>"})): ${this.#topics.map(({slug}) => slug).join(", ")}`
     }
 
     handles(id: string): boolean {return /^(wclap|community|manual):/.test(id)}
@@ -129,7 +129,7 @@ export class CatalogCards {
             `vendor: ${info.vendor} | features: ${features.join(", ")} | ${local ? "stored on this device" : "openDAW catalogue"}` +
             (license.length > 0 ? ` | license: ${license}` : ""),
             description,
-            `create: const plugin = await openDAW.add("wclap:${info.clapId}", ${target}); await plugin.ready() (parameters in the same run)`,
+            `Use the listed id in const plugin = await openDAW.add(id, ${target}) then await plugin.ready() for parameters.`,
             ...WclapFacts.of(info.clapId)
         ]
         if (described.isEmpty()) {
@@ -142,17 +142,17 @@ export class CatalogCards {
                 ...(matched ? [] : [`none of ${parameters.length} matches '${search}'; search by name or module (several terms with |), or omit search`]),
                 ...shown.slice(0, MaxCardParameters).map(parameter => parameterLine(parameter, isDefined(search))),
                 ...(shown.length > MaxCardParameters
-                    ? [`… ${shown.length - MaxCardParameters} more: reference({device: "wclap:${info.clapId}", search: "<name or module>"})` +
+                    ? [`… ${shown.length - MaxCardParameters} more: get_studio_docs({device: id, search: "<name or module>"})` +
                     ", several terms with | (\"Filter|Waveshaper\"), or plugin.parameters in a script"] : []),
                 ...(hidden > 0 ? [`${hidden} unnamed placeholder slots hidden (still in plugin.parameters)`] : []),
                 ...WclapCardParameters.cautions(parameters),
                 `set: ${WclapPlugins.Usage}`,
-                presets.length > 0
+                isAbsent(presets) ? "presets unavailable" : presets.length > 0
                     ? `presets (await plugin.loadPreset("<name>")): ${presets.slice(0, MaxCardPresets).join(", ")}` +
-                    (presets.length > MaxCardPresets ? `, … ${presets.length - MaxCardPresets} more. Browse the bank with browse({kind:"preset",device:"wclap:${info.clapId}"})` : "")
+                    (presets.length > MaxCardPresets ? `, … ${presets.length - MaxCardPresets} more. Browse the bank with browse_library({kind:"preset",device:id})` : "")
                     : "presets: none the studio can read (neither clap.preset-discovery nor preset files in the bundle)")
         }
-        lines.push("how the studio hosts WebCLAPs: reference({device: \"Wclap\"})")
+        lines.push("how the studio hosts WebCLAPs: get_studio_docs({device: \"Wclap\"})")
         return lines.filter(line => line.length > 0).join("\n")
     }
 
@@ -166,19 +166,19 @@ export class CatalogCards {
         const source = await this.#sources.loadScript(script)
         if (target === "project") {
             lines.push("A project script (it edits a whole project), not a device: openDAW.add cannot install it. " +
-                "Adapt it in edit (it uses the same scripting API). Source:",
+                "Adapt it in edit_project (it uses the same scripting API). Source:",
                 source.length > MaxSource ? `${source.slice(0, MaxSource)}\n… [truncated]` : source)
             return lines.join("\n")
         }
         const device = target === "apparat" ? "Apparat" : target === "werkstatt" ? "Werkstatt" : "Spielwerk"
         const declarations = source.match(Declaration) ?? []
         lines.push(
-            `create: const device = await openDAW.add("community:${slug}", ${device === "Apparat" ? "project" : "unit, index?"}) (a ${device})`,
+            `create: const device = await openDAW.add(id, ${device === "Apparat" ? "project" : "unit, index?"}) (a ${device})`,
             ...(declarations.length > 0 ? ["declarations:", ...declarations] : []),
             "set: device.parameter(\"<label>\").value = x | automate: unit.addValueTrack(device.parameter(\"<label>\"), \"value\")",
             ...(declarations.some(line => line.startsWith("// @sidechain"))
                 ? ["route: device.sidechain(\"<name>\").source = <unit, instrument or effect> (device.sideChain for the first)"] : []),
-            `the code is device.code; reference({device: "${device}"}) has the programming guide`)
+            `the code is device.code; get_studio_docs({device: "${device}"}) has the programming guide`)
         return lines.filter(line => line.length > 0).join("\n")
     }
 }

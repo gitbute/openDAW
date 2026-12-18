@@ -59,7 +59,7 @@ export namespace CatalogResolver {
                 const script = (await findScript(sources, key)).unwrapOrElse(() => panic(`Unknown community script '${id}'`))
                 if (script.target === "project") {
                     return panic(`'${id}' is a project script (it edits a whole project), not a device, so it cannot be added. ` +
-                        "Read it with reference and write the equivalent in edit")
+                        "Read it with get_studio_docs and write the equivalent in edit_project")
                 }
                 return {type: "script", device: ScriptDevices[script.target], code: await sources.loadScript(script), name: script.name}
             }

@@ -78,11 +78,10 @@ export class ApiReference {
         }))
         return [
             ...(isDefined(devices) ? [devices.listing()] : []),
-            'WebCLAP: browse({kind:"instrument",source:"webclap"}) or browse({kind:"audio-effect",source:"webclap"})',
-            'Banks: browse({kind:"preset",device:id}). Library: browse({kind:"preset"}), browse({kind:"sample"})',
-            "audition({sound:{device:id,preset:path}}) returns measurements. Optional audio: hear:true",
-            "edit (TypeScript, no imports): const project = await openDAW.getProject()",
-            "reference({topic}): chapter, symbol, Type.member or members:Type",
+            'browse_library({kind:"instrument",source:"webclap"}), browse_library({kind:"preset",device:id}), browse_library({kind:"sample"})',
+            "preview_sounds({sound:entry.sound}) returns measurements. Pass audio:true for a clip.",
+            "edit_project runs TypeScript without imports. Start with const project = await openDAW.getProject()",
+            "get_studio_docs({topic}) accepts sounds, WebCLAP, routing, chapter, symbol, Type.member or members:Type.",
             `Guide: ${chapters}`,
             "Entry points:",
             ...entries
@@ -97,14 +96,19 @@ export class ApiReference {
         const chapter = (): Option<string> =>
             this.#chapter(query).map(found => {
                 const intro = found.order === 1 ? [
-                    "For MCP, use edit on the open project. Skip the editor, newProject, openInStudio and dialog instructions below.",
-                    "Example edit code for a 4/4 bar with one note",
+                    "For MCP, use edit_project on the open project. Skip the editor, newProject, openInStudio and dialog instructions below.",
+                    "Example script for a 4/4 bar with one note. Each step is a sixteenth. The script takes PPQN ticks.",
                     "const project = await openDAW.getProject()",
-                    'const unit = project.addInstrumentUnit("Vaporisateur", {label: "Lead"})',
-                    "unit.noteTracks[0].addRegion({position:0, duration:PPQN.Bar}).addEvent({pitch:60, position:0, duration:PPQN.Quarter, velocity:0.8})",
+                    'const unit = await openDAW.addSound(project, {device:"stock:Vaporisateur", params:[]}, {label:"Lead"})',
+                    "const startStep = 0, lengthSteps = 4",
+                    "unit.noteTracks[0].addRegion({position:0, duration:PPQN.Bar}).addEvent({pitch:60, velocity:0.8,",
+                    "    position:startStep * PPQN.SemiQuaver, duration:lengthSteps * PPQN.SemiQuaver})",
                     "Check with apply:false. Commit with apply:true and a fresh editId.",
                     ""
-                ].join("\n") : ""
+                ].join("\n") : found.order === 9
+                    ? "For edit_project use const project = await openDAW.getProject() and omit openInStudio(). " +
+                    "See get_studio_docs({topic:\"routing\"}) for a group, send and sidechain, or topic \"sounds\" for a patch and notes.\n"
+                    : ""
                 return `Guide chapter ${found.order}: ${found.title}\n\n${intro}${found.body}`
             })
         const explicitChapter = /^(guide|chapter)\b|^\d+$/i.test(query)
@@ -115,15 +119,19 @@ export class ApiReference {
 
     suggestions(topic: string): ReadonlyArray<string> {
         const words = topic.toLowerCase().split(/[^a-z0-9]+/).filter(word => word.length > 2)
+        const member = topic.includes(".") ? words.at(-1) : undefined
         const candidates = this.#index.declarations.flatMap(declaration => [
             {name: declaration.name, key: declaration.name.toLowerCase(), type: true},
             ...declaration.members.map(member =>
                 ({name: `${declaration.name}.${member.name}`, key: member.name.toLowerCase(), type: false}))
         ])
         return candidates
-            .map(candidate => ({...candidate, score: words.reduce((sum, word) => sum + matchScore(candidate.key, word), 0)}))
+            .map(candidate => ({
+                ...candidate, score: words.reduce((sum, word) => sum + matchScore(candidate.key, word), 0),
+                member: isDefined(member) && !candidate.type ? matchScore(candidate.key, member) : 0
+            }))
             .filter(({score}) => score > 0)
-            .sort((first, second) => second.score - first.score
+            .sort((first, second) => second.member - first.member || second.score - first.score
                 || Number(second.type) - Number(first.type) || first.name.length - second.name.length)
             .map(({name}) => name)
             .filter((name, index, names) => names.indexOf(name) === index)
@@ -156,7 +164,7 @@ export class ApiReference {
         const alternatives = this.#index.unionOf(declaration.name)
         if (alternatives.length > 0) {
             return `${declaration.name} is one of: ${alternatives.join(" | ")}. ` +
-                `Members of each: reference({topic:"members:${alternatives[0]}"})`
+                `Members of each: get_studio_docs({topic:"members:${alternatives[0]}"})`
         }
         const seen = new Set<string>()
         const visited = new Set<string>()
@@ -205,7 +213,7 @@ export class ApiReference {
         if (isDefined(member)) {return this.#members(owner, this.#index.resolveMember(owner, member))}
         return this.#index.find(query).map(declaration => {
             const parents = declaration.parents.length > 0
-                ? `\n// extends ${declaration.parents.join(", ")} (reference({topic:"members:${declaration.name}"}) lists every member)` : ""
+                ? `\n// extends ${declaration.parents.join(", ")} (get_studio_docs({topic:"members:${declaration.name}"}) lists every member)` : ""
             return `${declaration.text}${parents}`
         }).match({
             none: () => this.#members(undefined, this.#index.membersNamed(query).slice(0, MaxMemberMatches)),

@@ -1,8 +1,9 @@
-import {SampleStorage} from "@opendaw/studio-core"
+import {SampleStorage, WclapStorage} from "@opendaw/studio-core"
 import {WclapParameterAdapters} from "@opendaw/studio-adapters"
 import {CommunitySampleAPI} from "@/community/CommunitySampleAPI"
 import {CommunityIndex} from "@/opendaw-api/CommunityIndex"
 import {OpenSampleAPI} from "@/opendaw-api/OpenSampleAPI"
+import {OpenPresetAPI} from "@/opendaw-api/OpenPresetAPI"
 import {Option} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
 import type {AgentTool} from "@/agent/AgentTool"
@@ -10,7 +11,8 @@ import {TubularCartridges} from "../../../../../../crates/stock-devices/device-t
 import type {StudioService} from "@/service/StudioService"
 import {ApiReference} from "./ApiReference"
 import {DeviceCatalog} from "./DeviceCatalog"
-import {AssetSources, WclapSource} from "./AssetCatalog"
+import {AssetSources, StockDevice, WclapSource} from "./AssetCatalog"
+import {CatalogDiscovery} from "./CatalogDiscovery"
 import {CatalogTools} from "./CatalogTools"
 import {CatalogCards, PluginDescription} from "./CatalogCards"
 import {WclapInspection} from "./WclapInspection"
@@ -21,13 +23,19 @@ import {WclapPlugins} from "./WclapPlugins"
 
 export namespace CatalogToolbox {
 
+    const stock = (): ReadonlyArray<StockDevice> => devices().entries
+        .filter(entry => entry.key !== "Wclap" && entry.key !== "WclapMidi")
+        .map(entry => ({
+            key: entry.key, role: entry.category, tags: CatalogSources.tagsOf(entry.key),
+            description: entry.summary.length > 0 ? entry.summary : devices().describe(entry)
+        }))
+
+    const pluginCount = ({wclap}: WclapSource) => WclapInspection.presetCount(WclapStorage.urlOf(wclap.id), wclap.info.clapId)
+    const discovery = CatalogDiscovery.create(stock, CatalogSources.publishedWclaps, reader => OpenPresetAPI.get().list(reader), pluginCount)
+    export const {warmup, overview} = discovery
+
     export const sources = (service: StudioService): AssetSources => ({
-        devices: () => devices().entries
-            .filter(entry => entry.key !== "Wclap" && entry.key !== "WclapMidi")
-            .map(entry => ({
-                key: entry.key, role: entry.category, tags: CatalogSources.tagsOf(entry.key),
-                description: entry.summary.length > 0 ? entry.summary : devices().describe(entry)
-            })),
+        devices: stock, stockCount: discovery.stockCount, pluginCount,
         presets: reader => ScriptAssetHost.presetEntries(service, reader),
         samples: {
             stock: () => OpenSampleAPI.get().tree(),
@@ -57,7 +65,8 @@ export namespace CatalogToolbox {
         }))
         if (inspected.status === "resolved") {return Option.wrap(inspected.value)}
         const loaded = service.optProject.mapOr(project => WclapPlugins.parametersOf(project.boxGraph, clapId), [])
-        return loaded.length > 0 ? Option.wrap({parameters: loaded, presets: []}) : Option.None
+        console.warn("WebCLAP inspection unavailable", inspected.error)
+        return loaded.length > 0 ? Option.wrap({parameters: loaded}) : Option.None
     }
 
     export const cards = (service: StudioService): CatalogCards => new CatalogCards({
@@ -70,6 +79,6 @@ export namespace CatalogToolbox {
 
     export const create = (service: StudioService): ReadonlyArray<AgentTool> => [
         CatalogTools.browse(sources(service)),
-        CatalogTools.reference(devices(), cards(service), reference())
+        CatalogTools.reference(devices(), cards(service), reference(), overview)
     ]
 }

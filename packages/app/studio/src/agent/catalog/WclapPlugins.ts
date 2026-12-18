@@ -96,14 +96,14 @@ export namespace WclapPlugins {
         const offDefault = changed(box, views)
         const clapId = box.clapId.getValue()
         return {
-            device: box.label.getValue(), clapId, uuid: UUID.toString(box.address.uuid),
+            device: box.label.getValue(), clapId, id: `wclap:${clapId}`, uuid: UUID.toString(box.address.uuid),
             ...(isDefined(status) ? {state: status.state, ...(status.message.length > 0 ? {message: status.message} : {})} : {}),
             parameters: named,
             ...(all.length > named ? {placeholdersHidden: all.length - named} : {}),
             ...(offDefault.length > 0 ? {changed: offDefault.slice(0, MaxChanged)} : {}),
             ...(offDefault.length > MaxChanged ? {moreChanged: offDefault.length - MaxChanged} : {}),
             ...(named > 0 ? {
-                find: `reference({device: "wclap:${clapId}", search: "<name|module>"}) lists matching parameters with steps`,
+                find: `get_studio_docs({device: id, search: "<name|module>"}) lists matching parameters with steps`,
                 usage: Usage
             } : {})
         }

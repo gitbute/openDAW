@@ -1,5 +1,5 @@
 import {describe, expect, it, vi} from "vitest"
-import {isAbsent, Option, UUID} from "@opendaw/lib-std"
+import {Arrays, isAbsent, Option, UUID} from "@opendaw/lib-std"
 import {AgentJson, JsonObject} from "@/agent/AgentTool"
 import type {PresetEntry} from "@opendaw/studio-core"
 import type {SampleIndex, SampleIndexEntry} from "@/opendaw-api/SampleIndex"
@@ -25,6 +25,7 @@ import {ApiReference, GuideChapter} from "./ApiReference"
 import {AssetCatalog, AssetSources, BrowseRequest, DeviceRole, WclapSource} from "./AssetCatalog"
 import {DeviceCatalog, ManualSummary} from "./DeviceCatalog"
 import {CatalogTools} from "./CatalogTools"
+import {CatalogDiscovery} from "./CatalogDiscovery"
 import {CatalogCards, PluginDescription, WclapCardParameters} from "./CatalogCards"
 import {CatalogResolver, ResolverSources} from "./CatalogResolver"
 
@@ -278,6 +279,58 @@ describe("ApiReference", () => {
     })
 })
 
+describe("CatalogDiscovery", () => {
+    it("shares one bounded index with the docs without fetching banks or waiting for metadata", async () => {
+        const pending = Promise.withResolvers<ReadonlyArray<WclapSource>>()
+        const plugins = vi.fn(() => pending.promise)
+        const presets = vi.fn(async () => (await sources.presets()).filter(entry => entry.source === "stock"))
+        const count = vi.fn((): Option<number> => Option.None)
+        const discovery = CatalogDiscovery.create(sources.devices, plugins, presets, count)
+        const tool = CatalogTools.reference(devices, cards, reference, discovery.overview)
+        expect(discovery.overview()).toMatchObject({status: {webclap: "pending"}, webclap: []})
+        expect(plugins).not.toHaveBeenCalled()
+        expect(presets).not.toHaveBeenCalled()
+        discovery.warmup()
+        await vi.waitFor(() => expect(discovery.overview()).toMatchObject({
+            status: {webclap: "pending", stockPresets: "ready"},
+            stock: [{id: "stock:Vaporisateur", presetCount: 1}, {id: "stock:Korpus", presetCount: 0}]
+        }))
+        pending.resolve([...wclaps, ...Array.from({length: 12}, (_, index) =>
+            wclapSource("com.more." + index, "Name".repeat(1000), "instrument", ["instrument"]))])
+        await vi.waitFor(() => expect(discovery.overview().status).toMatchObject({webclap: "ready"}))
+        const projection = discovery.overview()
+        expect(projection.webclap).toHaveLength(6)
+        expect(JSON.stringify(projection).length).toBeLessThan(4000)
+        expect(projection.webclap).toContainEqual(expect.objectContaining({
+            name: "Acme Synth", id: "wclap:com.acme.synth", presetCount: "unknown",
+            sound: {device: "wclap:com.acme.synth", params: []}
+        }))
+        const [result] = (await tool.execute({})).content
+        if (result.type !== "inputText") {throw new Error("Expected a text index")}
+        expect(result.text).toContain(JSON.stringify(projection))
+        count.mockReturnValue(Option.wrap(0))
+        expect(discovery.overview().webclap).toContainEqual(expect.objectContaining({presetCount: 0}))
+        expect(plugins).toHaveBeenCalledOnce()
+        expect(presets).toHaveBeenCalledOnce()
+    })
+
+    it("distinguishes unavailable indexes from empty ones and ignores stale connections", async () => {
+        const previous = Promise.withResolvers<ReadonlyArray<WclapSource>>()
+        const plugins = vi.fn(sources.wclaps).mockImplementationOnce(() => previous.promise)
+            .mockRejectedValueOnce(new Error("offline"))
+        const discovery = CatalogDiscovery.create(sources.devices, plugins, async () => Arrays.empty(), () => Option.None)
+        discovery.warmup()
+        discovery.warmup()
+        await vi.waitFor(() => expect(discovery.overview().status).toEqual({webclap: "unavailable", stockPresets: "ready"}))
+        previous.resolve(wclaps)
+        await new Promise(resolve => setTimeout(resolve, 0))
+        expect(discovery.overview().webclap).toEqual([])
+        discovery.warmup()
+        await vi.waitFor(() => expect(discovery.overview().status).toMatchObject({webclap: "ready"}))
+        expect(discovery.overview().webclap).toHaveLength(1)
+    })
+})
+
 describe("AssetCatalog", () => {
     const device = "wclap:com.acme.synth"
     const collect = async (library: AssetSources, request: BrowseRequest): Promise<ReadonlyArray<JsonObject>> => {
@@ -336,12 +389,12 @@ describe("AssetCatalog", () => {
         ])
         expect(await collect(library, {kind: "instrument", source: "webclap"})).toEqual([{
             type: "entry", id: device, name: "Acme Synth", vendor: "Acme", tags: "instrument, synthesizer",
-            description: "Acme Synth is a plugin. It has more to say."
+            description: "Acme Synth is a plugin. It has more to say.", presetCount: "unknown", sound: {device, params: []}
         }])
         expect(await collect(library, {kind: "device", source: "user"})).toMatchObject([{id: "wclap:org.local.fx", role: "audio-effect"}])
         expect(await collect(library, {kind: "midi-effect", source: "webclap"})).toMatchObject([{id: "wclap:com.acme.arp"}])
         expect(await collect(library, {kind: "soundfont", source: "stock"})).toEqual([
-            {type: "entry", id: `soundfont:${soundfontId}`, name: "Piano", sizeKb: 2}
+            {type: "entry", id: `soundfont:${soundfontId}`, name: "Piano", sizeKb: 2, sound: {device: `soundfont:${soundfontId}`, params: []}}
         ])
         const scripts = await collect(library, {kind: "script"})
         expect(scripts.map(item => [item.id, item.device])).toEqual([
@@ -390,7 +443,7 @@ describe("AssetCatalog", () => {
         expect(await collect(sources, request)).toEqual([{type: "folder", folder: "Drums", count: 2}])
         expect(await collect(sources, {...request, folder: "Drums"})).toEqual([
             {type: "folder", folder: "Drums/Kicks", count: 1},
-            {type: "entry", id: `sample:${hat.uuid}`, name: "Hat", seconds: 0.46}
+            {type: "entry", id: `sample:${hat.uuid}`, name: "Hat", seconds: 0.46, sound: {device: `sample:${hat.uuid}`, params: []}}
         ])
         expect(await collect(sources, {...request, folder: "Drums/Kicks"})).toMatchObject([{id: `sample:${kick.uuid}`}])
         expect(await collect(sources, {...request, source: "community", folder: "Hits"})).toMatchObject([{name: "Chime"}])
@@ -424,7 +477,8 @@ describe("AssetCatalog", () => {
                 if (typeof item.folder === "string") {
                     played.push(...await walk(item.folder))
                 } else {
-                    const sound = AuditionSpec.parseSound(item, "sound").result()
+                    if (!AgentJson.isJsonObject(item.sound)) {throw new Error("Expected sound")}
+                    const sound = AuditionSpec.parseSound(item.sound, "sound").result()
                     expect(sound.device).toBe(device)
                     if (isAbsent(sound.preset)) {throw new Error("Expected preset path")}
                     played.push(sound.preset)
@@ -434,7 +488,7 @@ describe("AssetCatalog", () => {
         }
         expect((await walk()).sort()).toEqual(paths.sort())
         expect(await collect(library, {...request, folder: "Bank 1"})).toEqual([
-            {type: "folder", folder: "Bank 1/Été", count: 1}, {type: "entry", device, preset: "Bank 1/Leaf"}
+            {type: "folder", folder: "Bank 1/Été", count: 1}, {type: "entry", device, preset: "Bank 1/Leaf", sound: {device, params: [], preset: "Bank 1/Leaf"}}
         ])
         const effect = "wclap:com.acme.verb"
         const flat = {...sources, pluginPresets: async () => ["Room", "Hall"]}
@@ -491,7 +545,7 @@ describe("AssetCatalog", () => {
         expect(await collect(library, {kind: "audio-effect", source: "user"})).toEqual([])
         expect(await collect(library, {kind: "audio-effect", source: "webclap"})).toEqual([])
         expect(await collect(library, {kind: "preset", device: id})).toEqual([
-            {type: "entry", device: id, preset: winner.wclap.id}
+            {type: "entry", device: id, preset: winner.wclap.id, sound: {device: id, preset: winner.wclap.id, params: []}}
         ])
         expect(pluginPresets).toHaveBeenCalledExactlyOnceWith(winner)
         const reference = new CatalogCards({...resolverSources, wclaps, describePlugin: async () => Option.None}, [])
@@ -668,7 +722,7 @@ describe("AssetCatalog", () => {
         await vi.advanceTimersByTimeAsync(40000)
         const result = await pending.finally(() => vi.useRealTimers())
         expect(result.unavailable).toContain(device + " (timeout)")
-        expect(await collect(library, request)).toEqual([{type: "entry", device, preset: "Leads/Glass"}])
+        expect(await collect(library, request)).toMatchObject([{type: "entry", device, preset: "Leads/Glass"}])
     })
 
     it("uses each bundled plugin's description for browsing and reference", async () => {
@@ -719,13 +773,20 @@ describe("CatalogCards", () => {
         const verb = (await cards.card("wclap:com.acme.verb")).unwrap()
         expect(verb).toContain("# Acme Verb (WebCLAP audio-effect, wclap:com.acme.verb)")
         expect(verb).toContain("vendor: Acme | features: audio-effect, reverb")
-        expect(verb).toContain("openDAW.add(\"wclap:com.acme.verb\", unit, index?)")
+        expect(verb).toContain("openDAW.add(id, unit, index?)")
         expect(verb).toContain("- Decay [7]: 2 \"2.0 s\" (0.1..20, default 2)")
         expect(verb).toContain("presets (await plugin.loadPreset(\"<name>\")): Hall")
         const synth = (await cards.card("wclap:com.acme.synth")).unwrap()
-        expect(synth).toContain("openDAW.add(\"wclap:com.acme.synth\", project)")
+        expect(synth).toContain("openDAW.add(id, project)")
         expect(synth).toContain("parameters: unknown (the plugin could not be loaded here)")
         expect((await cards.card("wclap:nope")).isEmpty()).toBe(true)
+    })
+
+    it("keeps unavailable banks distinct from confirmed empty banks", async () => {
+        const fallback = new CatalogCards({...resolverSources, describePlugin: async () => Option.wrap({parameters: []})}, [])
+        const empty = new CatalogCards({...resolverSources, describePlugin: async () => Option.wrap({parameters: [], presets: []})}, [])
+        expect((await fallback.card("wclap:com.acme.synth")).unwrap("fallback")).toContain("presets unavailable")
+        expect((await empty.card("wclap:com.acme.synth")).unwrap("empty")).toContain("presets: none")
     })
 
     it("links long plugin lists to their navigable bank", async () => {
@@ -733,7 +794,7 @@ describe("CatalogCards", () => {
             describePlugin: async source => Option.wrap({parameters: [], presets: await sources.pluginPresets(source)})
         }, [])
         const card = (await reference.card("wclap:com.acme.synth")).unwrap("Acme Synth")
-        expect(card).toContain('browse({kind:"preset",device:"wclap:com.acme.synth"})')
+        expect(card).toContain('browse_library({kind:"preset",device:id})')
         expect(card).not.toContain("query:")
     })
 
@@ -774,7 +835,7 @@ describe("CatalogCards", () => {
         const wobble = (await cards.card("community:tape-wobble")).unwrap()
         expect(wobble).toContain("author: Ada | tags: lo-fi, modulation")
         expect(wobble).toContain("// @param rate 0.1 20 2 exp Hz")
-        expect(wobble).toContain("openDAW.add(\"community:tape-wobble\", unit, index?) (a Werkstatt)")
+        expect(wobble).toContain("openDAW.add(id, unit, index?) (a Werkstatt)")
         const cleanup = (await cards.card("community:cleanup")).unwrap()
         expect(cleanup).toContain("not a device")
         expect(cleanup).toContain("project.openInStudio()")
@@ -900,10 +961,10 @@ describe("CatalogTools", () => {
         const [block] = index.content
         if (block.type !== "inputText") {throw new Error("Expected a text index")}
         expect(block.text).toContain(devices.listing())
-        expect(block.text).toContain('browse({kind:"instrument",source:"webclap"})')
-        expect(block.text).toContain('browse({kind:"preset",device:id})')
-        expect(block.text).toContain('browse({kind:"sample"})')
-        expect(block.text).toContain("audition({sound:{device:id,preset:path}})")
+        expect(block.text).toContain('browse_library({kind:"instrument",source:"webclap"})')
+        expect(block.text).toContain('browse_library({kind:"preset",device:id})')
+        expect(block.text).toContain('browse_library({kind:"sample"})')
+        expect(block.text).toContain("preview_sounds({sound:entry.sound})")
         expect(block.text).toContain("measurements")
         expect(await tool.execute({topic: "guide"})).toEqual(index)
         expect(await tool.execute({topic: "API index"})).toEqual(index)
@@ -916,6 +977,8 @@ describe("CatalogTools", () => {
         expect((await referenceTool.execute({topic: "production"})).ok).toBe(false)
         const guides = {
             WebCLAP: ["nextCursor", "loadPreset", "Plucks/ACME"],
+            routing: ["addGroupUnit", "addAuxUnit", "addSend", "compressor.sideChain", "compare_project_changes"],
+            sounds: ["openDAW.addSound", "unit.setSound", "PPQN.SemiQuaver", "startStep", "lengthSteps"],
             "reference-audio": ["sample:<uuid>", "referenceAt", "LUFS"],
             analysis: ["lufsPerBar", "sustainDb"],
             probing: ["THD", "RT60"]

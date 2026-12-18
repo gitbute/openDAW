@@ -1,5 +1,5 @@
 import {ProductionGuides} from "../ProductionGuides"
-import {isAbsent, isDefined, Optional} from "@opendaw/lib-std"
+import {isAbsent, isDefined, Optional, Provider} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
 import {AgentTool, AgentToolResult, JsonObject, JsonValue} from "@/agent/AgentTool"
 import {AssetCatalog, AssetKinds, AssetOrigins, AssetSources} from "./AssetCatalog"
@@ -19,7 +19,7 @@ export namespace CatalogTools {
     export const browse = (sources: AssetSources): AgentTool => ({
         name: "browse",
         description: "Browse instruments, effects, preset banks, samples, soundfonts and scripts. Start with {} for kinds or pass a kind directly. " +
-            "Use instrument or sample ids as audition devices. For a WebCLAP bank, pass kind=preset and its device id " +
+            "Pass an entry's sound to preview_sounds or compare_project_changes. For a WebCLAP bank, pass kind=preset and its device id " +
             "(downloads a missing bundle). Use the returned preset path verbatim. Repeat the same arguments with " +
             "cursor=nextCursor until omitted. If unavailable lists missing sources, restart without cursor after recovery.",
         inputSchema: {
@@ -65,7 +65,7 @@ export namespace CatalogTools {
         }
     })
 
-    export const reference = (catalog: DeviceCatalog, cards: CatalogCards, api: ApiReference): AgentTool => ({
+    export const reference = (catalog: DeviceCatalog, cards: CatalogCards, api: ApiReference, library?: Provider<JsonObject>): AgentTool => ({
         name: "reference",
         description: "Call with no arguments for device keys, sound libraries and the scripting index. Use topic for chapters or methods, device for controls, manuals and examples. " +
             "WebCLAP device cards download missing bundles.",
@@ -73,8 +73,8 @@ export namespace CatalogTools {
             type: "object",
             additionalProperties: false,
             properties: {
-                topic: {type: "string", description: "guide, 1 (getting started), 9 (cookbook), reference-audio, WebCLAP, analysis, probing, devices, symbol, Type.member or members:Type"},
-                device: {type: "string", description: "Device key from reference() or id (stock:, wclap:, community:, manual:)"},
+                topic: {type: "string", description: "guide, 1 (getting started), 9 (cookbook), routing, sounds, reference-audio, WebCLAP, analysis, probing, devices, symbol, Type.member or members:Type"},
+                device: {type: "string", description: "Device key from get_studio_docs() or id (stock:, wclap:, community:, manual:)"},
                 example: {type: "string", description: "Script devices only: example name to return its code"},
                 section: {type: "string", enum: [...CardSections], description: "Stock devices: card (default), views (script devices' custom-view guide), manual, full"},
                 search: {type: "string", description: "wclap: cards only: list just the parameters whose name, module or value texts contain this (several terms with |, e.g. 'filter|cutoff')"}
@@ -90,7 +90,10 @@ export namespace CatalogTools {
                     return AgentToolResult.failure("Specify a device for search, example or section")
                 }
                 if (topic === "devices") {return AgentToolResult.text(listing())}
-                if (!isDefined(topic)) {return AgentToolResult.text(api.overview(catalog))}
+                if (isAbsent(topic) || /^(guide|api index)$/i.test(topic)) {
+                    const index = api.overview(catalog)
+                    return AgentToolResult.text(isDefined(library) ? `${index}\nLibrary data\n${JSON.stringify(library())}` : index)
+                }
                 if (/^w(eb)?clap$/i.test(topic)) {return AgentToolResult.text(ProductionGuides.webclap)}
                 const guide = ProductionGuides.get(topic)
                 if (guide.nonEmpty()) {return AgentToolResult.text(guide.unwrap())}
@@ -98,7 +101,7 @@ export namespace CatalogTools {
                     none: () => {
                         const suggestions = api.suggestions(topic)
                         return AgentToolResult.failure(`No chapter or symbol '${topic}'.` +
-                            (suggestions.length > 0 ? ` Did you mean: ${suggestions.slice(0, 5).join(", ")}?` : "") + " Call reference() for the index.")
+                            (suggestions.length > 0 ? ` Did you mean: ${suggestions.slice(0, 5).join(", ")}?` : "") + " Call get_studio_docs() for the index.")
                     },
                     some: text => AgentToolResult.text(text)
                 })
@@ -109,7 +112,7 @@ export namespace CatalogTools {
                 const card = await Promises.tryCatch(cards.card(device, optString(args, "search")))
                 if (card.status === "rejected") {return AgentToolResult.failure(`Cannot load '${device}': ${String(card.error)}`)}
                 return card.value.match({
-                    none: () => AgentToolResult.failure(`Unknown id '${device}'. Find ids with browse.\n${cards.topicListing()}`),
+                    none: () => AgentToolResult.failure(`Unknown id '${device}'. Find ids with browse_library.\n${cards.topicListing()}`),
                     some: text => AgentToolResult.text(text)
                 })
             }
@@ -120,7 +123,7 @@ export namespace CatalogTools {
                     if (isDefined(example)) {
                         return catalog.example(entry, example).match({
                             none: () => AgentToolResult.failure(`No example '${example}' for ${entry.key}. ` +
-                                `Call reference({device: "${entry.key}"}) for the list.`),
+                                `Call get_studio_docs({device: "${entry.key}"}) for the list.`),
                             some: code => AgentToolResult.text(code)
                         })
                     }

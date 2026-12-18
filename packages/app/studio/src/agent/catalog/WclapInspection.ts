@@ -1,4 +1,4 @@
-import {isDefined, isNull, Nullable, Optional, panic} from "@opendaw/lib-std"
+import {int, isDefined, isNull, Nullable, Option, Optional, panic} from "@opendaw/lib-std"
 import {WclapBundles} from "@opendaw/studio-core"
 import type {WclapBundleFile} from "@opendaw/studio-adapters"
 import {createWclapInspector, WclapInspector, WclapParamDescription, WclapParamValue} from "@opendaw/studio-core-wasm"
@@ -53,9 +53,17 @@ export namespace WclapInspection {
         return chunks.map(({path, bytes}) => ({name: path.slice(prefix.length, -".fxp".length), state: bytes.subarray(FxpHeader)}))
     }
 
-    export const presets = async (url: string, clapId: string): Promise<ReadonlyArray<string>> => [
-        ...(await use().presets(url, clapId)).map(({name}) => name), ...(await bundlePresets(url)).map(({name}) => name)
-    ]
+    const counts = new Map<string, int>()
+
+    export const presetCount = (url: string, clapId: string): Option<int> => Option.wrap(counts.get(JSON.stringify([url, clapId])))
+
+    export const presets = async (url: string, clapId: string): Promise<ReadonlyArray<string>> => {
+        const names = [
+            ...(await use().presets(url, clapId)).map(({name}) => name), ...(await bundlePresets(url)).map(({name}) => name)
+        ]
+        counts.set(JSON.stringify([url, clapId]), new Set(names).size)
+        return names
+    }
 
     // the plugin's state after loading the preset, undefined when it has none of that name
     const presetState = async (url: string, clapId: string, name: string): Promise<Optional<Uint8Array>> => {

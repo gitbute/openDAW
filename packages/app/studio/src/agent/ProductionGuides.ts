@@ -1,24 +1,48 @@
 import {Option} from "@opendaw/lib-std"
 
 export namespace ProductionGuides {
-    export const webclap = String.raw`browse({kind:"instrument",source:"webclap"}) lists plugins. An instrument or effect id opens its bank, e.g. browse({kind:"preset",device:"wclap:org.surge-synth-team.surge-xt"}). Some plugins have no exposed bank.
-For a folder, pass its returned path, e.g. browse({kind:"preset",device:"wclap:org.surge-synth-team.surge-xt",folder:"Plucks"}). When a page has nextCursor, repeat the same arguments with cursor set to nextCursor.
-reference({device:id,search:"filter|cutoff"}) filters plugin controls. This swap example accepts only instrument bank entries, with their device and full preset path.
-audition({bars:{from:1,to:2},swap:{unit:"Hook",variations:[{label:"pluck",device:entry.device,preset:entry.preset}]},hear:true})
-An edit script can use the same id and preset path.
-const project = await openDAW.getProject()
-const synth = await openDAW.add("wclap:org.surge-synth-team.surge-xt", project)
-await synth.loadPreset("Plucks/ACME")
-const unit = synth.audioUnit
-unit.label = "Hook"
-For a default patch, await synth.ready() makes the parameters available. Library presets support const unit = (await openDAW.add("preset:<uuid>", project)).audioUnit or await openDAW.applyPreset(existingUnit,"preset:<uuid>"). reference({topic:"WclapDevice"}) lists the API.`
+    export const webclap = String.raw`browse_library({kind:"instrument",source:"webclap"}) lists published plugins. Use source:"user" for local ones.
+browse_library({kind:"preset",device:id}) opens a bank and may download the plugin. A presetCount of "unknown" means the bank has yet to be read. Zero means the studio found no readable presets.
+Use a returned folder path verbatim with browse_library({kind:"preset",device:id,folder:path}). Repeat the same arguments with cursor:nextCursor for the next page.
+preview_sounds({bank:{device:id,folder:path},count:6,pattern:"arp",audio:true}) tries patches. Omit folder to sample across folders. Each tool has its own cursor.
+compare_project_changes({bars:{from:1,to:2},trackId,sounds:[entry.sound],audio:true}) compares the selected patch on an existing part. Use the track ID from inspect_project.
+Keep an eligible change with edit_project({candidateId:chosen.id,apply:true,editId:freshId}). Review any loss of device automation or modulation before applying.
+get_studio_docs({device:id,search:"filter|cutoff"}) filters controls. get_studio_docs({topic:"sounds"}) shows typed scripts.
+For lower-level control use await plugin.ready() and await plugin.loadPreset(path) with the exact full path, such as "Plucks/ACME".`
 
-    const referenceAudio = String.raw`browse({kind:"sample",source:"user"}) lists imported samples. The reference argument takes a sample:<uuid> id.
-hear({bars:{from:1,to:4},reference:id,referenceAt:30}) returns the project clip followed by the sample starting at 30 seconds (default 0), up to the length of the project clip. The louder clip is attenuated to match the quieter clip's integrated LUFS. Silent clips are excluded from matching.
-analyze({bars:{from:1,to:4},reference:id,fields:["reference"]}) compares the rendered bars with the sample from its start (up to 600 seconds). Measurements include [mix, reference] pairs and balanceDb, the difference in relative level per octave (mix minus reference).`
+    const sounds = String.raw`Copy an entry's sound as data. Keep params in order as an array of {path,value} settings. Never assemble code from catalogue strings.
+preview_sounds({sound:entry.sound,notes:[{pitch:60,startStep:0,lengthSteps:4,velocity:0.8}]}) uses sixteenths from the phrase start. In edit_project code, multiply steps by PPQN.SemiQuaver to get ticks.
+const project = await openDAW.getProject()
+const sound = {device:"stock:Vaporisateur",params:[]}
+const unit = await openDAW.addSound(project, sound, {label:"Hook"})
+const region = unit.noteTracks[0].addRegion({position:0,duration:PPQN.Bar})
+const startStep = 0, lengthSteps = 4
+region.addEvent({pitch:60,position:startStep*PPQN.SemiQuaver,duration:lengthSteps*PPQN.SemiQuaver,velocity:0.8})
+For a replacement use await unit.setSound(sound) on the existing instrument unit. For a WebCLAP patch use {device:"wclap:org.surge-synth-team.surge-xt",preset:"Plucks/ACME",params:[]} if listed.
+A library preset uses {device:"preset:<uuid>",params:[]}. Stock counts cover stock presets only. Try apply:false before committing code with apply:true and a fresh editId.`
+
+    const routing = String.raw`A group receives main outputs. An auxiliary return receives sends while the original signal continues through its main output. A sidechain feeds the compressor's detector.
+Use the following script in edit_project or as code in compare_project_changes({bars:{from:1,to:4},changes:[{label:"Drum bus",code}]}). Adapt the labels to the project.
+const project = await openDAW.getProject()
+const missing = (label:string):never => {throw new Error(label)}
+const kick = project.findInstrumentUnit("Kick") ?? missing("Kick")
+const drums = project.addGroupUnit({label:"Drums"})
+for (const label of ["Hat", "Clap"]) {
+    const unit = project.findInstrumentUnit(label) ?? missing(label)
+    unit.output = drums
+}
+const compressor = drums.addAudioEffect("Compressor")
+compressor.sideChain = kick
+const room = project.addAuxUnit({label:"Room"})
+room.addAudioEffect("Reverb", {dry:-Infinity, wet:0})
+drums.addSend(room, {amount:-12})`
+
+    const referenceAudio = String.raw`browse_library({kind:"sample",source:"user"}) lists imported samples. The reference argument takes an imported sample:<uuid> id. Paths and URLs are invalid. The 24 kHz mono clips cannot verify stereo width or upper treble.
+render_audio_clip({bars:{from:1,to:4},reference:id,referenceAt:30}) returns the project clip followed by the sample starting at 30 seconds (default 0), up to the length of the project clip. The louder clip is attenuated to match the quieter clip's integrated LUFS. Silent clips are excluded from matching.
+analyze_mix({bars:{from:1,to:4},reference:id,fields:["reference"]}) compares the rendered bars with the sample from its start (up to 600 seconds). Measurements include [mix, reference] pairs and balanceDb, the difference in relative level per octave (mix minus reference).`
 
     const probing = [
-        "Plugin Doctor for an effect chain: plays exact test signals through 'effects' (the same format as audition effects:",
+        "test_effect plays exact test signals through 'effects' (the same format as preview_sounds effects,",
         "device key, optional Werkstatt code, params by path) in a throwaway sandbox and measures output against a dry render of the same signals.",
         "Tests (default all): frequency (-18 dBFS log sweep: gain per 1/3 octave, passband level, spread, interior peak and dip, -3 dB roll-off points and slopes);",
         "harmonics (sine, default 100 Hz, at -24/-12/-6/0 dBFS: THD %, residual noise after H10, character; from 0.01 % THD also H2..H10 in dB re H1 and odd vs even energy);",
@@ -32,12 +56,12 @@ analyze({bars:{from:1,to:4},reference:id,fields:["reference"]}) compares the ren
     ].join(" ")
 
     const analysis = [
-        "analyze renders the mix and optional stems offline, up to 64 bars and 240 seconds per call. The live project stays unchanged.",
+        "analyze_mix renders the mix and optional stems offline, up to 64 bars and 240 seconds per call. The live project stays unchanged.",
         "Stems include effects, fader, pan and live mute/solo. A group includes its routed inputs.",
         "Stem LUFS is gated. A brief part can read louder during its active fraction (activeFraction) than over the entire mix.",
-        "audition renders an isolated sound with optional effects and a built-in pattern or supplied notes.",
+        "preview_sounds renders an isolated sound with optional effects and a built-in pattern or supplied notes.",
         "Up to four variations render side by side with the gain that matches each to the quietest.",
-        "A swap renders changes to a unit in a copy of the project. A muted variation removes the unit from the mix.",
+        "compare_project_changes renders alternatives on copies of the same passage.",
         "relate measures timing between channels. reference compares the mix with an imported sample.",
         "With detail=full, analysis includes loudness (LUFS, LRA, true peak, crest), lufsPerBar, spectrum regions and warnings.",
         "The mix adds rmsPerBar (unweighted) and lowRmsPerBar (30–120 Hz). K-weighted LUFS attenuates low frequencies.",
@@ -54,6 +78,8 @@ analyze({bars:{from:1,to:4},reference:id,fields:["reference"]}) compares the ren
 
     export const get = (topic: string): Option<string> => {
         switch (topic) {
+            case "sounds": return Option.wrap(sounds)
+            case "routing": return Option.wrap(routing)
             case "reference-audio": return Option.wrap(referenceAudio)
             case "analysis": return Option.wrap(analysis)
             case "probing": return Option.wrap(probing)

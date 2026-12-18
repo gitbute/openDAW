@@ -61,12 +61,16 @@ export namespace CatalogPage {
         }
     }
 
+    const normalize = (folder: string): string => folder.split("/").filter(segment => segment.length > 0).join("/")
+
+    export const folderOf = (preset: string): string => normalize(preset.slice(0, Math.max(0, preset.lastIndexOf("/"))))
+
     export const children = (paths: ReadonlyArray<CatalogPath>, folder: string = ""): ReadonlyArray<Item> => {
         const prefix = folder.length === 0 ? "" : folder + "/"
         const folders = new Map<string, int>()
         const entries: Array<Item> = []
         for (const {folder: parent, entry} of paths) {
-            const path = parent.split("/").filter(segment => segment.length > 0).join("/")
+            const path = normalize(parent)
             if (path === folder) {
                 entries.push(entry)
             } else if (path.startsWith(prefix)) {

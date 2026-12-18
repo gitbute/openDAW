@@ -1,7 +1,8 @@
 import {Arrays, int, isAbsent, isDefined, Option, Provider, TimeSpan} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
 import {AgentJson, JsonObject} from "@/agent/AgentTool"
-import type {PresetEntry} from "@opendaw/studio-core"
+import {AuditionSpec, SoundSpec} from "@/agent/audition/AuditionSpec"
+import type {PresetEntry, PresetMeta} from "@opendaw/studio-core"
 import type {Sample} from "@opendaw/studio-adapters"
 import type {CommunityScript, CommunityScriptTarget} from "@/opendaw-api/CommunityIndex"
 import type {IndexReader} from "@/opendaw-api/IndexReader"
@@ -39,6 +40,8 @@ export interface AssetSources {
         user(): Promise<ReadonlyArray<Sample>>
     }
     pluginPresets(source: WclapSource): Promise<ReadonlyArray<string>>
+    pluginCount?(source: WclapSource): Option<int>
+    stockCount?(device: string): Option<int>
     soundfonts(reader?: IndexReader): Promise<ReadonlyArray<BrowserCatalog.SoundfontSource>>
     scripts(): Promise<ReadonlyArray<CommunityScript>>
     wclaps(reader?: IndexReader): Promise<ReadonlyArray<WclapSource>>
@@ -55,6 +58,15 @@ export type BrowseRequest = {
 }
 
 export namespace AssetCatalog {
+    const NeedsContent = ["Apparat", "InstrumentComposite", "Playfield", "Nano", "Sampler", "Soundfont", "Wclap"]
+
+    export const playable = (key: string): boolean =>
+        !AuditionSpec.UnsupportedInstruments.includes(key) && !NeedsContent.includes(key)
+
+    export const sound = (device: string, preset?: string): JsonObject => ({
+        sound: {device, params: Arrays.empty(), ...(isDefined(preset) ? {preset} : {})} satisfies Partial<SoundSpec>
+    })
+
     const ScriptHosts: Readonly<Record<CommunityScriptTarget, string>> = {
         apparat: "Apparat", werkstatt: "Werkstatt", spielwerk: "Spielwerk", project: "project"
     }
@@ -62,12 +74,12 @@ export namespace AssetCatalog {
     const tagsOf = (tags: ReadonlyArray<string> = []): JsonObject => tags.length > 0 ? {tags: tags.join(", ")} : {}
 
     // ScriptAssetHost resolves a preset UUID to the first library entry.
-    const distinctPresets = (entries: ReadonlyArray<PresetEntry>): ReadonlyArray<PresetEntry> => {
+    export const distinctPresets = <T extends PresetMeta>(entries: ReadonlyArray<T>): ReadonlyArray<T> => {
         const seen = new Set<string>()
         return entries.filter(({uuid}) => !seen.has(uuid) && seen.add(uuid))
     }
 
-    const deviceOf = (entry: PresetEntry): string => {
+    export const deviceOf = (entry: PresetMeta): string => {
         switch (entry.category) {
             case "audio-unit": return entry.instrument
             case "audio-effect-chain":
@@ -91,7 +103,9 @@ export namespace AssetCatalog {
             folder: entry.folder ?? "",
             entry: {
                 type: "entry", id: `preset:${entry.uuid}`, name: entry.name, category: entry.category,
-                source: entry.source, device: deviceOf(entry), description: entry.description, ...tagsOf(entry.tags)
+                source: entry.source, device: deviceOf(entry), description: entry.description, ...tagsOf(entry.tags),
+                ...((entry.category === "instrument" || entry.category === "audio-unit")
+                    && !AuditionSpec.UnsupportedInstruments.includes(deviceOf(entry)) ? sound(`preset:${entry.uuid}`) : {})
             }
         })), folder)
     }
@@ -103,7 +117,8 @@ export namespace AssetCatalog {
         const add = ({uuid, name, bpm, duration}: SampleIndexEntry, folder: string): void => {
             if (duration <= 0 || paths.has(uuid)) {return}
             paths.set(uuid, {folder, entry: {
-                type: "entry", id: `sample:${uuid}`, name, seconds: round(duration), ...(bpm > 0 ? {bpm: round(bpm)} : {})
+                type: "entry", id: `sample:${uuid}`, name, seconds: round(duration), ...sound(`sample:${uuid}`),
+                ...(bpm > 0 ? {bpm: round(bpm)} : {})
             }})
         }
         if (source === "user") {
@@ -131,9 +146,10 @@ export namespace AssetCatalog {
         return result
     }
 
-    const bank = (names: ReadonlyArray<string>, device: string, folder?: string): CatalogPage["items"] =>
+    const bank = (names: ReadonlyArray<string>, device: string, role: DeviceRole, folder?: string): CatalogPage["items"] =>
         CatalogPage.children(Array.from(new Set(names), preset => ({
-            folder: preset.slice(0, Math.max(0, preset.lastIndexOf("/"))), entry: {type: "entry", device, preset}
+            folder: CatalogPage.folderOf(preset),
+            entry: {type: "entry", device, preset, ...(role === "instrument" ? sound(device, preset) : {})}
         })), folder)
 
     const wclapOrigin = ({wclap}: WclapSource): AssetOrigin => wclap.local ? "user" : "webclap"
@@ -228,7 +244,7 @@ export namespace AssetCatalog {
                         return invalidSource()
                     }
                     const names = await read(device, () => sources.pluginPresets(plugin), 40)
-                    return page(names.mapOr(entries => bank(entries, device, folder), Arrays.empty()))
+                    return page(names.mapOr(entries => bank(entries, device, plugin.role, folder), Arrays.empty()))
                 }
                 if (source === "webclap") {return invalidSource()}
                 const library = await readLibrary()
@@ -239,7 +255,7 @@ export namespace AssetCatalog {
                 const scripts = await read("script", sources.scripts)
                 return page(scripts.unwrapOrElse(Arrays.empty()).map(({slug, name, description, author, tags, target}) => ({
                     type: "entry", id: `community:${slug}`, name, description, author: author.name,
-                    device: ScriptHosts[target], ...tagsOf(tags)
+                    device: ScriptHosts[target], ...tagsOf(tags), ...(target === "apparat" ? sound(`community:${slug}`) : {})
                 })))
             }
             case "cartridge": {
@@ -263,7 +279,7 @@ export namespace AssetCatalog {
                     })))
                 }
                 return page(entries.filter(font => fontOrigin(font) === source).map(({soundfont: {uuid, name, size}}) => ({
-                    type: "entry", id: `soundfont:${uuid}`, name, sizeKb: Math.round(size / 1024)
+                    type: "entry", id: `soundfont:${uuid}`, name, sizeKb: Math.round(size / 1024), ...sound(`soundfont:${uuid}`)
                 })))
             }
             default: {
@@ -274,6 +290,8 @@ export namespace AssetCatalog {
                 if (source === "stock") {
                     return page(stock.map(({key, description, tags, role}) => ({
                         type: "entry", id: `stock:${key}`, name: key, description, ...tagsOf(tags),
+                        presetCount: sources.stockCount?.(key).unwrapOrUndefined() ?? "unknown",
+                        ...(role === "instrument" && playable(key) ? sound(`stock:${key}`) : {}),
                         ...(kind === "device" ? {role} : {})
                     })))
                 }
@@ -292,10 +310,16 @@ export namespace AssetCatalog {
                     ])
                 }
                 return page(plugins.unwrapOrElse(Arrays.empty()).filter(plugin => wclapOrigin(plugin) === source)
-                    .map(({wclap: {name, description, info}, role}) => ({
-                        type: "entry", id: `wclap:${info.clapId}`, name, description, vendor: info.vendor,
-                        ...tagsOf(WclapIndex.tagsOf(info)), ...(kind === "device" || kind === "wclap" ? {role} : {})
-                    })))
+                    .map(plugin => {
+                        const {wclap: {name, description, info}, role} = plugin
+                        const id = `wclap:${info.clapId}`
+                        return {
+                            type: "entry" as const, id, name, description: description.length > 0 ? description : info.description, vendor: info.vendor,
+                            presetCount: sources.pluginCount?.(plugin).unwrapOrUndefined() ?? "unknown",
+                            ...(role === "instrument" ? sound(id) : {}),
+                            ...tagsOf(WclapIndex.tagsOf(info)), ...(kind === "device" || kind === "wclap" ? {role} : {})
+                        }
+                    }))
             }
         }
     }

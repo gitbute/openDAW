@@ -3,6 +3,8 @@ import {ScriptCompiler} from "@opendaw/studio-adapters"
 import {CommunityAPI} from "@/opendaw-api/CommunityAPI"
 import {CommunityScript} from "@/opendaw-api/CommunityIndex"
 import type {IndexReader} from "@/opendaw-api/IndexReader"
+import {WclapCatalog} from "@/opendaw-api/WclapCatalog"
+import {WclapIndex} from "@/opendaw-api/WclapIndex"
 import {WclapDescriber} from "@/service/WclapDescriber"
 import {DeviceCatalog as BrowserCatalog} from "@/ui/browse/DeviceCatalog"
 import {DeviceTags} from "@/ui/browse/DeviceTags"
@@ -20,8 +22,13 @@ export namespace CatalogSources {
 
     const roleOf = (kind: WclapDescriber.Kind): DeviceRole => kind === "note-effect" ? "midi-effect" : kind
 
+    const plugin = (wclap: WclapIndex.Device): WclapSource => ({wclap, role: roleOf(WclapDescriber.kindOf(wclap.info))})
+
+    export const publishedWclaps = async (reader: IndexReader): Promise<ReadonlyArray<WclapSource>> =>
+        (await WclapCatalog.get().all(reader)).flatMap(WclapIndex.devices).map(plugin)
+
     export const wclaps = async (reader?: IndexReader): Promise<ReadonlyArray<WclapSource>> =>
-        (await SpotlightCreate.wclaps(reader)).map(wclap => ({wclap, role: roleOf(WclapDescriber.kindOf(wclap.info))}))
+        (await SpotlightCreate.wclaps(reader)).map(plugin)
 
     export const scripts = async (): Promise<ReadonlyArray<CommunityScript>> => (await CommunityAPI.get().scripts()).scripts
 

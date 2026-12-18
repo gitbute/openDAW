@@ -100,7 +100,7 @@ export class DeviceCatalog {
     listing(): string {
         const lines = Registries.map(([category]) => `${category}: ${this.#entries
             .filter(entry => entry.category === category).map(entry => entry.key).join(", ")}`)
-        return ["Devices by category (reference({device}) for a card):", ...lines].join("\n")
+        return ["Devices by category (get_studio_docs({device}) for a card):", ...lines].join("\n")
     }
 
     describe({key, summary}: DeviceEntry): string {
@@ -184,14 +184,14 @@ export class DeviceCatalog {
         if (partTypes.length > 0) {lines.push("part types:", ...partTypes.map(declaration => declaration.text))}
         const docs = this.#scripts[key]
         if (isDefined(docs)) {
-            lines.push(`examples (reference({device: "${key}", example: name}) for code): ${docs.examples.map(example => example.name).join(", ")}`)
+            lines.push(`examples (get_studio_docs({device: "${key}", example: name}) for code): ${docs.examples.map(example => example.name).join(", ")}`)
             lines.push("## Programming guide", docs.guide.trim())
             const size = (text: string): string => `~${Math.ceil(text.length / 1000)}k chars`
             const more = [
                 ...this.views(entry).mapOr(views => [`"views" custom-view guide (@view, @collection, @stream; ${size(views)})`], []),
                 ...this.manual(entry).mapOr(manual => [`"manual" user manual (${size(manual)})`], []), "\"full\" all of it"
             ]
-            lines.push(`more on request: reference({device: "${key}", section}) with section ${more.join(", ")}`)
+            lines.push(`more on request: get_studio_docs({device: "${key}", section}) with section ${more.join(", ")}`)
         }
         return lines.filter(line => line.length > 0).join("\n")
     }
@@ -199,7 +199,7 @@ export class DeviceCatalog {
     #creation({key, category}: DeviceEntry, fields: ReadonlyArray<ProbedField>): string {
         if (key === "Wclap" || key === "WclapMidi") {
             return `const plugin = await openDAW.add("wclap:<clapId>", ${category === "instrument" ? "project" : "unit, index?"}) ` +
-                `(ids: browse({kind: "${category}", source: "webclap"}), card with parameters: reference({device: "wclap:<clapId>"}))`
+                `(ids: browse_library({kind: "${category}", source: "webclap"}), card with parameters: get_studio_docs({device: "wclap:<clapId>"}))`
         }
         const sample = fields.filter(field => !field.path.includes(".")).slice(0, 2)
             .map(field => `${field.path}: ${field.value.replace(/^(-?)inf$/, "$1Infinity")}`).join(", ")
