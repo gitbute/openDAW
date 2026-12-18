@@ -2,8 +2,11 @@ import {isDefined, isNull} from "@opendaw/lib-std"
 import {AgentTool, AgentToolResult, JsonObject} from "@/agent/AgentTool"
 import {AgentScriptRunner, ScriptRunError, ScriptRunResult} from "./AgentScriptRunner"
 
-const Description = "Run type-checked TypeScript with top-level await and return. const project = await openDAW.getProject() gets a copy. "
+const Description = "Write notes, arrange, automate, route buses and mix. Supply exactly one of code or candidateId. "
+    + "Run type-checked TypeScript with top-level await and return. const project = await openDAW.getProject() gets a copy. "
     + "apply:false is a dry run. apply:true commits in one undo step and requires a fresh editId. "
+    + "To keep a compared change, pass candidateId with apply:true before expiry. "
+    + "If losses are listed, review them and pass that exact list as acceptLosses to approve deletion. "
     + "Reuse an editId only for identical retries. The open project retains the last 64 receipts. Inspect before retrying after reload. "
     + "Results include diagnostics, logs, the return value and a change summary. A pending plugin is already added."
 
@@ -11,10 +14,15 @@ const InputSchema: JsonObject = {
     type: "object",
     properties: {
         editId: {type: "string", minLength: 1, maxLength: 128, description: "Required when apply=true. Reuse only for retries."},
-        code: {type: "string", description: "TypeScript source using the openDAW scripting API"},
+        code: {type: "string", description: "TypeScript source using the openDAW scripting API, mutually exclusive with candidateId"},
+        candidateId: {type: "string", minLength: 1, description: "Recorded comparison ID, requires apply:true and editId"},
+        acceptLosses: {
+            type: "array", items: {type: "string"},
+            description: "For candidateId only. Approve exactly the listed automation and modulation losses in order."
+        },
         apply: {type: "boolean", description: "true commits the edits as one undo step, false is a dry run"}
     },
-    required: ["code", "apply"],
+    required: ["apply"],
     additionalProperties: false
 }
 
@@ -22,13 +30,13 @@ const MaxLogChars = 20_000
 
 // keeps the answer far below the tool-result limit
 const cappedLogs = (logs: ReadonlyArray<string>): ReadonlyArray<string> => {
-    let total = 0
-    const kept = logs.filter(line => (total += line.length) <= MaxLogChars)
+    const budget = {total: 0}
+    const kept = logs.filter(line => (budget.total += line.length) <= MaxLogChars)
     return kept.length === logs.length ? logs
         : [...kept, `[${logs.length - kept.length} more log lines dropped past ${MaxLogChars} chars: log less, or return a summary]`]
 }
 
-const errorJson =({message, line, column, excerpt}: ScriptRunError): JsonObject =>
+const errorJson = ({message, line, column, excerpt}: ScriptRunError): JsonObject =>
     ({message, line: line ?? null, ...(isDefined(column) ? {column} : {}), ...(isDefined(excerpt) ? {excerpt} : {})})
 
 const toJson = (result: ScriptRunResult): JsonObject => ({
@@ -47,21 +55,35 @@ const toJson = (result: ScriptRunResult): JsonObject => ({
 
 export const createRunScriptTool = (runner: AgentScriptRunner): AgentTool => ({
     name: "edit",
+    resource: "project",
     description: Description,
     inputSchema: InputSchema,
     execute: async (args, signal, committed, progress): Promise<AgentToolResult> => {
-        const {code, apply, editId} = args
-        if (typeof code !== "string" || typeof apply !== "boolean") {
-            return AgentToolResult.failure("edit expects {code: string, apply: boolean}")
+        const {code, apply, editId, candidateId, acceptLosses} = args
+        if (Object.keys(args).some(key => !["code", "apply", "editId", "candidateId", "acceptLosses"].includes(key))
+            || typeof apply !== "boolean" || Object.hasOwn(args, "code") === Object.hasOwn(args, "candidateId")) {
+            return AgentToolResult.failure("Provide apply and exactly one of code or candidateId.")
         }
-        if (apply && (typeof editId !== "string" || editId.trim().length === 0 || editId.length > 128)) {
+        if ((apply || Object.hasOwn(args, "editId")) && (typeof editId !== "string" || editId.trim().length === 0 || editId.length > 128)) {
             return AgentToolResult.failure("apply=true requires an editId of 1 to 128 characters")
         }
         const id = apply && typeof editId === "string" ? editId : undefined
         const response = (result: ScriptRunResult): AgentToolResult => ({
             ...AgentToolResult.json({...toJson(result), ...(isDefined(id) ? {editId: id} : {})}), ok: result.ok
         })
-        const result = await runner.run({code, apply, editId: id, progress, committed: value => committed?.(response(value))}, signal)
-        return response(result)
+        const onCommit = (value: ScriptRunResult): void => committed?.(response(value))
+        if (typeof code === "string" && !Object.hasOwn(args, "acceptLosses")) {
+            return response(await runner.run({code, apply, editId: id, progress, committed: onCommit}, signal))
+        }
+        if (typeof candidateId !== "string" || candidateId.trim().length === 0 || !apply || typeof id !== "string") {
+            return AgentToolResult.failure("Use code as a string or supply a candidateId with apply=true and editId.")
+        }
+        const losses = Object.hasOwn(args, "acceptLosses") ? acceptLosses : []
+        if (!Array.isArray(losses) || !losses.every(loss => typeof loss === "string")) {
+            return AgentToolResult.failure("acceptLosses must be the list of strings from the comparison.")
+        }
+        return response(await runner.run({
+            candidateId, apply, editId: id, acceptLosses: losses, progress, committed: onCommit
+        }, signal))
     }
 })

@@ -1,10 +1,10 @@
-import {describe, expect, it} from "vitest"
+import {describe, expect, it, vi} from "vitest"
 import {existsSync, readFileSync} from "node:fs"
 import {dirname, join} from "node:path"
 import {fileURLToPath} from "node:url"
 import ts from "typescript"
 import {BoxEditing} from "@opendaw/lib-box"
-import {asInstanceOf, Option, Optional, panic, UUID} from "@opendaw/lib-std"
+import {asInstanceOf, isDefined, isNull, Option, Optional, panic, UUID} from "@opendaw/lib-std"
 import {ProjectSkeleton} from "@opendaw/studio-adapters"
 import {ApparatDeviceBox, ProjectMetaBox, SelectionBox} from "@opendaw/studio-boxes"
 import {AgentScriptExecutor, ScriptHostProtocol} from "@opendaw/studio-scripting"
@@ -518,6 +518,177 @@ describe("AgentScriptRunner", () => {
     })
 })
 
+describe("compared changes", () => {
+    const tempo = "const project = await openDAW.getProject(); project.bpm = 99"
+    const record = async (runner: AgentScriptRunner) => {
+        const prepared = await runner.prepareCandidate(tempo)
+        await prepared.release()
+        return runner.retainCandidate(prepared)
+    }
+    it("replays a group on a copy and commits identical generated IDs once, even on concurrent retry", async () => {
+        const live = createLive()
+        const runner = new AgentScriptRunner(live.environment())
+        const tool = createRunScriptTool(runner)
+        const before = live.boxGraph.checksum()
+        const prepared = await runner.prepareCandidate([
+            "const project = await openDAW.getProject()",
+            "const group = project.addGroupUnit({label: 'Drums'})",
+            "project.addInstrumentUnit('Nano').output = group",
+            "group.addAudioEffect('Compressor')"
+        ].join("\n"))
+        await prepared.release()
+        expect(prepared.result.error).toBeNull()
+        const {edits} = prepared
+        if (isNull(edits)) {return panic("missing edits")}
+        const {boxGraph} = ProjectSkeleton.decode(ProjectSkeleton.encode(live.boxGraph))
+        const copy = {boxGraph, editing: new BoxEditing(boxGraph), loadScriptDevices: () => {}}
+        expect(ScriptEdits.apply(copy, edits.updates, edits.checksum)).toBe(true)
+        expect(live.boxGraph.checksum()).toEqual(before)
+        const {id, expiresAt} = runner.retainCandidate(prepared)
+        expect(Date.parse(expiresAt)).toBeGreaterThan(Date.now())
+        const request = {candidateId: id, editId: "group", apply: true}
+        const results = await Promise.all([tool.execute(request), tool.execute(request)])
+        expect(results.map(result => result.ok)).toEqual([true, true])
+        expect(live.boxGraph.checksum()).toEqual(boxGraph.checksum())
+        expect((await tool.execute({...request, editId: "repeat"})).ok).toBe(false)
+        expect((await tool.execute({...request, candidateId: "another"})).ok).toBe(false)
+        expect((await tool.execute({apply: true, code: tempo, editId: "group"})).ok).toBe(false)
+        expect(live.calls.executed).toBe(1)
+        expect(live.editing.undo()).toBe(true)
+        expect(live.boxGraph.checksum()).toEqual(before)
+        expect(live.editing.canUndo()).toBe(false)
+        runner.terminate()
+    })
+    it("guards automation lanes and modulation links with the exact list of losses", async () => {
+        const live = createLive()
+        const runner = new AgentScriptRunner(live.environment())
+        const setup = await runner.run({apply: true, code: [
+            "const project = await openDAW.getProject()",
+            "const unit = project.addInstrumentUnit('Vaporisateur', {label: 'Lead'})",
+            "unit.addValueTrack(unit.instrument, 'cutoff')",
+            "project.addModulator('LFO').assign(unit.instrument, 'cutoff')"
+        ].join("\n")})
+        expect(setup.error).toBeNull()
+        const before = live.boxGraph.checksum()
+        const prepared = await runner.prepareCandidate(
+            "const project = await openDAW.getProject(); project.findInstrumentUnit('Lead').setInstrument('Nano')")
+        await prepared.release()
+        expect(prepared.result.error).toBeNull()
+        expect(prepared.losses).toHaveLength(2)
+        expect(prepared.losses.join(" ")).toMatch(/Automation /)
+        expect(prepared.losses.join(" ")).toMatch(/Modulation /)
+        const request = {candidateId: runner.retainCandidate(prepared).id, editId: "replace", apply: true}
+        const tool = createRunScriptTool(runner)
+        expect((await tool.execute(request)).ok).toBe(false)
+        expect((await tool.execute({...request, acceptLosses: prepared.losses.slice(0, 1)})).ok).toBe(false)
+        expect(live.boxGraph.checksum()).toEqual(before)
+        expect((await tool.execute({...request, acceptLosses: prepared.losses})).ok).toBe(true)
+        expect((await tool.execute(request)).ok).toBe(false)
+        expect(live.editing.undo()).toBe(true)
+        expect(live.boxGraph.checksum()).toEqual(before)
+        runner.terminate()
+    })
+    it("refuses stale projects and changed dependencies without rerunning", async () => {
+        const live = createLive()
+        const dependencies = ["first"]
+        const runner = new AgentScriptRunner(live.environment({dependencies: async () => dependencies.slice()}))
+        const tool = createRunScriptTool(runner)
+        const first = await record(runner)
+        dependencies.push("changed")
+        expect((await tool.execute({candidateId: first.id, apply: true, editId: "assets"})).ok).toBe(false)
+        const next = await record(runner)
+        live.editing.modify(() => live.timelineBox.bpm.setValue(81))
+        expect((await tool.execute({candidateId: next.id, apply: true, editId: "changed"})).ok).toBe(false)
+        expect(live.bpm()).toBe(81)
+        expect(live.calls.executed).toBe(2)
+        runner.terminate()
+    })
+    it("invalidates retained and pending proposals on disconnect, eviction and expiry", async () => {
+        const live = createLive()
+        const runner = new AgentScriptRunner(live.environment())
+        const tool = createRunScriptTool(runner)
+        const apply = async (candidateId: string) => tool.execute({candidateId, apply: true, editId: candidateId})
+        const first = await record(runner)
+        const entries = await Promise.all(Array.from({length: 9}, () => record(runner)))
+        expect((await apply(first.id)).ok).toBe(false)
+        const pending = await runner.prepareCandidate(tempo)
+        await pending.release()
+        runner.invalidateCandidates()
+        expect(() => runner.retainCandidate(pending)).toThrow()
+        expect((await apply(entries[8].id)).ok).toBe(false)
+        const expiring = await record(runner)
+        const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse(expiring.expiresAt))
+        const expired = await apply(expiring.id)
+        clock.mockRestore()
+        expect(expired.ok).toBe(false)
+        expect(live.editing.canUndo()).toBe(false)
+        runner.terminate()
+    })
+    it("prevents a late dependency check from applying after disconnect", async () => {
+        const live = createLive()
+        const begun = Promise.withResolvers<void>()
+        const checked = Promise.withResolvers<ReadonlyArray<string>>()
+        const dependencies = vi.fn(async () => ["resource"])
+        const runner = new AgentScriptRunner(live.environment({dependencies}))
+        const {id} = await record(runner)
+        dependencies.mockImplementationOnce(async () => {
+            begun.resolve()
+            return Array.from(await checked.promise)
+        })
+        const applying = runner.run({candidateId: id, apply: true, editId: "pending"})
+        await begun.promise
+        runner.invalidateCandidates()
+        checked.resolve(["resource"])
+        expect((await applying).applied).toBe(false)
+        expect(live.editing.canUndo()).toBe(false)
+        runner.terminate()
+    })
+    it("rejects aborted, failed and empty proposals", async () => {
+        const live = createLive()
+        const runner = new AgentScriptRunner(live.environment())
+        const controller = new AbortController()
+        const pending = await runner.prepareCandidate(tempo, controller.signal)
+        controller.abort()
+        await pending.release()
+        expect(() => runner.retainCandidate(pending)).toThrow()
+        for (const code of ["throw new Error('bad script')", "return 1"]) {
+            const candidate = await runner.prepareCandidate(code)
+            await candidate.release()
+            expect(() => runner.retainCandidate(candidate)).toThrow()
+        }
+        expect(live.editing.canUndo()).toBe(false)
+        runner.terminate()
+    })
+    it("keeps temporary samples through preview, releases on abort and never issues a candidate ID", async () => {
+        const live = createLive()
+        const controller = new AbortController()
+        const cleanup = vi.fn(async () => {})
+        const runner = new AgentScriptRunner(live.environment({hasTemporarySamples: () => true, discardUnusedSamples: cleanup}))
+        const prepared = await runner.prepareCandidate(tempo, controller.signal)
+        expect(isDefined(prepared.edits)).toBe(true)
+        expect(prepared.previewOnly).toMatch(/temporary samples/)
+        expect(() => runner.retainCandidate(prepared)).toThrow()
+        expect(cleanup).not.toHaveBeenCalled()
+        controller.abort()
+        await prepared.release()
+        expect(cleanup).toHaveBeenCalledTimes(1)
+        runner.terminate()
+    })
+    it("rejects malformed candidate requests without consuming the proposal", async () => {
+        const live = createLive()
+        const runner = new AgentScriptRunner(live.environment())
+        const tool = createRunScriptTool(runner)
+        const {id} = await record(runner)
+        const request = {candidateId: id, apply: true, editId: "take"}
+        expect((await tool.execute({...request, code: tempo})).ok).toBe(false)
+        expect((await tool.execute({...request, apply: false})).ok).toBe(false)
+        expect((await tool.execute({...request, acceptLosses: true})).ok).toBe(false)
+        expect((await tool.execute({candidateId: id, apply: true})).ok).toBe(false)
+        expect((await tool.execute(request)).ok).toBe(true)
+        runner.terminate()
+    })
+})
+
 describe("edit tool", () => {
     it("declares a strict schema", () => {
         const tool = createRunScriptTool(new AgentScriptRunner(createLive().environment()))
@@ -527,7 +698,7 @@ describe("edit tool", () => {
         expect(tool.description).toContain("one undo step")
         expect(tool.description).toContain("identical retries")
         expect(tool.description).not.toMatch(/YouTube|before composing/i)
-        expect(tool.inputSchema).toMatchObject({type: "object", required: ["code", "apply"], additionalProperties: false})
+        expect(tool.inputSchema).toMatchObject({type: "object", required: ["apply"], additionalProperties: false})
     })
 
     it("rejects malformed arguments", async () => {

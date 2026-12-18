@@ -1,6 +1,6 @@
 import {PluginLoader} from "@opendaw/studio-core"
 import {PluginCatalogue} from "@opendaw/studio-adapters"
-import {int, TimeSpan} from "@opendaw/lib-std"
+import {int, panic, TimeSpan} from "@opendaw/lib-std"
 import {Promises, Wait} from "@opendaw/lib-runtime"
 import agentScriptWorkerUrl from "@opendaw/studio-scripting/AgentScriptWorker.js?worker&url"
 import type {StudioService} from "@/service/StudioService"
@@ -8,6 +8,7 @@ import {dynamicImportWithRetry} from "@/ui/components/dynamicImportWithRetry"
 import {ScriptCompiler} from "@/script/ScriptCompiler"
 import {StudioScriptHost} from "@/script/StudioScriptHost"
 import {AgentScriptRunner} from "./AgentScriptRunner"
+import {CandidateDependencies} from "./CandidateDependencies"
 import {AgentScriptWorkerClient} from "./AgentScriptWorkerClient"
 import {WclapPlugins} from "@/agent/catalog/WclapPlugins"
 import {WclapInspection} from "@/agent/catalog/WclapInspection"
@@ -33,6 +34,10 @@ export namespace AgentScriptStudio {
         loadMonacoSetup().catch(error => console.warn("MCP editor preload failed", error))
         const host = StudioScriptHost.createHeadless(service)
         const client = new AgentScriptWorkerClient(host, agentScriptWorkerUrl, timeoutMillis, () => host.abortMixdowns())
+        const comparisonClient = new AgentScriptWorkerClient({
+            ...host,
+            renderMixdown: async () => panic("Comparison scripts cannot render additional mixdowns.")
+        }, agentScriptWorkerUrl, timeoutMillis)
         return new AgentScriptRunner({
             compile: async (code, signal) => {
                 const {monaco} = await loadMonacoSetup()
@@ -44,8 +49,8 @@ export namespace AgentScriptStudio {
                 signal?.throwIfAborted()
                 return ScriptCompiler.compile(monaco, model)
             },
-            execute: async (js, context, signal) => {
-                const result = await client.execute(js, context, signal)
+            execute: async (js, context, signal, comparison = false) => {
+                const result = await (comparison ? comparisonClient : client).execute(js, context, signal)
                 const names = result.edits?.updates.flatMap(task => task.type === "new" ? [String(task.name)] : []) ?? []
                 await PluginLoader.ensure(PluginLoader.idsOf(names))
                 return result
@@ -57,13 +62,18 @@ export namespace AgentScriptStudio {
                 baseFrequency: service.optProject.map(project => project.rootBox.baseFrequency.getValue()).unwrapOrElse(440.0)
             }),
             discardUnusedSamples: () => host.discardUnusedSamples(),
+            hasTemporarySamples: () => host.hasTemporarySamples(),
+            dependencies: CandidateDependencies.identities,
             settlePlugins: uuids => service.optProject.match({
                 none: () => Promise.resolve([]),
                 some: project => WclapPlugins.settle(project.boxGraph,
                     (uuid, listener) => project.engine.subscribeWclapStatus(uuid, listener), uuids, undefined,
                     box => WclapInspection.views(box.url.getValue(), box.clapId.getValue(), WclapPlugins.values(box)))
             }),
-            terminate: () => client.terminate()
+            terminate: () => {
+                comparisonClient.terminate()
+                client.terminate()
+            }
         })
     }
 }
