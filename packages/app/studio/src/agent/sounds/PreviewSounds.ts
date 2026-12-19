@@ -43,7 +43,7 @@ export namespace PreviewSounds {
     const sourceOf = ({bank, sounds, sound, variations, count, cursor}: JsonObject): JsonObject => {
         const sources = [isDefined(bank), isDefined(sounds), isDefined(sound) || isDefined(variations)]
         if (sources.filter(Boolean).length !== 1) {
-            return panic("Choose one of bank, sounds, or sound with optional variations")
+            return panic(`Choose bank (up to ${PreviewBank.MaxCount} patches), sounds (up to ${SoundPreviewSpec.MaxVariations}), or sound with optional variations`)
         }
         if (isDefined(bank)) {
             if (!AgentJson.isJsonObject(bank)) {return panic("'bank' takes {device, folder?}")}
@@ -104,12 +104,14 @@ export namespace PreviewSounds {
         }
         return {
             name: "preview_sounds", resource: "sandbox", inputSchema: {type: "object", additionalProperties: false, properties},
-            description: "Compare sounds on one phrase without editing. Try up to six WebCLAP patches with "
-                + "{bank:{device:id,folder:path},notes} from browse_library. Omit folder to sample across folders. "
-                + "Alternatively pass up to four choices in sounds. Adapt a patch with candidate.sound and params using paths from get_studio_docs. "
-                + "Use a pattern or notes [{pitch,startStep,lengthSteps}] in sixteenths from zero. "
-                + "Returns measurements and reusable candidates[].sound for openDAW.addSound or compare_project_changes. "
-                + "audio:true adds one level-matched clip in order.",
+            description: `Compare up to ${SoundPreviewSpec.MaxVariations} chosen sounds with {sounds:[a.sound,b.sound],notes} or try up to ${PreviewBank.MaxCount} WebCLAP patches `
+                + 'with {bank:{device:id,folder:path},pattern:"arp"}. Omit folder to sample across folders. Repeat the bank with cursor:nextCursor. '
+                + "Use pattern or notes [{pitch,startStep,lengthSteps}] in sixteenths from zero. No edits. "
+                + "Returns measurements and candidates[].sound for openDAW.addSound or compare_project_changes. "
+                + "Adapt a patch with {...candidate.sound,params:[{path,value}]}. Get paths via browse_library({controls:[id]}) then select a module. "
+                + 'Fill in this skeleton for {device:"stock:Apparat",code}. class Processor {noteOn(pitch,velocity,cent,id){} noteOff(id){} process(output,block){}}\n'
+                + 'Write output[0] and output[1] from block.s0 up to but excluding block.s1. See browse_library({controls:["stock:Apparat"]}) for callbacks. '
+                + `audio:true adds one matched clip in order, up to ${AudioClip.MaxSecondsPerCall} s. ${AudioClip.Hearing}`,
             execute: async (args, signal, _committed, progress) => {
                 const result = await Promises.tryCatch(execute(args, signal, progress))
                 return result.status === "resolved" ? result.value : AgentToolResult.failure(AgentJson.errorMessage(result.error))

@@ -46,11 +46,11 @@ export namespace AnalyzeMix {
             const {bars, musicalFrames} = planned.value
             const count = ListenRequest.barCount(bars)
             if (count > ListenRequest.MaxBars) {
-                return AgentToolResult.failure(`Requested ${count} bars (${bars.from}-${bars.to}); analyze renders at most ${ListenRequest.MaxBars} bars per call.`)
+                return AgentToolResult.failure(`Requested ${count} bars (${bars.from}-${bars.to}). analyze_mix renders at most ${ListenRequest.MaxBars} bars per call.`)
             }
             const seconds = musicalFrames / AgentRenderer.DefaultSampleRate
             if (seconds > ListenRequest.MaxSeconds) {
-                return AgentToolResult.failure(`Bars ${bars.from}-${bars.to} last ${Math.round(seconds)} s; analyze is capped at ${ListenRequest.MaxSeconds} s per call.`)
+                return AgentToolResult.failure(`Bars ${bars.from}-${bars.to} last ${Math.round(seconds)} s. Shorten the range to ${ListenRequest.MaxSeconds} s or less.`)
             }
             const stemTotal = stems === "all" || !isDefined(stems) ? stemCount(source) : stems === "none" ? 0 : stems.length
             const withinBudget = stemTotal * seconds <= ListenRequest.StemBudgetSeconds
@@ -146,15 +146,16 @@ export namespace AnalyzeMix {
         }
         return {
             name: "analyze_mix", inputSchema: {type: "object", additionalProperties: false, properties},
-            description: "Check a passage or the full mix. Compare per-bar levels and density across sections. "
-                + "Include stems to locate spectral overlap and use relate for channel pairs. "
-                + "Check mixSummary for dynamics, stereo balance and suggested followUp when available. Optional plots. "
-                + "Reference requires an imported sample UUID (sample:<uuid>). "
+            description: "Check balance, dynamics, stereo and section contrast. For masking and timing try "
+                + '{stems:["Kick","Bass"],relate:[["Kick","Bass"]],band:[30,120]}. Use real labels from inspect_project and choose the band in Hz for the parts. '
+                + "Use independent audible stems. Groups include their inputs. Check mixSummary.checkedPairs and masking for missing checks. "
+                + 'Use detail:"full" for per-bar values. For tonal comparison import a sample into Studio, find its sample:<uuid> via '
+                + 'browse_library({kind:"sample",source:"user"}) and pass it as reference. Paths and URLs are unsupported. '
                 + `Bars are 1-based and inclusive, up to ${ListenRequest.MaxBars} bars and ${ListenRequest.MaxSeconds} s. No audio or edits.`,
             resource: "project",
             execute: async (args, signal, _committed, progress) => {
                 const unknown = Object.keys(args).find(key => !Object.hasOwn(properties, key))
-                if (isDefined(unknown)) {return AgentToolResult.failure(`Unknown analyze option '${unknown}'`)}
+                if (isDefined(unknown)) {return AgentToolResult.failure(`Unknown analyze_mix option '${unknown}'`)}
                 const parsed = ListenRequest.parseArguments(args, views.map(({key}) => key))
                 if (parsed.isFailure()) {return AgentToolResult.failure(parsed.failureReason())}
                 const {source, focus, views: viewKeys, detail} = parsed.result()

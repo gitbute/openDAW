@@ -219,6 +219,12 @@ const CombReverb = [
 ].join("\n")
 
 describe("test_effect schema and arguments", () => {
+    it("exposes a calibrated EQ example without a separate manual", () => {
+        expect(TestEffect.Description).toContain('tests:["frequency"]')
+        expect(TestEffect.Description).toContain('browse_library({controls:["stock:Werkstatt"]})')
+        const effects = [{device: "Revamp", params: [{path: "highPass.enabled", value: true}]}]
+        expect(TestEffect.parseArguments({effects, tests: ["frequency"]}).result().tests).toEqual(["frequency"])
+    })
     it("uses the sandbox budget", () => {
         const tool = createTool([])
         expect(tool.name).toBe("test_effect")

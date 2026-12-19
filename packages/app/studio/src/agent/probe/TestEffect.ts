@@ -27,8 +27,12 @@ export type ProbeRequest = {
 export namespace TestEffect {
     export const MaxVariations = 4
 
-    export const Description = "Check an effect or custom processor on calibrated signals before using it in the mix. "
-        + "Compare settings and plot responses. See get_studio_docs with topic 'probing'."
+    export const Description = "Measure an effect chain against dry calibrated signals without editing the project. "
+        + 'Try {effects:[{device:"Revamp",params:[{path:"highPass.enabled",value:true}]}],tests:["frequency"]}. '
+        + "Use frequency for EQ gain in dB, dynamics for attack and release, transfer for the ceiling, harmonics and imd for distortion, "
+        + "impulse for echoes and decay. Omit tests for all six. Use views for matching plots. "
+        + `Compare up to ${MaxVariations} variations. For custom effects pass {device:"Werkstatt",code} in effects. `
+        + 'Get controls and callbacks with browse_library({controls:["stock:Werkstatt"]}).'
 
     const testsSchema = (description: string): JsonObject => ({
         type: "array", maxItems: ProbeSignals.Tests.length, description,

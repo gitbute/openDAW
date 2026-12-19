@@ -1,6 +1,7 @@
 import {isDefined, isNull} from "@opendaw/lib-std"
 import {AgentTool, AgentToolResult, JsonObject} from "@/agent/AgentTool"
 import {AgentScriptRunner, ScriptRunError, ScriptRunResult} from "./AgentScriptRunner"
+import {ScriptReference} from "./ScriptReference"
 
 const Description = "Sketch parts, arrange, automate, route buses and mix. Supply exactly one of code or candidateId. "
     + "Run type-checked TypeScript with top-level await and return. const project = await openDAW.getProject() gets a copy. "
@@ -9,7 +10,8 @@ const Description = "Sketch parts, arrange, automate, route buses and mix. Suppl
     + "To keep a compared change, pass candidateId with apply:true before expiry. "
     + "If losses are listed, review them and pass that exact list as acceptLosses to approve deletion. "
     + "Reuse an editId only for identical retries. The open project retains the last 64 receipts. Inspect before retrying after reload. "
-    + "Results include diagnostics, logs, the return value and a change summary. A pending plugin is already added."
+    + "Results include diagnostics, logs, the return value and a change summary. A pending plugin is already added.\n"
+    + ScriptReference.Guide
 
 const InputSchema: JsonObject = {
     type: "object",
@@ -43,8 +45,10 @@ const errorJson = ({message, line, column, excerpt}: ScriptRunError): JsonObject
 const toJson = (result: ScriptRunResult): JsonObject => ({
     ok: result.ok,
     stage: result.stage,
-    diagnostics: result.diagnostics.map(({line, column, message, excerpt}) =>
-        ({line, column, message, ...(isDefined(excerpt) ? {excerpt} : {})})),
+    diagnostics: result.diagnostics.map(({line, column, message, excerpt}, index) => {
+        const hint = index < 3 ? ScriptReference.diagnostic(message).unwrapOrUndefined() : undefined
+        return {line, column, message, ...(isDefined(excerpt) ? {excerpt} : {}), ...(isDefined(hint) ? {hint} : {})}
+    }),
     error: isNull(result.error) ? null : errorJson(result.error),
     logs: cappedLogs(result.logs),
     returned: result.returned,

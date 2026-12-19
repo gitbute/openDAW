@@ -21,10 +21,11 @@ export namespace CompareProjectChanges {
     const Description = "Test a different phrase, sound, arrangement or mix against the current version on project copies. "
         + "Compare 1–3 alternatives over the same 1–8 bars (1-based inclusive). "
         + "Keep bar timing unchanged. Set a new project tempo with edit_project before comparing. "
-        + "Pass changes:[{label,code}] for scripts or trackId and sounds for instrument replacements. "
+        + "Use changes:[{label,code}] with edit_project scripts, e.g. bypass an EQ with enabled=false, "
+        + "or pass trackId from inspect_project and sounds:[candidate.sound] from preview_sounds for an instrument replacement. "
         + "Use swap for preview-only mutes or notes in sixteenth steps. Returns original levels, stereo balance, "
-        + "gain reduction and losses. Pass an eligible candidate’s id to edit_project as candidateId. "
-        + "audio:true adds matched mono clips (90 s total). No live edits."
+        + "gain reduction and losses. Review losses and keep an eligible take with edit_project({candidateId:chosen.id,apply:true,editId:freshId}). "
+        + `No live edits. audio:true adds matched clips (${ListenRequest.AudioSeconds} s total). ${AudioClip.Hearing}`
 
     const compare = async (deps: RenderContext.Prepared, runner: AgentScriptRunner, source: Project,
                            {bars, audio, proposals, trackId}: ComparisonRequest.Proposals, signal?: AbortSignal,

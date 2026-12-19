@@ -44,7 +44,8 @@ export namespace SoundPreviewSpec {
     export const Patterns: ReadonlyArray<PhrasePattern> = ["sustain", "quarters", "8ths", "16ths", "offbeats", "chord-stabs", "chords", "arp"]
     export const UnsupportedInstruments: ReadonlyArray<string> = ["Tape", "MIDIOutput"]
 
-    const ParamsRules = "'path' is a property path exactly as get_studio_docs lists it (e.g. 'cutoff', 'lfo.rate', 'oscillators.1.volume'); for Apparat/Werkstatt it is a '// @param' label and 'value' is in the param's own unit; for a WebCLAP it is a parameter path, label or id (get_studio_docs with device wclap:<clapId>) and a string 'value' is read by the plugin ('-12 dB', 'Saw')."
+    const ParamsRules = "Use the exact path and unit from browse_library({controls:[id]}) or a script's // @param label. "
+        + "WebCLAP also accepts a parameter label or id and parses text values such as '-12 dB' or 'Saw'."
 
     export const paramsSchema = (subject: string): JsonObject => ({
         type: "array",
@@ -76,7 +77,7 @@ export namespace SoundPreviewSpec {
             type: "object",
             additionalProperties: false,
             properties: {
-                device: {type: "string", description: "Audio effect key as get_studio_docs lists it (e.g. 'Reverb', 'Werkstatt') or a WebCLAP effect 'wclap:<clapId>'."},
+                device: {type: "string", description: "Audio effect key (e.g. 'Reverb', 'Werkstatt') or WebCLAP effect ID from browse_library."},
                 code: {type: "string", description: "Werkstatt script source."},
                 params: paramsSchema("Effect")
             },
@@ -146,7 +147,7 @@ export namespace SoundPreviewSpec {
                 }
             }
         },
-        effects: shortEffectsSchema("Audio effects after the instrument, in order (every variation starts from them): device is an audio effect key as get_studio_docs lists it (e.g. 'Reverb', 'Werkstatt') or 'wclap:<clapId>', code a Werkstatt script."),
+        effects: shortEffectsSchema("Shared chain after the instrument, in order. Use a stock key, e.g. 'Reverb' or 'Werkstatt' with code, or a WebCLAP effect ID from browse_library."),
         notes: NotesSchema,
         pattern: PatternSchema,
         root: {type: "integer", minimum: 0, maximum: 127, description: "Root pitch of the pattern (default 48 = C3)."},
@@ -288,7 +289,9 @@ export namespace SoundPreviewSpec {
                              effects: ReadonlyArray<EffectSpec>): Attempt<ReadonlyArray<SoundVariation>, string> => {
         if (!isDefined(value)) {return Attempts.ok([{label: "base", sound: base, effects}])}
         if (!isArray(value) || value.length === 0) {return Attempts.err("'variations' must be a non-empty list")}
-        if (value.length > MaxVariations) {return Attempts.err(`${value.length} variations; sound previews render at most ${MaxVariations} per call`)}
+        if (value.length > MaxVariations) {
+            return Attempts.err(`${value.length} variations. Split the sounds into groups of at most ${MaxVariations} and reuse the same notes in each call.`)
+        }
         const variations: Array<SoundVariation> = []
         for (const [index, entry] of value.entries()) {
             if (!isObject(entry)) {return Attempts.err(`'variations[${index}]' must be an object`)}

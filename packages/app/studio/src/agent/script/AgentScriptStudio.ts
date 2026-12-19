@@ -10,6 +10,7 @@ import {StudioScriptHost} from "@/script/StudioScriptHost"
 import {AgentScriptRunner} from "./AgentScriptRunner"
 import {CandidateDependencies} from "./CandidateDependencies"
 import {AgentScriptWorkerClient} from "./AgentScriptWorkerClient"
+import {InspectRouting} from "@/agent/inspect/InspectRouting"
 import {WclapPlugins} from "@/agent/catalog/WclapPlugins"
 import {WclapInspection} from "@/agent/catalog/WclapInspection"
 
@@ -56,6 +57,7 @@ export namespace AgentScriptStudio {
                 return result
             },
             target: () => service.optProject,
+        routing: () => InspectRouting.summary(service.optProject.unwrap("optProject")),
             context: () => ({
                 catalogue: PluginCatalogue.json(), added: PluginCatalogue.addedJson(), plugins: StudioScriptHost.stockScripts(),
                 sampleRate: service.audioContext.sampleRate,

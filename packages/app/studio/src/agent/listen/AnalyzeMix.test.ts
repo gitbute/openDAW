@@ -72,6 +72,15 @@ describe("analyze_mix and legacy audition", () => {
         expect((await analyze.execute({hear: true})).ok).toBe(false)
         expect((await analyze.execute({})).content).toHaveLength(1)
     })
+    it("describes a low-end pair check and how to select an imported reference", async () => {
+        const tool = AnalyzeMix.create(createDeps({
+            analyze: (_render, _window, _describe, {relate}) => ({relations: relate?.pairs.length ?? 0})
+        }))
+        expect(tool.description).toContain('browse_library({kind:"sample",source:"user"})')
+        expect(tool.description).toContain('relate:[["Kick","Bass"]]')
+        const result = await tool.execute({stems: ["Kick", "Bass"], relate: [["Kick", "Bass"]], band: [30, 120]})
+        expect(payloadOf(result).analysis).toMatchObject({relations: 1})
+    })
     it("distinguishes isolated sounds from project swaps in the schema and at execution", () => {
         const variations = [{label: "a", device: "Nano"}]
         const swap = {unit: "Bass", variations}

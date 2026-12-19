@@ -3,7 +3,7 @@ import {EffectDeviceSchemaBox, PointerField} from "@opendaw/lib-box"
 import {asInstanceOf} from "@opendaw/lib-std"
 import {describe, expect, it} from "vitest"
 import ts from "typescript"
-import {Arrays, isDefined, Option, panic, Terminable, UUID} from "@opendaw/lib-std"
+import {Arrays, isDefined, Option, panic, Provider, Terminable, UUID} from "@opendaw/lib-std"
 import {PPQN} from "@opendaw/lib-dsp"
 import {AudioUnitBoxAdapter, InstrumentFactories, ProjectSkeleton} from "@opendaw/studio-adapters"
 import {AgentScriptExecutor, ScriptHostProtocol} from "@opendaw/studio-scripting"
@@ -73,8 +73,8 @@ const transpile = async (code: string): Promise<ScriptCompilation> => {
     return {diagnostics: [], output: ScriptCompiler.toOutput([{name: "main.js", text: outputText}, {name: "main.js.map", text: sourceMapText ?? ""}])}
 }
 
-const runnerFor = (project: Project, executor: AgentScriptExecutor): AgentScriptRunner => new AgentScriptRunner({
-    compile: transpile,
+const runnerFor = (project: Project, executor: AgentScriptExecutor, routing?: Provider<string>): AgentScriptRunner => new AgentScriptRunner({
+    compile: transpile, routing,
     execute: (js, context) => executor.executeAgentScript(js, context),
     target: () => Option.wrap({boxGraph: project.boxGraph, editing: project.editing, loadScriptDevices: () => {}}),
     context: () => ({sampleRate: 48000, baseFrequency: 440}),
@@ -93,6 +93,55 @@ const labels = (project: Project): ReadonlyArray<string> =>
     project.rootBoxAdapter.audioUnits.adapters().map(unit => unit.label)
 
 describe("applying a edit", () => {
+    it("describes the actual group, return and master routes on both apply paths and preserves the original receipt", async () => {
+        const {InspectRouting} = await import("@/agent/inspect/InspectRouting")
+        const {project, executor} = await setup()
+        const runner = runnerFor(project, executor, () => InspectRouting.summary(project))
+        const code = [
+            "const p = await openDAW.getProject()",
+            "const group = p.addGroupUnit({label:'Layers'})",
+            "const room = p.addAuxUnit({label:'Room'})",
+            "for (const label of ['Bass', 'Pad']) {",
+            "    const unit = p.findInstrumentUnit(label)",
+            "    unit.output = group",
+            "    unit.addSend(room, {amount:-10})",
+            "}"
+        ].join("\n")
+        const dry = await runner.run({code, apply: false})
+        expect(dry.ok).toBe(true)
+        expect(dry.changeSummary.some(line => line.startsWith("Routing"))).toBe(false)
+        const first = await runner.run({code, apply: true, editId: "group"})
+        expect(first.error).toBeNull()
+        const routing = first.changeSummary.at(-1)
+        expect(routing).toContain("direct to master (3)")
+        expect(routing).toContain("Layers ← [Bass, Pad]")
+        expect(routing).toContain("Room (2 sends)")
+        const prepared = await runner.prepareCandidate([
+            "const p = await openDAW.getProject()",
+            "p.findInstrumentUnit('Bass').label = 'Sub'"
+        ].join("\n"))
+        await prepared.release()
+        expect(prepared.result.error).toBeNull()
+        const candidateId = runner.retainCandidate(prepared).id
+        const second = await runner.run({candidateId, apply: true, editId: "rename"})
+        expect(second.error).toBeNull()
+        expect(second.changeSummary.at(-1)).toContain("Layers ← [Sub, Pad]")
+        const retry = await runner.run({code, apply: true, editId: "group"})
+        expect(retry.changeSummary).toEqual(first.changeSummary)
+        expect(project.editing.undo()).toBe(true)
+        expect(InspectRouting.summary(project)).toBe(routing)
+        runner.terminate()
+    })
+    it("records a committed edit even when the routing readback fails", async () => {
+        const {project, executor} = await setup()
+        const runner = runnerFor(project, executor, () => panic("readback failed"))
+        const result = await runner.run({code: Migrate, apply: true, editId: "migrate"})
+        expect(result.applied).toBe(true)
+        expect(result.notices.join(" ")).toContain("readback failed")
+        const retry = await runner.run({code: Migrate, apply: true, editId: "migrate"})
+        expect(retry.notices.join(" ")).toContain("Already applied")
+        runner.terminate()
+    })
     it("migrates a unit with dependents into one undo step", async () => {
         const {project, executor} = await setup()
         const before = project.boxGraph.checksum()

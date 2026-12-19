@@ -400,6 +400,19 @@ describe("preview_sounds", () => {
             return {presets: [], parameters: [], value: null, texts: [], state: new Int8Array([4])}
         }
     }
+    it("distinguishes explicit sounds from bank pages before any render or download", async () => {
+        const fetchAddition = vi.fn(library.fetchAddition)
+        const tool = preview({...library, fetchAddition})
+        expect(tool.description).toContain("up to 4 chosen sounds")
+        expect(tool.description).toContain("up to 6 WebCLAP patches")
+        expect(tool.description).toContain("browse_library({controls:[id]})")
+        expect(JSON.stringify(tool.inputSchema)).not.toContain("get_studio_docs")
+        const sounds = Array.from({length: 5}, (_, index) => ({device: bank.device, preset: `Leads/${index}`}))
+        const rejected = await tool.execute({sounds})
+        expect(rejected.ok).toBe(false)
+        expect(textOf(rejected)).toMatch(/at most 4.*same notes/)
+        expect(fetchAddition).not.toHaveBeenCalled()
+    })
     it("keeps the original levels and ordered sound settings, matching only the playback", async () => {
         const sound = (value: number) => ({device: "Vaporisateur", params: [{path: "cutoff", value}]})
         const args = {
