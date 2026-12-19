@@ -9,13 +9,13 @@ import {InspectUnits} from "@/agent/inspect/InspectUnits"
 import type {AgentRender} from "@/agent/listen/AgentRender"
 import type {RenderSpan} from "@/agent/listen/RenderTimeline"
 import {AgentRenderer} from "@/agent/listen/AgentRenderer"
-import {AuditionSandbox} from "./AuditionSandbox"
-import {AuditionNote, AuditionSpec, SoundSpec} from "./AuditionSpec"
+import {SoundSandbox} from "./SoundSandbox"
+import {PhraseNote, SoundPreviewSpec, SoundSpec} from "./SoundPreviewSpec"
 
-export type MixPhrase = Pick<RenderSpan, "startPpqn" | "endPpqn"> & {readonly notes: ReadonlyArray<AuditionNote>}
+export type MixPhrase = Pick<RenderSpan, "startPpqn" | "endPpqn"> & {readonly notes: ReadonlyArray<PhraseNote>}
 
 export type MixVariation =
-    | { readonly kind: "sound", readonly label: string, readonly sound: SoundSpec, readonly notes: Optional<ReadonlyArray<AuditionNote>> }
+    | { readonly kind: "sound", readonly label: string, readonly sound: SoundSpec, readonly notes: Optional<ReadonlyArray<PhraseNote>> }
     | { readonly kind: "mute", readonly label: string }
 
 export type MixSwap = { readonly unit: string, readonly variations: ReadonlyArray<MixVariation> }
@@ -41,9 +41,9 @@ export namespace MixVariations {
                     type: "object", additionalProperties: false,
                     properties: {
                         label: {type: "string"}, device: {type: "string"}, preset: {type: "string"}, code: {type: "string"},
-                        params: AuditionSpec.ShortParamsSchema,
+                        params: SoundPreviewSpec.ShortParamsSchema,
                         notes: {
-                            ...AuditionSpec.NotesSchema,
+                            ...SoundPreviewSpec.NotesSchema,
                             description: "Replacement phrase, alone or with sound changes. Same note format as top-level notes. Position 0 is the range start. Position and duration must fit in the range in 16th steps."
                         },
                         mute: {type: "boolean", description: "Alone. Removes the unit, sends and sinks from the mix. Sidechains remain active."}
@@ -75,7 +75,7 @@ export namespace MixVariations {
             }
             const {mute} = entry
             if (isDefined(mute) && typeof mute !== "boolean") {return Attempts.err(`'swap.variations[${index}].mute' must be true or false`)}
-            const sound = AuditionSpec.parseSound(entry, `swap.variations[${index}]`)
+            const sound = SoundPreviewSpec.parseSound(entry, `swap.variations[${index}]`)
             if (sound.isFailure()) {return Attempts.err(sound.failureReason())}
             const changes = changesSound(sound.result())
             const hasNotes = Object.hasOwn(entry, "notes")
@@ -84,7 +84,7 @@ export namespace MixVariations {
                 parsed.push({kind: "mute", label: name})
                 continue
             }
-            const notes = hasNotes ? AuditionSpec.parseNotes(entry.notes) : Attempts.ok(undefined)
+            const notes = hasNotes ? SoundPreviewSpec.parseNotes(entry.notes) : Attempts.ok(undefined)
             if (notes.isFailure()) {return Attempts.err(`Variation '${name}': ${notes.failureReason()}`)}
             if (!changes && !isDefined(notes.result())) {
                 return Attempts.err(`Variation '${name}' changes nothing. Expected device, preset, code, params, notes or mute: true.`)
@@ -100,7 +100,7 @@ export namespace MixVariations {
         for (const variation of swap.variations) {
             if (variation.kind === "mute" || !isDefined(variation.notes)) {continue}
             const outside = variation.notes.findIndex(note => {
-                const event = AuditionSandbox.noteEvent(note)
+                const event = SoundSandbox.noteEvent(note)
                 return note.position + note.duration > steps || event.position + event.duration > duration
             })
             if (outside >= 0) {return Attempts.err(`Variation '${variation.label}' notes[${outside}] must fit within ${steps} 16th steps from the start of the range.`)}
@@ -136,10 +136,10 @@ export namespace MixVariations {
                     }
                 }
                 const region = unit.addNoteTrack().addRegion({position: startPpqn, duration: endPpqn - startPpqn})
-                region.addEvents(notes.map(AuditionSandbox.noteEvent))
+                region.addEvents(notes.map(SoundSandbox.noteEvent))
             })
         }
-        return AuditionSandbox.materialize(env, scripted)
+        return SoundSandbox.materialize(env, scripted)
     }
 
     /** The live project's copy without one unit: muted, its aux sends deleted and its audio sinks disabled. */

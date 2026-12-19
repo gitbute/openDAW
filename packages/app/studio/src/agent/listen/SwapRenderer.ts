@@ -7,43 +7,50 @@ import {AgentRender, StemRequest} from "./AgentRender"
 import {AgentRenderer} from "./AgentRenderer"
 import {ListenFields} from "./ListenFields"
 import {AudioClip} from "./AudioClip"
-import {MixPhrase, MixSwap, MixVariation, MixVariations} from "@/agent/audition/MixVariations"
+import {MixPhrase, MixSwap, MixVariation, MixVariations} from "@/agent/sounds/MixVariations"
 import {MixDensity} from "@/agent/analysis/MixDensity"
-import type {SoundSpec} from "@/agent/audition/AuditionSpec"
-import {ListenTool, ProjectListen} from "./ListenTool"
-import type {AudioTools} from "./AudioTools"
+import type {SoundSpec} from "@/agent/sounds/SoundPreviewSpec"
+import {ListenRequest, ProjectListen} from "./ListenRequest"
+import type {RenderContext} from "./RenderContext"
 
-export namespace MixAudition {
-    export const create = (deps: AudioTools.Prepared, {buildVariation: variationBuilder, buildMuted: muteBuilder}: AudioTools.Dependencies) => {
+type SwapRequest = Partial<Pick<ProjectListen, "bars" | "stems" | "viewOf" | "relate" | "band" | "fields">> & {
+    readonly swap: MixSwap
+    readonly views?: ReadonlyArray<string>
+    readonly audio: boolean
+}
+
+export namespace SwapRenderer {
+    export const create = (deps: RenderContext.Prepared) => {
         const {project, analyze, supportsImages, sandbox, render, resolveSpan, viewsOf, stemCount} = deps
-        const buildVariation = variationBuilder ?? (isDefined(sandbox)
+        const buildVariation = deps.buildVariation ?? (isDefined(sandbox)
             ? (source: Project, unit: string, sound: SoundSpec, warnings: Array<string>, phrase?: MixPhrase) =>
                 MixVariations.build(sandbox.host, sandbox.env(), source, unit, sound, warnings, phrase)
             : undefined)
-        const buildMuted = muteBuilder ?? MixVariations.buildMuted
-        return async (swap: MixSwap, {bars: requestedBars, stems: listedStems, viewOf, relate, band, fields}: ProjectListen,
-                                  viewStems: ReadonlyArray<string>, viewKeys: ReadonlyArray<string>, hear: boolean, signal?: AbortSignal): Promise<AgentToolResult> => {
+        const buildMuted = deps.buildMuted ?? MixVariations.buildMuted
+        return async (request: SwapRequest, signal?: AbortSignal): Promise<AgentToolResult> => {
+            const {swap, bars: requestedBars, stems: listedStems, viewOf = [], relate, band, fields, views = [], audio} = request
+            const viewStems = ListenRequest.viewStems(viewOf, relate)
             signal?.throwIfAborted()
             if (!isDefined(buildVariation) && swap.variations.some(({kind}) => kind === "sound")) {return AgentToolResult.failure("'swap' is not available here")}
             const source = project()
             const planned = tryCatch(() => resolveSpan(source, requestedBars))
-            if (planned.status === "failure") {return AgentToolResult.failure(ListenTool.describeError(planned.error))}
+            if (planned.status === "failure") {return AgentToolResult.failure(AgentJson.errorMessage(planned.error))}
             const range = MixVariations.validateRange(swap, planned.value)
             if (range.isFailure()) {return AgentToolResult.failure(range.failureReason())}
             const {bars, musicalFrames, startPpqn, endPpqn} = planned.value
             const seconds = musicalFrames / AgentRenderer.DefaultSampleRate
             const renders = swap.variations.length + 1
-            if (MixVariations.renderSeconds(swap.variations.length, seconds) > ListenTool.SwapBudgetSeconds) {
-                return AgentToolResult.failure(`${renders} renders x ${Math.round(seconds)} s exceed ${ListenTool.SwapBudgetSeconds} s for 'swap'.`)
+            if (MixVariations.renderSeconds(swap.variations.length, seconds) > ListenRequest.SwapBudgetSeconds) {
+                return AgentToolResult.failure(`${renders} renders x ${Math.round(seconds)} s exceed ${ListenRequest.SwapBudgetSeconds} s for 'swap'.`)
             }
-            if (hear && renders * seconds > ListenTool.HearSeconds) {
-                return AgentToolResult.failure(`${renders} clips x ${Math.round(seconds)} s exceed ${ListenTool.HearSeconds} s of audio for 'hear'.`)
+            if (audio && renders * seconds > ListenRequest.AudioSeconds) {
+                return AgentToolResult.failure(`${renders} clips x ${Math.round(seconds)} s exceed ${ListenRequest.AudioSeconds} s of audio for 'hear'.`)
             }
             const focusStems = [swap.unit, ...viewStems].filter((label, index, array) => array.indexOf(label) === index)
             const stems: StemRequest = Array.isArray(listedStems) ? [...listedStems, ...focusStems.filter(label => !listedStems.includes(label))]
-                : stemCount(source) * seconds <= ListenTool.StemBudgetSeconds ? "all" : focusStems
-            const overlay = ListenTool.overlayChannels(viewOf, relate)
-            const overlaid = overlay.length === 1 && overlay[0] === ListenTool.MixTarget ? [swap.unit, ListenTool.MixTarget] : overlay
+                : stemCount(source) * seconds <= ListenRequest.StemBudgetSeconds ? "all" : focusStems
+            const overlay = ListenRequest.overlayChannels(viewOf, relate)
+            const overlaid = overlay.length === 1 && overlay[0] === ListenRequest.MixTarget ? [swap.unit, ListenRequest.MixTarget] : overlay
             const variations: ReadonlyArray<Optional<MixVariation>> = [undefined, ...swap.variations]
             const notes: Array<string> = []
             type Rendered = {
@@ -62,7 +69,7 @@ export namespace MixAudition {
                 const setup: Array<string> = []
                 const built = isDefined(variation) ? await Promises.tryCatch(buildOf(variation, setup)) : undefined
                 if (built?.status === "rejected") {
-                    rendered.push({label, muted, render: undefined, error: `Setup failed: ${ListenTool.describeError(built.error)}`, seconds: 0, setup})
+                    rendered.push({label, muted, render: undefined, error: `Setup failed: ${AgentJson.errorMessage(built.error)}`, seconds: 0, setup})
                     continue
                 }
                 const target = built?.status === "resolved" ? built.value : source
@@ -75,14 +82,14 @@ export namespace MixAudition {
                 const elapsed = (performance.now() - started) / 1000
                 rendered.push(result.status === "resolved"
                     ? {label, muted, render: result.value, error: undefined, seconds: elapsed, setup}
-                    : {label, muted, render: undefined, error: `Render failed: ${ListenTool.describeError(result.error)}`, seconds: elapsed, setup})
+                    : {label, muted, render: undefined, error: `Render failed: ${AgentJson.errorMessage(result.error)}`, seconds: elapsed, setup})
             }
             const unitLower = swap.unit.toLowerCase()
             const wantsDescriptors = (fields?.includes("descriptors") ?? false)
                 || (Array.isArray(listedStems) && listedStems.some(label => label.toLowerCase() === unitLower))
-            const describe = wantsDescriptors && renders * seconds <= ListenTool.DescribeBudgetSeconds
+            const describe = wantsDescriptors && renders * seconds <= ListenRequest.DescribeBudgetSeconds
             if (wantsDescriptors && !describe) {
-                notes.push(`Descriptors skipped: ${renders} renders x ${Math.round(seconds)} s exceed ${ListenTool.DescribeBudgetSeconds} stem-seconds.`)
+                notes.push(`Descriptors skipped: ${renders} renders x ${Math.round(seconds)} s exceed ${ListenRequest.DescribeBudgetSeconds} stem-seconds.`)
             }
             const measured = rendered.map(entry => {
                 if (!isDefined(entry.render)) {return {...entry, analysis: undefined, sound: undefined}}
@@ -94,9 +101,9 @@ export namespace MixAudition {
                     : undefined
                 const stems = described?.status === "success" && Array.isArray(described.value.stems) ? described.value.stems : []
                 const sound = stems.flatMap(stem => AgentJson.isJsonObject(stem) && isDefined(stem.sound) ? [stem.sound] : []).at(0)
-                if (described?.status === "failure") {notes.push(`${entry.label}: ${ListenTool.describeError(described.error)}`)}
+                if (described?.status === "failure") {notes.push(`${entry.label}: ${AgentJson.errorMessage(described.error)}`)}
                 return analysed.status === "success" ? {...entry, analysis: analysed.value, sound}
-                    : {...entry, analysis: undefined, sound, error: ListenTool.describeError(analysed.error)}
+                    : {...entry, analysis: undefined, sound, error: AgentJson.errorMessage(analysed.error)}
             })
             const finite = (value: Optional<JsonValue>): Optional<number> =>
                 typeof value === "number" && Number.isFinite(value) ? value : undefined
@@ -121,7 +128,7 @@ export namespace MixAudition {
             const currentSeconds = rendered.find(entry => entry.label === MixVariations.CurrentLabel && isDefined(entry.render))?.seconds
             const images: Array<string> = []
             const clips: Array<string> = []
-            const requested = viewsOf(viewKeys)
+            const requested = viewsOf(views)
             const drawViews = requested.length > 0 && supportsImages()
             if (requested.length > 0 && !drawViews) {notes.push("Views skipped because image output is unavailable.")}
             const summaries: Array<JsonObject> = []
@@ -140,10 +147,10 @@ export namespace MixAudition {
                 const dynamics = (result.dynamics ?? []).filter(reading => reading.unit === "Master" || reading.unit.toLowerCase() === unitLower)
                     .map(({unit, device, grAvgDb, grMaxDb, reducingShare}) => ({unit, device, grAvgDb, grMaxDb, reducingShare}))
                 const indices: Array<int> = []
-                const preview = isDefined(gain) && (hear || drawViews)
+                const preview = isDefined(gain) && (audio || drawViews)
                     ? muted ? MixVariations.matchMix(result, 10 ** (gain / 20)) : MixVariations.matchUnit(result, swap.unit, 10 ** (gain / 20))
                     : result
-                const clip = hear ? clips.push(AudioClip.encode(preview.mix, preview.sampleRate)) - 1 : undefined
+                const clip = audio ? clips.push(AudioClip.encode(preview.mix, preview.sampleRate)) - 1 : undefined
                 if (drawViews) {
                     const level = isDefined(gain) ? `${muted ? "mix " : ""}${gain.toFixed(1)} dB` : "unmatched"
                     for (const view of requested) {
@@ -155,7 +162,7 @@ export namespace MixAudition {
                             indices.push(images.length)
                             images.push(image.value)
                         } else {
-                            notes.push(`View '${view.key}' of '${label}' failed: ${ListenTool.describeError(image.error)}`)
+                            notes.push(`View '${view.key}' of '${label}' failed: ${AgentJson.errorMessage(image.error)}`)
                         }
                     }
                 }

@@ -61,7 +61,7 @@ const fakeEngine = (captured: Array<Captured>, level: (stemIndex: number) => num
 
 // studio-core extends AudioWorkletNode at module load, so it is imported after the stub above
 const {AgentRenderer} = await import("./AgentRenderer")
-const {ListenTool} = await import("./ListenTool")
+const {ListenRequest} = await import("./ListenRequest")
 
 describe("AgentRenderer", () => {
     afterEach(() => vi.useRealTimers())
@@ -152,7 +152,7 @@ describe("AgentRenderer", () => {
         project.terminate()
     })
     it("builds the removal copy: the unit muted, its sends deleted and sinks disabled, the live project untouched", async () => {
-        const {MixVariations} = await import("@/agent/audition/MixVariations")
+        const {MixVariations} = await import("@/agent/sounds/MixVariations")
         const project = await createProject()
         project.editing.modify(() => {
             const echo = AudioBusFactory.create(project.skeleton, "Echo", IconSymbol.AudioBus, AudioUnitType.Aux, Colors.blue)
@@ -232,7 +232,7 @@ describe("AgentRenderer", () => {
         expect(ducking).toMatchObject({unit: "Keys", device: "Compressor #1", sidechain: "Bass", grAvgDb: -3, grMaxDb: -6,
             reducingShare: 0.5, grPerBar: [-6, 0], outputPeakDb: -3})
         expect(limiter).toMatchObject({unit: "Master", device: "Maximizer #1", grAvgDb: -2, grPerBar: [-2, -2]})
-        expect(JSON.stringify(ListenTool.facts(render))).toContain("\"dynamics\"")
+        expect(JSON.stringify(ListenRequest.facts(render))).toContain("\"dynamics\"")
         project.terminate()
     })
     it("measures a WebCLAP limiter from its unit's output with the plugin on against bypassed", async () => {

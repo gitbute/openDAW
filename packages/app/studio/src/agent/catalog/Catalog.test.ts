@@ -3,7 +3,7 @@ import {Arrays, isAbsent, Option, UUID} from "@opendaw/lib-std"
 import {AgentJson, JsonObject} from "@/agent/AgentTool"
 import type {PresetEntry} from "@opendaw/studio-core"
 import type {SampleIndex, SampleIndexEntry} from "@/opendaw-api/SampleIndex"
-import {AuditionSpec} from "@/agent/audition/AuditionSpec"
+import {SoundPreviewSpec} from "@/agent/sounds/SoundPreviewSpec"
 import type {CommunityScript} from "@/opendaw-api/CommunityIndex"
 import {WclapIndex} from "@/opendaw-api/WclapIndex"
 import {ScriptDsp} from "@opendaw/studio-adapters"
@@ -24,7 +24,8 @@ import {DeclarationIndex, Declarations} from "./Declarations"
 import {ApiReference, GuideChapter} from "./ApiReference"
 import {AssetCatalog, AssetSources, BrowseRequest, DeviceRole, WclapSource} from "./AssetCatalog"
 import {DeviceCatalog, ManualSummary} from "./DeviceCatalog"
-import {CatalogTools} from "./CatalogTools"
+import {BrowseLibrary} from "./BrowseLibrary"
+import {GetStudioDocs} from "./GetStudioDocs"
 import {CatalogDiscovery} from "./CatalogDiscovery"
 import {CatalogCards, PluginDescription, WclapCardParameters} from "./CatalogCards"
 import {CatalogResolver, ResolverSources} from "./CatalogResolver"
@@ -286,7 +287,7 @@ describe("CatalogDiscovery", () => {
         const presets = vi.fn(async () => (await sources.presets()).filter(entry => entry.source === "stock"))
         const count = vi.fn((): Option<number> => Option.None)
         const discovery = CatalogDiscovery.create(sources.devices, plugins, presets, count)
-        const tool = CatalogTools.reference(devices, cards, reference, discovery.overview)
+        const tool = GetStudioDocs.create(devices, cards, reference, discovery.overview)
         expect(discovery.overview()).toMatchObject({status: {webclap: "pending"}, webclap: []})
         expect(plugins).not.toHaveBeenCalled()
         expect(presets).not.toHaveBeenCalled()
@@ -357,7 +358,7 @@ describe("AssetCatalog", () => {
         const cartridges = vi.fn(sources.cartridges)
         const stock = vi.fn(sources.samples.stock)
         const library = {...sources, pluginPresets, cartridges, samples: {...sources.samples, stock}}
-        const result = await CatalogTools.browse(library).execute({})
+        const result = await BrowseLibrary.create(library).execute({})
         expect(result.ok).toBe(true)
         expect(result.content).toHaveLength(1)
         const [block] = result.content
@@ -466,7 +467,7 @@ describe("AssetCatalog", () => {
         expect(next.items[0]).toMatchObject({id: ids[first.items.length]})
     })
 
-    it("walks nested and flat banks once and passes playable paths verbatim to audition", async () => {
+    it("walks nested and flat banks once and passes playable paths verbatim to preview_sounds", async () => {
         const request = {kind: "preset", device} as const
         const paths = [...Array.from({length: 53}, (_, index) => `Bank ${index}/Leaf`),
             ...Array.from({length: 45}, (_, index) => `Init ${index}`), "Bank 1/Été/Glass", "Bank 2/Glass", "/Foam// Waves "]
@@ -478,7 +479,7 @@ describe("AssetCatalog", () => {
                     played.push(...await walk(item.folder))
                 } else {
                     if (!AgentJson.isJsonObject(item.sound)) {throw new Error("Expected sound")}
-                    const sound = AuditionSpec.parseSound(item.sound, "sound").result()
+                    const sound = SoundPreviewSpec.parseSound(item.sound, "sound").result()
                     expect(sound.device).toBe(device)
                     if (isAbsent(sound.preset)) {throw new Error("Expected preset path")}
                     played.push(sound.preset)
@@ -499,7 +500,7 @@ describe("AssetCatalog", () => {
     })
 
     it("rejects retired arguments, invalid paths and cursors belonging to a different listing", async () => {
-        const tool = CatalogTools.browse(sources)
+        const tool = BrowseLibrary.create(sources)
         const {properties} = tool.inputSchema
         if (!AgentJson.isJsonObject(properties)) {throw new Error("Expected browse properties")}
         expect(Object.keys(properties)).toEqual(["kind", "source", "device", "folder", "cursor"])
@@ -943,16 +944,17 @@ describe("DeviceCatalog", () => {
     })
 })
 
-describe("CatalogTools", () => {
-    const tools = [CatalogTools.browse(sources), CatalogTools.reference(devices, cards, reference)]
+describe("BrowseLibrary and GetStudioDocs", () => {
+    const tools = [BrowseLibrary.create(sources), GetStudioDocs.create(devices, cards, reference)]
 
-    it("declares object schemas", () => {
+    it("declares public names and object schemas", () => {
+        expect(tools.map(tool => tool.name)).toEqual(["browse_library", "get_studio_docs"])
         expect(tools.every(tool => tool.inputSchema.type === "object")).toBe(true)
     })
 
     it("shows devices and sound discovery in the text index without fetching any plugin", async () => {
         const wclaps = vi.fn(sources.wclaps)
-        const tool = CatalogTools.reference(devices, new CatalogCards({
+        const tool = GetStudioDocs.create(devices, new CatalogCards({
             wclaps, scripts: sources.scripts, loadScript: resolverSources.loadScript, describePlugin: async () => Option.None
         }, []), reference)
         const index = await tool.execute({})
@@ -965,7 +967,8 @@ describe("CatalogTools", () => {
         expect(block.text).toContain('browse_library({kind:"preset",device:id})')
         expect(block.text).toContain('browse_library({kind:"sample"})')
         expect(block.text).toContain("preview_sounds({bank:{device:id,folder:path},notes})")
-        expect(block.text).toContain("preview_sounds({sounds:[candidate.sound,myDesign],notes})")
+        expect(block.text).toContain("openDAW.addSound(project, candidate.sound)")
+        expect(block.text).toContain("params:[{path,value}]")
         expect(block.text).toContain("preview_sounds({sound:entry.sound})")
         expect(block.text).toContain("measurements")
         expect(await tool.execute({topic: "guide"})).toEqual(index)
@@ -978,7 +981,7 @@ describe("CatalogTools", () => {
         const referenceTool = tools[1]
         expect((await referenceTool.execute({topic: "production"})).ok).toBe(false)
         const guides = {
-            WebCLAP: ["nextCursor", "loadPreset", "Plucks/ACME"],
+            WebCLAP: ["nextCursor", "loadPreset", "Plucks/ACME", "preview_sounds", "compare_project_changes"],
             routing: ["addGroupUnit", "addAuxUnit", "addSend", "compressor.sideChain", "compare_project_changes"],
             sounds: ["openDAW.addSound", "unit.setSound", "PPQN.SemiQuaver", "startStep", "lengthSteps"],
             "reference-audio": ["sample:<uuid>", "referenceAt", "LUFS"],
@@ -995,41 +998,40 @@ describe("CatalogTools", () => {
     })
 
     it("executes", async () => {
-        const [browse, device] = tools
-        const api = device
+        const [browse, docs] = tools
         expect((await browse.execute({kind: "nope"})).ok).toBe(false)
         expect((await browse.execute({source: "nope"})).ok).toBe(false)
         const listed = await browse.execute({kind: "cartridge"})
         expect(listed.ok).toBe(true)
         const effects = await browse.execute({kind: "audio-effect", source: "webclap"})
         expect(JSON.stringify(effects.content)).toContain("wclap:com.acme.verb")
-        const plugin = await device.execute({device: "wclap:com.acme.verb"})
+        const plugin = await docs.execute({device: "wclap:com.acme.verb"})
         expect(JSON.stringify(plugin.content)).toContain("Decay")
-        expect((await device.execute({device: "community:nope"})).ok).toBe(false)
-        const stock = await device.execute({device: "stock:Compressor"})
+        expect((await docs.execute({device: "community:nope"})).ok).toBe(false)
+        const stock = await docs.execute({device: "stock:Compressor"})
         expect(JSON.stringify(stock.content)).not.toContain("## Manual")
-        const wclapHost = await device.execute({device: "Wclap"})
+        const wclapHost = await docs.execute({device: "Wclap"})
         expect(JSON.stringify(wclapHost.content)).toContain("openDAW.add(\\\"wclap:<clapId>\\\"")
-        const unknown = await device.execute({device: "Nope"})
+        const unknown = await docs.execute({device: "Nope"})
         expect(JSON.stringify(unknown.content)).toContain("Unknown device")
-        const manual = await device.execute({device: "Compressor", section: "manual"})
+        const manual = await docs.execute({device: "Compressor", section: "manual"})
         expect(JSON.stringify(manual.content)).toContain("## Manual")
-        const compact = JSON.stringify((await device.execute({device: "Apparat"})).content)
+        const compact = JSON.stringify((await docs.execute({device: "Apparat"})).content)
         expect(compact).toContain("## Programming guide")
         expect(compact).not.toContain("Squashes peaks.")
         expect(compact).not.toContain("Draw with")
         expect(compact).toContain("section \\\"views\\\" custom-view guide")
-        const views = JSON.stringify((await device.execute({device: "Apparat", section: "views"})).content)
+        const views = JSON.stringify((await docs.execute({device: "Apparat", section: "views"})).content)
         expect(views).toContain("Draw with")
         expect(views).not.toContain("## Programming guide")
-        expect(JSON.stringify((await device.execute({device: "Apparat", section: "manual"})).content)).toContain("Squashes peaks.")
-        const full = JSON.stringify((await device.execute({device: "Apparat", section: "full"})).content)
+        expect(JSON.stringify((await docs.execute({device: "Apparat", section: "manual"})).content)).toContain("Squashes peaks.")
+        const full = JSON.stringify((await docs.execute({device: "Apparat", section: "full"})).content)
         expect(full).toContain("Draw with")
         expect(full).toContain("Squashes peaks.")
-        expect((await device.execute({device: "Apparat", section: "nope"})).ok).toBe(false)
-        const index = await api.execute({})
+        expect((await docs.execute({device: "Apparat", section: "nope"})).ok).toBe(false)
+        const index = await docs.execute({})
         expect(JSON.stringify(index.content)).toContain("Entry points")
-        const missing = await api.execute({topic: "Regionz"})
+        const missing = await docs.execute({topic: "Regionz"})
         expect(missing.ok).toBe(false)
     })
 })

@@ -1,19 +1,19 @@
-import {Attempt, Attempts, isDefined, Optional, Provider, tryCatch} from "@opendaw/lib-std"
+import {Attempt, Attempts, Func, isDefined, Optional, Provider, tryCatch} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
 import type {AgentTool, JsonObject, JsonValue} from "@/agent/AgentTool"
 import {AgentToolResult} from "@/agent/AgentTool"
-import {AuditionSandbox} from "@/agent/audition/AuditionSandbox"
-import {AuditionSpec, EffectSpec} from "@/agent/audition/AuditionSpec"
-import {SoundSource, SoundSourceDeps} from "@/agent/audition/SoundSource"
+import {SoundSandbox} from "@/agent/sounds/SoundSandbox"
+import {SoundPreviewSpec, EffectSpec} from "@/agent/sounds/SoundPreviewSpec"
+import {SoundSource, SoundSourceDeps} from "@/agent/sounds/SoundSource"
 import {AgentRender} from "@/agent/listen/AgentRender"
 import {ProbeMeasure, ProbeResult} from "./ProbeMeasure"
 import {ProbeChain, ProbeOutcome, ProbeSandbox} from "./ProbeSandbox"
 import {ProbePlan, ProbeSettings, ProbeSignals, ProbeTest} from "./ProbeSignals"
 import {LabeledResult, ProbeChart, ProbeViews} from "./ProbeViews"
 
-export type ProbeToolDeps = SoundSourceDeps & {
+export type TestEffectDeps = SoundSourceDeps & {
     readonly supportsImages: Provider<boolean>
-    readonly plot?: (chart: ProbeChart) => Promise<string>
+    readonly plot?: Func<ProbeChart, Promise<string>>
 }
 
 export type ProbeRequest = {
@@ -24,8 +24,7 @@ export type ProbeRequest = {
     readonly views: ReadonlyArray<ProbeTest>
 }
 
-export namespace ProbeTool {
-    export const Name = "probe"
+export namespace TestEffect {
     export const MaxVariations = 4
 
     export const Description = "Check an effect or custom processor on calibrated signals before using it in the mix. "
@@ -36,7 +35,7 @@ export namespace ProbeTool {
         items: {type: "string", enum: [...ProbeSignals.Tests]}
     })
 
-    const effectsSchema = AuditionSpec.Properties.effects
+    const effectsSchema = SoundPreviewSpec.Properties.effects
 
     export const InputSchema: JsonObject = {
         type: "object",
@@ -68,9 +67,9 @@ export namespace ProbeTool {
         isDefined(value) && typeof value === "object" && !Array.isArray(value)
 
     export const parseEffects = (value: JsonValue, name: string): Attempt<ReadonlyArray<EffectSpec>, string> =>
-        AuditionSpec.parseEffects(value, name)
+        SoundPreviewSpec.parseEffects(value, name)
 
-    export const mergeEffects = AuditionSpec.mergeEffects
+    export const mergeEffects = SoundPreviewSpec.mergeEffects
 
     const parseTests = (value: Optional<JsonValue>, name: string, fallback: ReadonlyArray<ProbeTest>): Attempt<ReadonlyArray<ProbeTest>, string> => {
         if (!isDefined(value)) {return Attempts.ok(fallback)}
@@ -89,7 +88,7 @@ export namespace ProbeTool {
     const parseChains = (value: Optional<JsonValue>, base: ReadonlyArray<EffectSpec>): Attempt<ReadonlyArray<ProbeChain>, string> => {
         if (!isDefined(value)) {return Attempts.ok([{label: "base", effects: base}])}
         if (!Array.isArray(value) || value.length === 0) {return Attempts.err("'variations' must be a non-empty list")}
-        if (value.length > MaxVariations) {return Attempts.err(`${value.length} variations; probe measures at most ${MaxVariations} per call`)}
+        if (value.length > MaxVariations) {return Attempts.err(`${value.length} variations. test_effect measures at most ${MaxVariations} per call`)}
         const chains: Array<ProbeChain> = []
         for (const [index, entry] of value.entries()) {
             if (!isObject(entry)) {return Attempts.err(`'variations[${index}]' must be an object {label, effects}`)}
@@ -161,7 +160,7 @@ export namespace ProbeTool {
             }
             const measured = tryCatch(() => ProbeMeasure.analyse(plan, dryChannels, clean, sampleRate))
             if (measured.status === "failure") {
-                tests.push([plan.test, {error: AuditionSandbox.describeError(measured.error)}])
+                tests.push([plan.test, {error: SoundSandbox.describeError(measured.error)}])
                 continue
             }
             results.push(measured.value)
@@ -170,7 +169,7 @@ export namespace ProbeTool {
         return {json: {label, ...Object.fromEntries(tests), ...(nonFinite > 0 ? {nonFiniteSamples: nonFinite} : {}), ...issues}, results}
     }
 
-    export const run = async (deps: ProbeToolDeps, {tests, chains, settings, bpm, views}: ProbeRequest): Promise<AgentToolResult> => {
+    export const run = async (deps: TestEffectDeps, {tests, chains, settings, bpm, views}: ProbeRequest): Promise<AgentToolResult> => {
         const plans = tests.map(test => ProbeSignals.plan(test, settings))
         const startTime = performance.now()
         const [dry, ...wet] = await Promise.all([{label: "dry", effects: []}, ...chains]
@@ -193,7 +192,7 @@ export namespace ProbeTool {
                     plotted.push({test, image: images.length})
                     images.push(image.value)
                 } else {
-                    notes.push(`View '${test}' failed: ${AuditionSandbox.describeError(image.error)}`)
+                    notes.push(`View '${test}' failed: ${SoundSandbox.describeError(image.error)}`)
                 }
             }
         }
@@ -210,15 +209,15 @@ export namespace ProbeTool {
         }
         return AgentToolResult.withImages(AgentToolResult.json(payload), images)
     }
-}
 
-export const createProbeTool = (deps: ProbeToolDeps): AgentTool => ({
-    name: ProbeTool.Name,
-    description: ProbeTool.Description,
-    inputSchema: ProbeTool.InputSchema,
-    resource: "sandbox",
-    execute: (args: JsonObject, signal?: AbortSignal): Promise<AgentToolResult> => ProbeTool.parseArguments(args).match({
-        err: (message: string) => Promise.resolve(AgentToolResult.failure(message)),
-        ok: (request: ProbeRequest) => ProbeTool.run({...deps, signal}, request)
+    export const create = (deps: TestEffectDeps): AgentTool => ({
+        name: "test_effect",
+        description: Description,
+        inputSchema: InputSchema,
+        resource: "sandbox",
+        execute: (args: JsonObject, signal?: AbortSignal): Promise<AgentToolResult> => parseArguments(args).match({
+            err: (message: string) => Promise.resolve(AgentToolResult.failure(message)),
+            ok: (request: ProbeRequest) => run({...deps, signal}, request)
+        })
     })
-})
+}

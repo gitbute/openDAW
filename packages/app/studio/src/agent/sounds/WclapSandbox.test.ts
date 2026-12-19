@@ -63,23 +63,23 @@ const host: ScriptHostProtocol = {
     }
 }
 
-const {AuditionSandbox} = await import("./AuditionSandbox")
+const {SoundSandbox} = await import("./SoundSandbox")
 const {MixVariations} = await import("./MixVariations")
 const {ProjectImpl} = await import("@opendaw/studio-scripting")
 
 describe("WebCLAP sandboxes", () => {
     it("loads a full patch path together with a replacement phrase on the project copy", async () => {
         const notes = [{pitch: 60, position: 0, duration: 4, velocity: 1}]
-        const source = await AuditionSandbox.build(host, createEnv(), {
+        const source = await SoundSandbox.build(host, createEnv(), {
             sound: {device: "wclap:com.test.synth", preset: undefined, code: undefined, params: []},
             effects: [], notes, bpm: 120, bars: 1
         })
         const before = new Uint8Array(source.toArrayBuffer())
-        const copy = await MixVariations.build(host, createEnv(), source, AuditionSandbox.UnitLabel,
+        const copy = await MixVariations.build(host, createEnv(), source, SoundSandbox.UnitLabel,
             {device: undefined, preset: "Leads/Sync Pluck", code: undefined, params: []}, [],
             {startPpqn: 0, endPpqn: PPQN.Bar, notes: [{...notes[0], pitch: 67}]})
         const preview = new ProjectImpl(host, ProjectSkeleton.decode(copy.toArrayBuffer()), "Preview")
-        const unit = preview.findInstrumentUnit(AuditionSandbox.UnitLabel, "Wclap")
+        const unit = preview.findInstrumentUnit(SoundSandbox.UnitLabel, "Wclap")
         expect(unit?.instrument.parameter("Cutoff").value).toBe(3000)
         const active = unit?.noteTracks.flatMap(track => track.regions.filter(region => !region.mute))
         expect(active).toMatchObject([{events: [{pitch: 67}]}])
@@ -88,7 +88,7 @@ describe("WebCLAP sandboxes", () => {
         source.terminate()
     })
     it("builds a WebCLAP sound with a preset, params by path, label and id, and a WebCLAP effect with a text value", async () => {
-        const project = await AuditionSandbox.build(host, createEnv(), {
+        const project = await SoundSandbox.build(host, createEnv(), {
             sound: {
                 device: "wclap:com.test.synth", preset: "Leads/Sync Pluck", code: undefined,
                 params: [{path: "Envelope 2/Decay", value: 1.5}, {path: "11", value: 0.5}, {path: "cutoff", value: 440}]
@@ -112,13 +112,13 @@ describe("WebCLAP sandboxes", () => {
             sound: {device: "wclap:com.test.synth", preset: undefined, code: undefined, params: [{path, value}]},
             effects: [], notes: [], bpm: 120, bars: 1
         })
-        await expect(AuditionSandbox.build(host, createEnv(), spec("Decay", 1))).rejects.toThrow(/"Envelope 1\/Decay" \(id 11\)/)
-        await expect(AuditionSandbox.build(host, createEnv(), spec("Cutoff", "loud"))).rejects.toThrow(/cannot read 'loud'/)
+        await expect(SoundSandbox.build(host, createEnv(), spec("Decay", 1))).rejects.toThrow(/"Envelope 1\/Decay" \(id 11\)/)
+        await expect(SoundSandbox.build(host, createEnv(), spec("Cutoff", "loud"))).rejects.toThrow(/cannot read 'loud'/)
     })
 
     it("collects unknown and doubled paths as warnings when asked", async () => {
         const warnings: Array<string> = []
-        const project = await AuditionSandbox.build(host, createEnv(), {
+        const project = await SoundSandbox.build(host, createEnv(), {
             sound: {
                 device: "wclap:com.test.synth", preset: undefined, code: undefined,
                 params: [{path: "Play Mode", value: 1}, {path: "cutoff", value: 440}, {path: "Filter/Cutoff", value: 880}]

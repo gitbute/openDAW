@@ -1,28 +1,28 @@
-import {Attempt, Attempts, int, isDefined, Optional, Provider, tryCatch} from "@opendaw/lib-std"
+import {Attempt, Attempts, Func, int, isDefined, Optional, Provider, tryCatch} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
 import {AudioMetrics, dbToGain} from "@opendaw/lib-dsp"
 import type {AgentTool, JsonObject, JsonValue, ToolProgress} from "@/agent/AgentTool"
 import {AgentToolResult, AgentJson} from "@/agent/AgentTool"
 import type {Project} from "@opendaw/studio-core"
 import type {ReferenceAudio} from "@/agent/analysis/ReferenceCompare"
-import {MixVariations} from "@/agent/audition/MixVariations"
+import {MixVariations} from "@/agent/sounds/MixVariations"
 import {AgentRender, AgentRenderRequest, AgentRenderStem} from "./AgentRender"
 import {AgentRenderer} from "./AgentRenderer"
 import {BarRange, RenderSpan} from "./RenderTimeline"
 import {AudioClip} from "./AudioClip"
 import {ReferenceSample} from "./ReferenceSample"
 
-export type HearToolDeps = {
+export type RenderAudioClipDeps = {
     readonly project: Provider<Project>
     readonly render?: (project: Project, request: AgentRenderRequest) => Promise<AgentRender>
     readonly resolveSpan?: (project: Project, bars: Optional<BarRange>) => RenderSpan
     readonly buildWithout?: (source: Project, units: ReadonlyArray<string>) => Project
-    readonly loadReference?: (uuid: string) => Promise<ReferenceAudio>
+    readonly loadReference?: Func<string, Promise<ReferenceAudio>>
 }
 
 export type BeatWindow = { readonly start: number, readonly length: number }
 
-export type HearRequest = {
+export type RenderAudioClipRequest = {
     readonly bars: Optional<BarRange>
     readonly beats: Optional<BeatWindow>
     readonly stems: ReadonlyArray<string>
@@ -32,12 +32,11 @@ export type HearRequest = {
     readonly referenceAt: number
 }
 
-export type HearClip = { readonly label: string, readonly channels: ReadonlyArray<Float32Array>, readonly sampleRate: number }
+export type ClipSource = { readonly label: string, readonly channels: ReadonlyArray<Float32Array>, readonly sampleRate: number }
 
-export type MatchedClip = { readonly clip: HearClip, readonly lufs: Optional<number>, readonly gainDb: number }
+export type MatchedClip = { readonly clip: ClipSource, readonly lufs: Optional<number>, readonly gainDb: number }
 
-export namespace HearTool {
-    export const Name = "hear"
+export namespace RenderAudioClip {
     export const MaxSeconds = 60
     export const MaxRenderSeconds = 240
     export const MaxPreRoll = 4
@@ -90,7 +89,7 @@ export namespace HearTool {
         return Attempts.ok(labels.filter((label, index) => labels.indexOf(label) === index))
     }
 
-    export const parseArguments = (args: JsonObject): Attempt<HearRequest, string> => {
+    export const parseArguments = (args: JsonObject): Attempt<RenderAudioClipRequest, string> => {
         const {bars, beats, preRoll, reference, referenceAt} = args
         if (isDefined(bars) && !(AgentJson.isJsonObject(bars) && Number.isInteger(bars.from) && Number.isInteger(bars.to))) {
             return Attempts.err("'bars' needs integer 'from' and 'to'")
@@ -152,7 +151,7 @@ export namespace HearTool {
     }
 
     // every clip turned down to the quietest one that sounds
-    export const matchLoudness = (clips: ReadonlyArray<HearClip>): ReadonlyArray<MatchedClip> => {
+    export const matchLoudness = (clips: ReadonlyArray<ClipSource>): ReadonlyArray<MatchedClip> => {
         const measured = clips.map(clip => {
             const loudness = AudioMetrics.loudness(clip.channels, clip.sampleRate)
             return {clip, lufs: loudness.silent ? undefined : loudness.integratedLufs}
@@ -165,7 +164,7 @@ export namespace HearTool {
         })
     }
 
-    export const referenceClip = (audio: ReferenceAudio, atSeconds: number, seconds: number): Attempt<HearClip, string> => {
+    export const referenceClip = (audio: ReferenceAudio, atSeconds: number, seconds: number): Attempt<ClipSource, string> => {
         const start = Math.round(atSeconds * audio.sampleRate)
         const frames = audio.channels[0]?.length ?? 0
         if (start >= frames) {return Attempts.err(`'referenceAt' ${atSeconds} s is past the end of '${audio.name}' (${round(frames / audio.sampleRate)} s)`)}
@@ -173,7 +172,7 @@ export namespace HearTool {
         return Attempts.ok({label: audio.name, channels: audio.channels.map(channel => channel.subarray(start, end)), sampleRate: audio.sampleRate})
     }
 
-    export const run = async (deps: HearToolDeps, request: HearRequest, signal?: AbortSignal, progress?: ToolProgress): Promise<AgentToolResult> => {
+    export const run = async (deps: RenderAudioClipDeps, request: RenderAudioClipRequest, signal?: AbortSignal, progress?: ToolProgress): Promise<AgentToolResult> => {
         const {bars, beats, stems, without, reference, referenceAt} = request
         const render = deps.render ?? ((source: Project, renderRequest: AgentRenderRequest) => AgentRenderer.render(source, renderRequest, signal))
         const resolveSpan = deps.resolveSpan ?? ((source: Project, range: Optional<BarRange>) =>
@@ -220,7 +219,7 @@ export namespace HearTool {
         if (loaded?.status === "rejected") {return AgentToolResult.failure(`Reference sample:${reference} could not be loaded: ${AgentJson.errorMessage(loaded.error)}`)}
         const second = loaded?.status === "resolved" ? referenceClip(loaded.value, referenceAt, frames / cut.sampleRate) : undefined
         if (second?.isFailure()) {return AgentToolResult.failure(second.failureReason())}
-        const project: HearClip = {label: "project", channels, sampleRate: cut.sampleRate}
+        const project: ClipSource = {label: "project", channels, sampleRate: cut.sampleRate}
         const clips: ReadonlyArray<MatchedClip> = isDefined(second)
             ? matchLoudness([project, second.result()]) : [{clip: project, lufs: undefined, gainDb: 0}]
         const silent = stems.length > 0 ? cut.stems.filter(stem => stem.silent).map(stem => stem.label) : []
@@ -245,15 +244,14 @@ export namespace HearTool {
         }
         return AgentToolResult.withAudio(AgentToolResult.json(payload), clips.map(({clip}) => AudioClip.encode(clip.channels, clip.sampleRate)))
     }
-}
 
-export const createHearTool = (deps: HearToolDeps): AgentTool => ({
-    name: HearTool.Name,
-    description: HearTool.description,
-    inputSchema: HearTool.inputSchema,
-    resource: "project",
-    execute: (args, signal, _committed, progress): Promise<AgentToolResult> => HearTool.parseArguments(args).match({
-        err: (message: string) => Promise.resolve(AgentToolResult.failure(message)),
-        ok: (request: HearRequest) => HearTool.run(deps, request, signal, progress)
+    export const create = (deps: RenderAudioClipDeps): AgentTool => ({
+        name: "render_audio_clip",
+        description, inputSchema,
+        resource: "project",
+        execute: (args, signal, _committed, progress): Promise<AgentToolResult> => parseArguments(args).match({
+            err: (message: string) => Promise.resolve(AgentToolResult.failure(message)),
+            ok: (request: RenderAudioClipRequest) => run(deps, request, signal, progress)
+        })
     })
-})
+}

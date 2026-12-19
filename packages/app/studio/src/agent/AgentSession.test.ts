@@ -1,5 +1,5 @@
 import {describe, expect, it, vi} from "vitest"
-import {EmptyExec} from "@opendaw/lib-std"
+import {EmptyExec, isDefined} from "@opendaw/lib-std"
 import {AgentSession} from "./AgentSession"
 import {type AgentTool, AgentToolResult} from "./AgentTool"
 
@@ -9,41 +9,73 @@ const tool = (name: string): AgentTool => ({
 })
 
 describe("AgentSession", () => {
-    it("publishes a single manifest, retains legacy calls and gates room chat", async () => {
-        const names = ["inspect", "browse", "reference", "preview_sounds", "compare_project_changes", "edit", "analyze", "hear", "probe"]
-        const tools = [...names, "audition"].map(tool)
-        const session = new AgentSession({tools, invalidateCandidates: EmptyExec})
-        const list = session.list()
-        expect(list.map(entry => entry.name)).toEqual([
+    it("publishes registered tools unchanged, accepts legacy calls and gates room chat", async () => {
+        const tools = [
             "inspect_project", "browse_library", "get_studio_docs", "preview_sounds", "compare_project_changes",
             "edit_project", "analyze_mix", "render_audio_clip", "test_effect"
-        ])
-        for (const [index, entry] of list.entries()) {
-            expect(entry.inputSchema).toEqual(tools[index].inputSchema)
-            expect(await session.call(entry.name, {value: index})).toEqual(await session.call(names[index], {value: index}))
+        ].map(tool)
+        const legacyAudition = vi.fn(() => tool("audition"))
+        const session = new AgentSession({tools, legacyAudition, invalidateCandidates: EmptyExec})
+        expect(session.list()).toEqual(tools.map(({name, description, inputSchema}) => ({name, description, inputSchema})))
+        const legacy = ["inspect", "browse", "reference", "preview_sounds", "compare_project_changes", "edit", "analyze", "hear", "probe"]
+        for (const [index, {name}] of tools.entries()) {
+            const args = {value: index}
+            const expected = AgentToolResult.json({name, args})
+            expect(await session.call(name, args)).toEqual(expected)
+            expect(await session.call(legacy[index], args)).toEqual(expected)
         }
-        const args = {swap: {unit: "bass"}}
-        expect(await session.call("audition", args)).toEqual(AgentToolResult.json({name: "audition", args}))
         const chat = tool("chat")
         expect(session.list(chat).at(-1)?.name).toBe("chat")
         expect((await session.call("chat", {}, chat)).ok).toBe(true)
-        expect((await session.call("chat", {})).ok).toBe(false)
+        expect(await session.call("chat", {})).toEqual(AgentToolResult.failure("Unknown tool chat"))
+        expect(legacyAudition).not.toHaveBeenCalled()
+        const args = {swap: {unit: "bass"}}
+        expect(await session.call("audition", args)).toEqual(AgentToolResult.json({name: "audition", args}))
+        expect(legacyAudition).toHaveBeenCalledOnce()
+        expect(session.list().map(entry => entry.name)).toEqual(tools.map(entry => entry.name))
+    })
+
+    it("queues old audition calls on the same resources and honors caller cancellation", async () => {
+        const started = Promise.withResolvers<void>()
+        const release = Promise.withResolvers<AgentToolResult>()
+        const analyze: AgentTool = {...tool("analyze_mix"), resource: "project", execute: () => {
+            started.resolve()
+            return release.promise
+        }}
+        const execute = vi.fn(tool("audition").execute)
+        const legacyAudition = (): AgentTool => ({
+            ...tool("audition"), resource: args => isDefined(args.swap) ? "project" : "sandbox", execute
+        })
+        const session = new AgentSession({tools: [analyze], legacyAudition, invalidateCandidates: EmptyExec})
+        const running = session.call("analyze", {})
+        await started.promise
+        const controller = new AbortController()
+        const queued = session.call("audition", {swap: {}}, undefined, controller.signal)
+        const stages: Array<string> = []
+        const isolated = await session.call("audition", {}, undefined, undefined, stage => stages.push(stage))
+        expect(isolated.ok).toBe(true)
+        expect(stages).toEqual(["running"])
+        controller.abort(new Error("cancelled"))
+        expect(await queued).toEqual(AgentToolResult.failure("cancelled"))
+        release.resolve(AgentToolResult.text("done"))
+        expect((await running).ok).toBe(true)
+        expect(execute).toHaveBeenCalledOnce()
     })
 
     it("cancels running and queued work on reset, retaining the writer for retries", async () => {
         const started = Promise.withResolvers<void>()
         const invalidateCandidates = vi.fn()
-        const execute = vi.fn(tool("edit").execute)
-        const session = new AgentSession({invalidateCandidates, tools: [
+        const execute = vi.fn(tool("edit_project").execute)
+        const session = new AgentSession({invalidateCandidates, legacyAudition: () => tool("audition"), tools: [
             {...tool("compare_project_changes"), resource: "project", execute: async () => {
                 started.resolve()
                 return Promise.withResolvers<AgentToolResult>().promise
             }},
-            {...tool("edit"), resource: "project", execute}
+            {...tool("edit_project"), resource: "project", execute}
         ]})
         const running = session.call("compare_project_changes", {})
         await started.promise
-        const queued = session.call("edit_project", {})
+        const queued = session.call("edit", {})
         session.reset("project changed")
         expect(await running).toEqual(AgentToolResult.failure("project changed"))
         expect(await queued).toEqual(AgentToolResult.failure("project changed"))

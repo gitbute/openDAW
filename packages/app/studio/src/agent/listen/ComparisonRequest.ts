@@ -1,22 +1,30 @@
 import {isAbsent, isDefined, Optional, panic, UUID} from "@opendaw/lib-std"
 import type {Project} from "@opendaw/studio-core"
 import {AgentJson, JsonObject} from "@/agent/AgentTool"
-import {AuditionSpec} from "@/agent/audition/AuditionSpec"
-import {MixVariations} from "@/agent/audition/MixVariations"
+import {SoundPreviewSpec} from "@/agent/sounds/SoundPreviewSpec"
+import {MixSwap, MixVariations} from "@/agent/sounds/MixVariations"
 import {InspectUnits} from "@/agent/inspect/InspectUnits"
-import {ListenTool} from "./ListenTool"
+import {ListenRequest} from "./ListenRequest"
 import type {BarRange} from "./RenderTimeline"
 
 type Proposal = {readonly label: string, readonly code: string}
 
-export type ComparisonRequest = {
+export type ComparisonRequest = ComparisonRequest.Proposals | {
+    readonly kind: "swap"
     readonly bars: BarRange
     readonly audio: boolean
-    readonly proposals: ReadonlyArray<Proposal>
-    readonly trackId: Optional<string>
+    readonly swap: MixSwap
 }
 
 export namespace ComparisonRequest {
+    export type Proposals = {
+        readonly kind: "proposals"
+        readonly bars: BarRange
+        readonly audio: boolean
+        readonly proposals: ReadonlyArray<Proposal>
+        readonly trackId: Optional<string>
+    }
+
     const MaxBars = 8
     const Limit = MixVariations.MaxVariations
     const Properties = {
@@ -33,7 +41,7 @@ export namespace ComparisonRequest {
                 type: "object", additionalProperties: false,
                 properties: {
                     device: {type: "string"}, preset: {type: "string"}, code: {type: "string"},
-                    params: AuditionSpec.paramsSchema("Instrument")
+                    params: SoundPreviewSpec.paramsSchema("Instrument")
                 }
             }
         },
@@ -46,7 +54,7 @@ export namespace ComparisonRequest {
             }
         },
         swap: {...MixVariations.Schema, description: "Preview only. Try phrases (position and duration in sixteenths) or mutes."},
-        audio: ListenTool.HearSchema
+        audio: ListenRequest.AudioSchema
     }
     export const Schema: JsonObject = {
         type: "object", additionalProperties: false, required: ["bars"], properties: Properties
@@ -78,12 +86,12 @@ export namespace ComparisonRequest {
                 if (AgentJson.isJsonObject(setting)) {only(setting, ["path", "value"])}
             }
         }
-        const parsed = AuditionSpec.parseSound(entry, `sounds[${index}]`)
+        const parsed = SoundPreviewSpec.parseSound(entry, `sounds[${index}]`)
         if (parsed.isFailure()) {return panic(parsed.failureReason())}
         const sound = parsed.result()
         const {device, preset, code, params} = sound
         if ([device, preset, code].every(isAbsent) && params.length === 0) {return panic("Empty sound proposal")}
-        if (AuditionSpec.isSample(device) && (isDefined(preset) || isDefined(code))) {
+        if (SoundPreviewSpec.isSample(device) && (isDefined(preset) || isDefined(code))) {
             return panic("A sample sound takes no preset or code")
         }
         const data = JSON.stringify({trackId, sound})
@@ -117,7 +125,9 @@ export namespace ComparisonRequest {
         }
         if (modes[0] === "swap") {
             if (!AgentJson.isJsonObject(args.swap)) {return panic("swap requires {unit, variations}")}
-            return {bars: {from, to}, audio, proposals: [], trackId: undefined}
+            const swap = MixVariations.parse(args.swap)
+            if (swap.isFailure()) {return panic(swap.failureReason())}
+            return {kind: "swap", bars: {from, to}, audio, swap: swap.result()}
         }
         const entries = changes ?? sounds
         if (!Array.isArray(entries) || entries.length === 0 || entries.length > Limit) {
@@ -133,6 +143,6 @@ export namespace ComparisonRequest {
         if (new Set([MixVariations.CurrentLabel, ...proposals.map(entry => entry.label)]).size !== proposals.length + 1) {
             return panic("Use unique labels. 'current' names the original mix")
         }
-        return {bars: {from, to}, audio, proposals, trackId: target}
+        return {kind: "proposals", bars: {from, to}, audio, proposals, trackId: target}
     }
 }

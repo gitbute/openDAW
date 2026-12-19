@@ -1,6 +1,6 @@
 import {isDefined, Provider, UUID} from "@opendaw/lib-std"
 import {LoopableRegion, ppqn} from "@opendaw/lib-dsp"
-import {AgentToolResult, JsonObject, JsonValue} from "@/agent/AgentTool"
+import {AgentTool, AgentToolResult, JsonObject, JsonValue} from "@/agent/AgentTool"
 import {
     AnyRegionBoxAdapter,
     AudioUnitBoxAdapter,
@@ -15,7 +15,7 @@ import {Project} from "@opendaw/studio-core"
 import {PluginBox, WclapPlugins} from "@/agent/catalog/WclapPlugins"
 import {WclapPresetMemory} from "@/agent/catalog/WclapPresetMemory"
 import {BarClock} from "./BarClock"
-import {InspectNotes, NoteRange} from "./InspectNotes"
+import {InspectNotes, NoteRange, notesRequest, PianoRollRenderer} from "./InspectNotes"
 import {InspectUnits, ScriptDeviceAdapter, UnitEntry} from "./InspectUnits"
 
 const MaxRegionsPerTrack = 16
@@ -268,7 +268,7 @@ const routingJson = (entries: ReadonlyArray<UnitEntry>): JsonObject => {
     }
 }
 
-export const inspectProject = (project: Project, focus?: string, library?: Provider<JsonObject>, bars?: JsonValue): AgentToolResult => {
+const inspectProject = (project: Project, focus?: string, library?: Provider<JsonObject>, bars?: JsonValue): AgentToolResult => {
     const entries = InspectUnits.list(project)
     const clock = new BarClock(project.timelineBoxAdapter.signatureTrack)
     if (isDefined(focus)) {
@@ -308,5 +308,44 @@ export const inspectProject = (project: Project, focus?: string, library?: Provi
             + "Pass focus=<unit id or label> for every region and parameter of a unit.",
         units,
         ...when(omitted.length > 0, {moreUnits: omitted})
+    })
+}
+
+export namespace InspectProject {
+    export const create = (project: Provider<Project>, pianoRoll?: PianoRollRenderer, library?: Provider<JsonObject>): AgentTool => ({
+        name: "inspect_project",
+        description: "Read the arrangement, loop, routing, groups, sends and master chain before editing. "
+            + "Use units[].id as trackId for sound comparisons. Pass a stable unit id or label "
+            + "to focus for device values and automation, or unit/units for notes and Euclid hits (up to six units). "
+            + "Bars are 1-based and inclusive. Positions use bar.beat.16th.",
+        inputSchema: {
+            type: "object",
+            properties: {
+                focus: {type: "string", description: "Unit id or label for mixer, devices and regions. Add bars for automation points."},
+                unit: {type: "string", description: "Unit id or label for a note grid, event list or piano roll."},
+                units: {type: "array", items: {type: "string"}, description: "Several unit ids or labels to view together."},
+                bars: {
+                    type: "object",
+                    description: "Inclusive 1-based bar range.",
+                    properties: {from: {type: "integer", minimum: 1}, to: {type: "integer", minimum: 1}},
+                    required: ["from", "to"],
+                    additionalProperties: false
+                },
+                format: {type: "string", enum: ["grid", "list"]},
+                image: {type: "boolean"}
+            },
+            additionalProperties: false
+        },
+        execute: async (args: JsonObject): Promise<AgentToolResult> => {
+            const {unit, units, focus, bars, format, image} = args
+            if ([unit, units, format, image].some(isDefined)) {
+                if (isDefined(focus)) {return AgentToolResult.failure("Choose focus for device values or unit/units for notes")}
+                return notesRequest(project, args, pianoRoll)
+            }
+            if (isDefined(focus) && typeof focus !== "string") {return AgentToolResult.failure("focus must be a string")}
+            const key = isDefined(focus) && focus.trim().length > 0 ? focus : undefined
+            if (isDefined(bars) && !isDefined(key)) {return AgentToolResult.failure("bars requires focus, unit or units")}
+            return inspectProject(project(), key, library, bars)
+        }
     })
 }

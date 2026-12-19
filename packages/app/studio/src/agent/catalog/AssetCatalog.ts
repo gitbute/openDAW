@@ -1,7 +1,7 @@
 import {Arrays, int, isAbsent, isDefined, Option, Provider, TimeSpan} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
 import {AgentJson, JsonObject} from "@/agent/AgentTool"
-import {AuditionSpec, SoundSpec} from "@/agent/audition/AuditionSpec"
+import {SoundPreviewSpec, SoundSpec} from "@/agent/sounds/SoundPreviewSpec"
 import type {PresetEntry, PresetMeta} from "@opendaw/studio-core"
 import type {Sample} from "@opendaw/studio-adapters"
 import type {CommunityScript, CommunityScriptTarget} from "@/opendaw-api/CommunityIndex"
@@ -61,7 +61,7 @@ export namespace AssetCatalog {
     const NeedsContent = ["Apparat", "InstrumentComposite", "Playfield", "Nano", "Sampler", "Soundfont", "Wclap"]
 
     export const playable = (key: string): boolean =>
-        !AuditionSpec.UnsupportedInstruments.includes(key) && !NeedsContent.includes(key)
+        !SoundPreviewSpec.UnsupportedInstruments.includes(key) && !NeedsContent.includes(key)
 
     export const sound = (device: string, preset?: string): JsonObject => ({
         sound: {device, params: Arrays.empty(), ...(isDefined(preset) ? {preset} : {})} satisfies Partial<SoundSpec>
@@ -105,7 +105,7 @@ export namespace AssetCatalog {
                 type: "entry", id: `preset:${entry.uuid}`, name: entry.name, category: entry.category,
                 source: entry.source, device: deviceOf(entry), description: entry.description, ...tagsOf(entry.tags),
                 ...((entry.category === "instrument" || entry.category === "audio-unit")
-                    && !AuditionSpec.UnsupportedInstruments.includes(deviceOf(entry)) ? sound(`preset:${entry.uuid}`) : {})
+                    && !SoundPreviewSpec.UnsupportedInstruments.includes(deviceOf(entry)) ? sound(`preset:${entry.uuid}`) : {})
             }
         })), folder)
     }

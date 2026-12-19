@@ -2,10 +2,10 @@ import {isDefined} from "@opendaw/lib-std"
 import type {JsonObject} from "@/agent/AgentTool"
 import type {AgentRender} from "@/agent/listen/AgentRender"
 import {AudioClip} from "@/agent/listen/AudioClip"
-import type {AuditionVariation} from "./AuditionSpec"
+import type {SoundVariation} from "./SoundPreviewSpec"
 
 export namespace PreviewSequence {
-    export const candidate = ({sound: {device, preset, code, params}}: AuditionVariation, result: JsonObject): JsonObject => ({
+    export const candidate = ({sound: {device, preset, code, params}}: SoundVariation, result: JsonObject): JsonObject => ({
         ...result,
         sound: {
             ...(isDefined(device) ? {device} : {}), ...(isDefined(preset) ? {preset} : {}),

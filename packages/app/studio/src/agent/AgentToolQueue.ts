@@ -2,11 +2,8 @@ import {isDefined} from "@opendaw/lib-std"
 import {AgentToolResult, type AgentTool, AgentJson, type JsonObject, type ToolProgress} from "./AgentTool"
 
 export class AgentToolQueue {
-    readonly tools: ReadonlyArray<AgentTool>
     readonly #project = new Set<Promise<AgentToolResult>>()
     readonly #sandbox = new Set<Promise<AgentToolResult>>()
-
-    constructor(tools: ReadonlyArray<AgentTool>) {this.tools = tools}
 
     async dispatch(tool: AgentTool, args: JsonObject, signal: AbortSignal, progress?: ToolProgress): Promise<AgentToolResult> {
         const resource = typeof tool.resource === "function" ? tool.resource(args) : tool.resource

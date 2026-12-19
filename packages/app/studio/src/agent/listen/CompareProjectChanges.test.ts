@@ -89,6 +89,34 @@ const read = ({content}: AgentToolResult) => {
 }
 
 describe("compare_project_changes", () => {
+    it("validates swaps before rendering a preview with matched clips and no candidate", async () => {
+        const {project, runner, execute, retain} = setup()
+        const origin = project.boxGraph.checksum()
+        const render = vi.fn((target: Project, request: AgentRenderRequest, signal?: AbortSignal) =>
+            AgentRenderer.render(target, request, signal, {
+                engine: async (_source, configuration, _start, frames) =>
+                    Array.from({length: 2 * Object.keys(configuration.stems ?? {}).length}, () => new Float32Array(frames).fill(0.1))
+            }))
+        const tool = CompareProjectChanges.create({
+            project: () => project, render, supportsImages: () => false, analyze: () => ({mix: {lufs: -12}})
+        }, runner)
+        const swap = {unit: "Bass", variations: [{label: "without", mute: true}]}
+        const invalid = await tool.execute({bars, swap: {...swap, variations: [{label: "unchanged"}]}})
+        expect(invalid).toMatchObject({ok: false, content: [{text: expect.stringContaining("changes nothing")}]})
+        expect(render).not.toHaveBeenCalled()
+        const result = await tool.execute({bars, swap, audio: true})
+        expect(result.ok).toBe(true)
+        expect(result.content.map(entry => entry.type)).toEqual(["inputText", "inputAudio", "inputAudio"])
+        const [first] = result.content
+        if (first.type !== "inputText") {return panic("Missing preview text")}
+        expect(JSON.parse(first.text)).toMatchObject({
+            clipOrder: ["current", "without"], variations: [{label: "current"}, {label: "without", muted: true}]
+        })
+        expect(render.mock.calls.map(([, request]) => request.bars)).toEqual([bars, bars])
+        expect(execute).not.toHaveBeenCalled()
+        expect(retain).not.toHaveBeenCalled()
+        expect(Arrays.equals(project.boxGraph.checksum(), origin)).toBe(true)
+    })
     it("explains how to compare arrangements at a new tempo without applying the proposal", async () => {
         const {tool, project, render} = setup()
         const origin = project.boxGraph.checksum()

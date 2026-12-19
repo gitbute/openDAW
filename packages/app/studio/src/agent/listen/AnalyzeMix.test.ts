@@ -7,7 +7,7 @@ import type {Project} from "@opendaw/studio-core"
 import type {AgentRender, AgentRenderRequest} from "./AgentRender"
 import {AudioClip} from "./AudioClip"
 import {BarRange, RenderTimeline} from "./RenderTimeline"
-import type {AudioTools as Audio} from "./AudioTools"
+import type {RenderContext} from "./RenderContext"
 import type {ListenView} from "./ListenViews"
 
 if (!isDefined(Reflect.get(globalThis, "AudioWorkletNode"))) {
@@ -15,8 +15,9 @@ if (!isDefined(Reflect.get(globalThis, "AudioWorkletNode"))) {
 }
 
 // studio-core extends AudioWorkletNode at module load, so it is imported after the stub above
-const {ListenTool} = await import("./ListenTool")
-const {AudioTools} = await import("./AudioTools")
+const {ListenRequest} = await import("./ListenRequest")
+const {AnalyzeMix} = await import("./AnalyzeMix")
+const {LegacyAudition} = await import("./LegacyAudition")
 
 const events: ReadonlyArray<SignatureEvent> = [{index: -1, accumulatedPpqn: 0, accumulatedBars: 0, nominator: 4, denominator: 4}]
 const tempoMap = new ConstantTempoMap(new DefaultObservableValue(120))
@@ -40,7 +41,7 @@ const fakeRender = (request: AgentRenderRequest): AgentRender => {
 const fakeView = (key: string): ListenView => ({key, summary: `${key} view`, render: async () => `data:image/png;base64,${key}`})
 const fakeViews: ReadonlyArray<ListenView> = [fakeView("spectrogram"), fakeView("loudness")]
 
-const createDeps = (overrides: Partial<Audio.Dependencies> = {}): Audio.Dependencies => ({
+const createDeps = (overrides: Partial<RenderContext.Dependencies> = {}): RenderContext.Dependencies => ({
     project: () => fakeProject,
     stemCount: () => 2,
     analyze: (render: AgentRender): JsonObject => ({loudness: render.bars.to}),
@@ -57,10 +58,15 @@ const payloadOf = (result: AgentToolResult): JsonObject => {
     return JSON.parse(first.text)
 }
 
-describe("listen tool", () => {
+describe("analyze_mix and legacy audition", () => {
     it("separates measurements from auditions and makes audio opt-in", async () => {
-        const analyze = AudioTools.create(createDeps())
-        const audition = AudioTools.create(createDeps(), "audition")
+        const analyze = AnalyzeMix.create(createDeps())
+        const audition = LegacyAudition.create(createDeps())
+        expect(analyze.name).toBe("analyze_mix")
+        expect(analyze.resource).toBe("project")
+        expect(audition.name).toBe("audition")
+        expect(typeof audition.resource === "function" && audition.resource({sound: "Nano"})).toBe("sandbox")
+        expect(typeof audition.resource === "function" && audition.resource({swap: {}})).toBe("project")
         expect((await analyze.execute({sound: {device: "Nano"}})).ok).toBe(false)
         expect((await audition.execute({})).ok).toBe(false)
         expect((await analyze.execute({hear: true})).ok).toBe(false)
@@ -70,24 +76,24 @@ describe("listen tool", () => {
         const variations = [{label: "a", device: "Nano"}]
         const swap = {unit: "Bass", variations}
         const fields = ["descriptors"]
-        expect(AudioTools.create(createDeps(), "audition").inputSchema).toMatchObject({properties: {
+        expect(LegacyAudition.create(createDeps()).inputSchema).toMatchObject({properties: {
             fields: {description: expect.stringContaining("Only with swap")},
             notes: {description: expect.stringContaining("16th steps")}
         }})
-        expect(ListenTool.parseArguments({variations, fields}).failureReason()).toMatch(/'fields' requires 'swap'.*'detail'/)
-        expect(ListenTool.parseArguments({sound: variations[0], fields}).isFailure()).toBe(true)
-        expect(ListenTool.parseArguments({variations, swap}).isFailure()).toBe(true)
-        expect(ListenTool.parseArguments({swap, soundBars: 2}).isFailure()).toBe(true)
-        expect(ListenTool.parseArguments({swap, notes: []}).failureReason()).toContain("swap.variations[].notes")
-        expect(ListenTool.parseArguments({swap, detail: "full"}).failureReason()).toContain("'fields'")
-        expect(ListenTool.parseArguments({swap, focus: {note: 1}}).isFailure()).toBe(true)
-        expect(ListenTool.parseArguments({swap, fields: ["reference"]}).isFailure()).toBe(true)
-        expect(ListenTool.parseArguments({swap, fields}).result().source).toMatchObject({kind: "project", fields})
-        expect(ListenTool.parseArguments({sound: "Nano", swap}).isFailure()).toBe(true)
+        expect(ListenRequest.parseArguments({variations, fields}).failureReason()).toMatch(/'fields' requires 'swap'.*'detail'/)
+        expect(ListenRequest.parseArguments({sound: variations[0], fields}).isFailure()).toBe(true)
+        expect(ListenRequest.parseArguments({variations, swap}).isFailure()).toBe(true)
+        expect(ListenRequest.parseArguments({swap, soundBars: 2}).isFailure()).toBe(true)
+        expect(ListenRequest.parseArguments({swap, notes: []}).failureReason()).toContain("swap.variations[].notes")
+        expect(ListenRequest.parseArguments({swap, detail: "full"}).failureReason()).toContain("'fields'")
+        expect(ListenRequest.parseArguments({swap, focus: {note: 1}}).isFailure()).toBe(true)
+        expect(ListenRequest.parseArguments({swap, fields: ["reference"]}).isFailure()).toBe(true)
+        expect(ListenRequest.parseArguments({swap, fields}).result().source).toMatchObject({kind: "project", fields})
+        expect(ListenRequest.parseArguments({sound: "Nano", swap}).isFailure()).toBe(true)
     })
     it("skips stems and plugin metering for loudness alone", async () => {
         const requests: Array<AgentRenderRequest> = []
-        const tool = AudioTools.create(createDeps({render: async (_project, request) => {
+        const tool = AnalyzeMix.create(createDeps({render: async (_project, request) => {
             requests.push(request)
             return fakeRender(request)
         }}))
@@ -97,7 +103,7 @@ describe("listen tool", () => {
     it("keeps measured overlaps and stereo in the mix summary even with a restricted field list", async () => {
         const pair = ["Bass", "Lead"]
         const overlap = {pair, score: 0.8, bandsHz: [100, 125]}
-        const tool = AudioTools.create(createDeps({
+        const tool = AnalyzeMix.create(createDeps({
             render: async (_project, request) => {
                 const render = fakeRender(request)
                 return {...render, stems: render.stems.map(stem => ({...stem, channels: render.mix, silent: false}))}
@@ -114,7 +120,7 @@ describe("listen tool", () => {
     })
 
     it("distinguishes unmeasured masking from a measured empty result", async () => {
-        const tool = AudioTools.create(createDeps({
+        const tool = AnalyzeMix.create(createDeps({
             render: async (_project, request) => ({...fakeRender(request), stems: []}),
             analyze: () => ({mix: {lufs: -13, lufsPerBar: [-14, -11, -12, -15]}, masking: []})
         }))
@@ -126,7 +132,7 @@ describe("listen tool", () => {
 
     it("releases the project queue on cancelled swap setup and disposes a late copy", async () => {
         const {AgentToolQueue} = await import("../AgentToolQueue")
-        const queue = new AgentToolQueue([])
+        const queue = new AgentToolQueue()
         const started = Promise.withResolvers<void>()
         const copy = Promise.withResolvers<Project>()
         const controller = new AbortController()
@@ -142,11 +148,11 @@ describe("listen tool", () => {
             }
         })
         const swap = {unit: "Bass", variations: [{label: "test", device: "Nano"}]}
-        const waiting = queue.dispatch(AudioTools.create(deps, "audition"), {swap}, controller.signal)
+        const waiting = queue.dispatch(LegacyAudition.create(deps), {swap}, controller.signal)
         await started.promise
         controller.abort()
         expect((await waiting).ok).toBe(false)
-        expect((await queue.dispatch(AudioTools.create(deps), {}, new AbortController().signal)).ok).toBe(true)
+        expect((await queue.dispatch(AnalyzeMix.create(deps), {}, new AbortController().signal)).ok).toBe(true)
         const disposed = Promise.withResolvers<void>()
         const late = Object.create(fakeProject)
         late.terminate = disposed.resolve
@@ -162,34 +168,34 @@ describe("listen tool", () => {
         expect(ListenFields.withLegends({analysis: {mix: {lufs: -9}}}).legend).toBeUndefined()
     })
     it("parses arguments with defaults", () => {
-        expect(ListenTool.parseArguments({}).result())
+        expect(ListenRequest.parseArguments({}).result())
             .toEqual({source: {kind: "project", bars: undefined, stems: undefined, viewOf: []}, focus: undefined, views: [], detail: "summary", hear: false})
-        expect(ListenTool.parseArguments({bars: {from: 2, to: 3}, stems: ["Bass"], views: ["loudness", "loudness"]}).result())
+        expect(ListenRequest.parseArguments({bars: {from: 2, to: 3}, stems: ["Bass"], views: ["loudness", "loudness"]}).result())
             .toEqual({source: {kind: "project", bars: {from: 2, to: 3}, stems: ["Bass"], viewOf: []}, focus: undefined, views: ["loudness"], detail: "summary", hear: false})
-        expect(ListenTool.parseArguments({focus: {from: 1, to: 1.5}}).result().focus).toEqual({kind: "seconds", from: 1, to: 1.5})
-        expect(ListenTool.parseArguments({detail: "full"}).result().detail).toBe("full")
-        expect(ListenTool.parseArguments({detail: "everything"}).failureReason()).toMatch(/'detail' must be/)
-        expect(ListenTool.parseArguments({sound: {device: "Nano"}, detail: "full"}).result().detail).toBe("full")
-        expect(ListenTool.parseArguments({bars: {from: 0, to: 3}}).isFailure()).toBe(true)
-        expect(ListenTool.parseArguments({bars: {from: 3, to: 2}}).isFailure()).toBe(true)
-        expect(ListenTool.parseArguments({stems: "some"}).isFailure()).toBe(true)
-        expect(ListenTool.parseArguments({views: ["waveform"]}).isFailure()).toBe(true)
-        expect(ListenTool.parseArguments({pattern: "16ths"}).failureReason()).toMatch(/'pattern' needs 'sound'/)
-        expect(ListenTool.parseArguments({focus: {note: 2}}).result().focus).toEqual({kind: "note", note: 2})
-        expect(ListenTool.parseArguments({sound: {device: "Nano"}, stems: "all"}).failureReason()).toMatch(/'stems' is for the project/)
-        expect(ListenTool.parseArguments({sound: {device: "Nano"}, stems: "none"}).isSuccess()).toBe(true)
-        expect(ListenTool.parseArguments({sound: {device: "Nano"}, focus: {note: 2, from: 0, to: 0}}).result().focus).toEqual({kind: "note", note: 2})
-        expect(ListenTool.parseArguments({sound: {device: "Nano"}, viewOf: ["mix"]}).failureReason()).toMatch(/'viewOf' is for the project/)
-        expect(ListenTool.parseArguments({viewOf: ["Bass", "Kick", "mix"], views: ["spectrogram", "loudness", "spectrogram"]}).result().source)
+        expect(ListenRequest.parseArguments({focus: {from: 1, to: 1.5}}).result().focus).toEqual({kind: "seconds", from: 1, to: 1.5})
+        expect(ListenRequest.parseArguments({detail: "full"}).result().detail).toBe("full")
+        expect(ListenRequest.parseArguments({detail: "everything"}).failureReason()).toMatch(/'detail' must be/)
+        expect(ListenRequest.parseArguments({sound: {device: "Nano"}, detail: "full"}).result().detail).toBe("full")
+        expect(ListenRequest.parseArguments({bars: {from: 0, to: 3}}).isFailure()).toBe(true)
+        expect(ListenRequest.parseArguments({bars: {from: 3, to: 2}}).isFailure()).toBe(true)
+        expect(ListenRequest.parseArguments({stems: "some"}).isFailure()).toBe(true)
+        expect(ListenRequest.parseArguments({views: ["waveform"]}).isFailure()).toBe(true)
+        expect(ListenRequest.parseArguments({pattern: "16ths"}).failureReason()).toMatch(/'pattern' needs 'sound'/)
+        expect(ListenRequest.parseArguments({focus: {note: 2}}).result().focus).toEqual({kind: "note", note: 2})
+        expect(ListenRequest.parseArguments({sound: {device: "Nano"}, stems: "all"}).failureReason()).toMatch(/'stems' is for the project/)
+        expect(ListenRequest.parseArguments({sound: {device: "Nano"}, stems: "none"}).isSuccess()).toBe(true)
+        expect(ListenRequest.parseArguments({sound: {device: "Nano"}, focus: {note: 2, from: 0, to: 0}}).result().focus).toEqual({kind: "note", note: 2})
+        expect(ListenRequest.parseArguments({sound: {device: "Nano"}, viewOf: ["mix"]}).failureReason()).toMatch(/'viewOf' is for the project/)
+        expect(ListenRequest.parseArguments({viewOf: ["Bass", "Kick", "mix"], views: ["spectrogram", "loudness", "spectrogram"]}).result().source)
             .toMatchObject({viewOf: ["Bass", "Kick", "mix"]})
-        expect(ListenTool.parseArguments({viewOf: ["a", "b", "c", "d", "e"]}).failureReason()).toMatch(/at most 4 channels/)
-        const sound = ListenTool.parseArguments({sound: {device: "Nano"}, soundBars: 1, focus: {note: 2}}).result()
+        expect(ListenRequest.parseArguments({viewOf: ["a", "b", "c", "d", "e"]}).failureReason()).toMatch(/at most 4 channels/)
+        const sound = ListenRequest.parseArguments({sound: {device: "Nano"}, soundBars: 1, focus: {note: 2}}).result()
         expect(sound.source.kind).toBe("sound")
         expect(sound.views).toEqual([])
         expect(sound.focus).toEqual({kind: "note", note: 2})
     })
     it("returns analysis, render facts and images", async () => {
-        const tool = AudioTools.create(createDeps())
+        const tool = AnalyzeMix.create(createDeps())
         const result = await tool.execute({bars: {from: 2, to: 3}, detail: "full", views: ["spectrogram", "loudness"]})
         expect(result.ok).toBe(true)
         const payload = payloadOf(result)
@@ -206,17 +212,17 @@ describe("listen tool", () => {
         ])
     })
     it("skips images for models without image input", async () => {
-        const tool = AudioTools.create(createDeps({supportsImages: () => false}))
+        const tool = AnalyzeMix.create(createDeps({supportsImages: () => false}))
         const result = await tool.execute({views: ["spectrogram"]})
         expect(result.content).toHaveLength(1)
         expect(payloadOf(result).notes).toEqual(["Views skipped because image output is unavailable."])
     })
     it("caps the range with a clear error", async () => {
-        const tool = AudioTools.create(createDeps())
+        const tool = AnalyzeMix.create(createDeps())
         const result = await tool.execute({bars: {from: 1, to: 65}})
         expect(result.ok).toBe(false)
         expect(result.content[0]).toMatchObject({text: expect.stringContaining("at most 64 bars")})
-        const whole = await AudioTools.create(createDeps({
+        const whole = await AnalyzeMix.create(createDeps({
             resolveSpan: () => RenderTimeline.span(events, tempoMap, {from: 1, to: 100}, 48_000, 0)
         })).execute({})
         expect(whole.ok).toBe(false)
@@ -230,11 +236,11 @@ describe("listen tool", () => {
                 return fakeRender(request)
             }
         })
-        const auto = await AudioTools.create(deps).execute({})
+        const auto = await AnalyzeMix.create(deps).execute({})
         expect(auto.ok).toBe(true)
         expect(requested[0].stems).toBe("none")
         expect(JSON.stringify(payloadOf(auto).notes)).toContain("Stems skipped")
-        const explicit = await AudioTools.create(deps).execute({stems: "all"})
+        const explicit = await AnalyzeMix.create(deps).execute({stems: "all"})
         expect(explicit.ok).toBe(false)
         expect(requested).toHaveLength(1)
     })
@@ -245,7 +251,7 @@ describe("listen tool", () => {
             durations.push(render.durationSeconds)
             return "data:image/png;base64,zoom"
         }}
-        const tool = AudioTools.create(createDeps({
+        const tool = AnalyzeMix.create(createDeps({
             views: [view],
             analyze: (_render: AgentRender, window) => {
                 windows.push(window)
@@ -270,14 +276,14 @@ describe("listen tool", () => {
                 return {}
             }
         })
-        const tooMany = await AudioTools.create(long).execute({stems: ["Bass", "Lead", "Pad", "Keys"], views: []})
+        const tooMany = await AnalyzeMix.create(long).execute({stems: ["Bass", "Lead", "Pad", "Keys"], views: []})
         expect(tooMany.ok).toBe(false)
         expect(tooMany.content[0]).toMatchObject({text: expect.stringContaining("exceeds the stem budget")})
-        const listed = await AudioTools.create(long).execute({stems: ["Bass", "Lead"], views: []})
+        const listed = await AnalyzeMix.create(long).execute({stems: ["Bass", "Lead"], views: []})
         expect(listed.ok).toBe(true)
         expect(described).toEqual([false])
         expect(JSON.stringify(payloadOf(listed).notes)).toContain("Sound descriptors skipped")
-        const short = await AudioTools.create(createDeps({analyze: (_render: AgentRender, _window, describe) => {
+        const short = await AnalyzeMix.create(createDeps({analyze: (_render: AgentRender, _window, describe) => {
             described.push(describe)
             return {}
         }})).execute({stems: ["Bass"], views: []})
@@ -286,10 +292,10 @@ describe("listen tool", () => {
     })
     it("caps the images of a sound call", () => {
         const variations = [{label: "a"}, {label: "b"}, {label: "c"}]
-        expect(ListenTool.parseArguments({sound: {device: "Nano"}, variations, views: ["spectrogram", "loudness"]}).isSuccess()).toBe(true)
-        expect(ListenTool.parseArguments({sound: {device: "Nano"}, variations, views: ["spectrogram", "loudness", "scope"]},
+        expect(ListenRequest.parseArguments({sound: {device: "Nano"}, variations, views: ["spectrogram", "loudness"]}).isSuccess()).toBe(true)
+        expect(ListenRequest.parseArguments({sound: {device: "Nano"}, variations, views: ["spectrogram", "loudness", "scope"]},
             ["spectrogram", "loudness", "scope"]).failureReason()).toMatch(/exceed 8 images/)
-        expect(ListenTool.parseArguments({sound: {device: "Nano"}, bars: {from: 1, to: 2}}).failureReason()).toMatch(/use 'soundBars'/)
+        expect(ListenRequest.parseArguments({sound: {device: "Nano"}, bars: {from: 1, to: 2}}).failureReason()).toMatch(/use 'soundBars'/)
     })
     it("draws every view for each channel in viewOf and renders those channels as stems", async () => {
         const requested: Array<AgentRenderRequest> = []
@@ -298,7 +304,7 @@ describe("listen tool", () => {
             drawn.push(`${title}:${render.stems.length}:${render.mix[0][0]}`)
             return "data:image/png;base64,x"
         }}
-        const tool = AudioTools.create(createDeps({
+        const tool = AnalyzeMix.create(createDeps({
             views: [view],
             render: async (_project: Project, request: AgentRenderRequest) => {
                 requested.push(request)
@@ -321,7 +327,7 @@ describe("listen tool", () => {
             return {...render, stems: [{label: "Kick", unitUuid: "k", channels: [channel, channel], silent: false, feeds: []}]}
         }
         const windows: Array<unknown> = []
-        const tool = AudioTools.create(createDeps({
+        const tool = AnalyzeMix.create(createDeps({
             render: async (_project: Project, request: AgentRenderRequest) => hits(fakeRender(request)),
             analyze: (_render: AgentRender, window) => {
                 windows.push(window)
@@ -335,29 +341,29 @@ describe("listen tool", () => {
         expect(windows).toHaveLength(1)
     })
     it("reports render failures", async () => {
-        const tool = AudioTools.create(createDeps({render: async () => {throw new Error("Unknown stem(s): Drums")}}))
+        const tool = AnalyzeMix.create(createDeps({render: async () => {throw new Error("Unknown stem(s): Drums")}}))
         const result = await tool.execute({stems: ["Drums"]})
         expect(result.ok).toBe(false)
         expect(result.content[0]).toMatchObject({text: "Render failed: Unknown stem(s): Drums"})
     })
     it("parses relate, band, reference, swap and fields for the project only", () => {
-        const parsed = ListenTool.parseArguments({relate: [["Kick", "Bass"]], band: [30, 120], fields: ["relations"]}).result()
+        const parsed = ListenRequest.parseArguments({relate: [["Kick", "Bass"]], band: [30, 120], fields: ["relations"]}).result()
         expect(parsed.source).toMatchObject({relate: {pairs: [["Kick", "Bass"]], band: [30, 120]}, band: [30, 120], fields: ["relations"]})
-        expect(ListenTool.parseArguments({relate: [["Kick"]]}).failureReason()).toMatch(/channel pairs/)
-        expect(ListenTool.parseArguments({relate: [["Kick", "kick"]]}).failureReason()).toMatch(/one channel twice/)
-        expect(ListenTool.parseArguments({band: [120, 30]}).failureReason()).toMatch(/lowHz < highHz/)
-        expect(ListenTool.parseArguments({fields: ["everything"]}).failureReason()).toMatch(/'fields' must be/)
-        expect(ListenTool.parseArguments({reference: "nope"}).failureReason()).toMatch(/sample:<uuid>/)
-        expect(ListenTool.parseArguments({sound: {device: "Nano"}, relate: [["a", "b"]]}).failureReason()).toMatch(/'relate' is for the project/)
+        expect(ListenRequest.parseArguments({relate: [["Kick"]]}).failureReason()).toMatch(/channel pairs/)
+        expect(ListenRequest.parseArguments({relate: [["Kick", "kick"]]}).failureReason()).toMatch(/one channel twice/)
+        expect(ListenRequest.parseArguments({band: [120, 30]}).failureReason()).toMatch(/lowHz < highHz/)
+        expect(ListenRequest.parseArguments({fields: ["everything"]}).failureReason()).toMatch(/'fields' must be/)
+        expect(ListenRequest.parseArguments({reference: "nope"}).failureReason()).toMatch(/sample:<uuid>/)
+        expect(ListenRequest.parseArguments({sound: {device: "Nano"}, relate: [["a", "b"]]}).failureReason()).toMatch(/'relate' is for the project/)
         const uuid = "0a1b2c3d-0000-4000-8000-000000000001"
-        expect(ListenTool.parseArguments({reference: `sample:${uuid}`}).result().source).toMatchObject({reference: uuid})
-        const swapped = ListenTool.parseArguments({swap: {unit: "Bass", variations: [{label: "b", device: "Nano"}]}}).result()
+        expect(ListenRequest.parseArguments({reference: `sample:${uuid}`}).result().source).toMatchObject({reference: uuid})
+        const swapped = ListenRequest.parseArguments({swap: {unit: "Bass", variations: [{label: "b", device: "Nano"}]}}).result()
         expect(swapped.views).toEqual([])
-        expect(ListenTool.parseArguments({swap: {unit: "Bass", variations: [{label: "current", device: "Nano"}]}}).failureReason()).toMatch(/taken/)
-        expect(ListenTool.parseArguments({swap: {unit: "Bass", variations: [{label: "b"}]}}).failureReason()).toMatch(/changes nothing/)
-        expect(ListenTool.overlayChannels([], {pairs: [["Kick", "Bass"], ["Kick", "Sub"]], band: undefined})).toEqual(["Kick", "Bass", "Sub"])
-        expect(ListenTool.overlayChannels(["Bass"], {pairs: [["Kick", "Bass"]], band: undefined})).toEqual(["Bass"])
-        expect(ListenTool.overlayChannels([], undefined)).toEqual(["mix"])
+        expect(ListenRequest.parseArguments({swap: {unit: "Bass", variations: [{label: "current", device: "Nano"}]}}).failureReason()).toMatch(/taken/)
+        expect(ListenRequest.parseArguments({swap: {unit: "Bass", variations: [{label: "b"}]}}).failureReason()).toMatch(/changes nothing/)
+        expect(ListenRequest.overlayChannels([], {pairs: [["Kick", "Bass"], ["Kick", "Sub"]], band: undefined})).toEqual(["Kick", "Bass", "Sub"])
+        expect(ListenRequest.overlayChannels(["Bass"], {pairs: [["Kick", "Bass"]], band: undefined})).toEqual(["Bass"])
+        expect(ListenRequest.overlayChannels([], undefined)).toEqual(["mix"])
     })
     it("renders the relate channels as stems, draws a multi-channel view once and trims to fields", async () => {
         const requested: Array<AgentRenderRequest> = []
@@ -366,7 +372,7 @@ describe("listen tool", () => {
             drawn.push(channels ?? [])
             return "data:image/png;base64,overlay"
         }}
-        const tool = AudioTools.create(createDeps({
+        const tool = AnalyzeMix.create(createDeps({
             stemCount: () => 100,
             views: [...fakeViews, overlay],
             render: async (_project: Project, request: AgentRenderRequest) => {
@@ -387,27 +393,26 @@ describe("listen tool", () => {
     it("compares with a loaded reference and reports a missing one", async () => {
         const uuid = "0a1b2c3d-0000-4000-8000-000000000001"
         const reference = {name: "Ref", sampleRate: 1000, channels: [new Float32Array(8000).fill(0.25), new Float32Array(8000).fill(0.25)]}
-        const loaded = await AudioTools.create(createDeps({loadReference: async () => reference})).execute({reference: `sample:${uuid}`, views: []})
+        const loaded = await AnalyzeMix.create(createDeps({loadReference: async () => reference})).execute({reference: `sample:${uuid}`, views: []})
         const analysis = payloadOf(loaded).analysis as JsonObject
         expect(analysis.reference).toMatchObject({sample: "Ref", seconds: 8})
-        const missing = await AudioTools.create(createDeps({loadReference: async () => {throw new Error("not found")}}))
+        const missing = await AnalyzeMix.create(createDeps({loadReference: async () => {throw new Error("not found")}}))
             .execute({reference: uuid, views: []})
         expect(payloadOf(missing).notes).toEqual([`Reference sample:${uuid} could not be loaded: not found`])
     })
-    const auditionTool = (deps: Audio.Dependencies) => AudioTools.create(deps, "audition")
     it("describes optional audio in audition and refuses it for the plain project", () => {
-        const tool = auditionTool(createDeps())
+        const tool = LegacyAudition.create(createDeps())
         expect(tool.inputSchema.properties).toMatchObject({hear: {description: expect.stringContaining("24 kHz mono")}})
-        expect(ListenTool.parseArguments({hear: true}).failureReason()).toMatch(/'hear' is for 'sound' and 'swap'/)
-        expect(ListenTool.parseArguments({hear: "yes"}).failureReason()).toMatch(/true or false/)
-        expect(ListenTool.parseArguments({swap: {unit: "Bass", variations: [{label: "b", device: "Nano"}]}, hear: true}).result().hear).toBe(true)
+        expect(ListenRequest.parseArguments({hear: true}).failureReason()).toMatch(/'hear' is for 'sound' and 'swap'/)
+        expect(ListenRequest.parseArguments({hear: "yes"}).failureReason()).toMatch(/true or false/)
+        expect(ListenRequest.parseArguments({swap: {unit: "Bass", variations: [{label: "b", device: "Nano"}]}, hear: true}).result().hear).toBe(true)
     })
     it("resolves phrase bounds in 3/4 before rendering and passes the patch and notes together", async () => {
         const bars = {from: 2, to: 2}
         const span = RenderTimeline.span([{...events[0], nominator: 3}], tempoMap, bars, 48_000, 0)
         const builds: Array<string> = []
         const renders: Array<Project> = []
-        const tool = auditionTool(createDeps({
+        const tool = LegacyAudition.create(createDeps({
             resolveSpan: () => span,
             buildVariation: async (source, unit, sound, _warnings, phrase) => {
                 builds.push(unit)
@@ -438,7 +443,7 @@ describe("listen tool", () => {
     })
     it("attaches one loudness-matched clip per swap variation when asked to hear", async () => {
         const variationProject = {terminate: () => {}} as unknown as Project
-        const tool = auditionTool(createDeps({
+        const tool = LegacyAudition.create(createDeps({
             buildVariation: async () => variationProject,
             buildMuted: () => variationProject,
             analyze: (): JsonObject => ({mix: {lufs: -10}, stems: [{label: "Bass", lufs: -12}]})
@@ -455,13 +460,13 @@ describe("listen tool", () => {
         const long = await tool.execute({bars: {from: 1, to: 24}, swap, hear: true})
         expect(long.ok).toBe(false)
         const [first] = long.content
-        expect(first.type === "inputText" ? first.text : "").toContain(`exceed ${ListenTool.HearSeconds} s of audio`)
+        expect(first.type === "inputText" ? first.text : "").toContain(`exceed ${ListenRequest.AudioSeconds} s of audio`)
     })
     it("shows the silent original unmatched and matches audible phrase views and clips to the quietest take", async () => {
         const drawn: Array<AgentRender> = []
         const titles: Array<string> = []
         const state = {level: 0}
-        const tool = auditionTool(createDeps({
+        const tool = LegacyAudition.create(createDeps({
             buildVariation: async (source, _unit, _sound, _warnings, phrase) => {
                 state.level = phrase?.notes[0].velocity ?? 0
                 return source
@@ -502,7 +507,7 @@ describe("listen tool", () => {
             .toEqual(drawn.map(render => AudioClip.encode(render.mix, render.sampleRate)))
     })
     it("returns unmatched plots without audio when no take has measurable stem loudness", async () => {
-        const tool = auditionTool(createDeps({
+        const tool = LegacyAudition.create(createDeps({
             buildVariation: async source => source,
             analyze: () => ({stems: [{label: "Lead", silent: true}]})
         }))
@@ -519,7 +524,7 @@ describe("listen tool", () => {
         let terminated = 0
         const variationProject = {terminate: () => terminated++} as unknown as Project
         const levels = new Map<Project, number>([[fakeProject, -10], [variationProject, -7]])
-        const tool = auditionTool(createDeps({
+        const tool = LegacyAudition.create(createDeps({
             buildVariation: async (_source, unit, sound) => {
                 built.push(`${unit}:${sound.device}`)
                 return variationProject
@@ -551,13 +556,13 @@ describe("listen tool", () => {
         const withSound = payloadOf(described).variations as ReadonlyArray<JsonObject>
         expect(withSound.map(({sound}) => sound)).toEqual([{brightness: -10}, {brightness: -7}])
         expect(withSound[1].unit).toBeUndefined()
-        const failing = await auditionTool(createDeps({buildVariation: async () => {throw new Error("'Bass' is no instrument unit")}}))
+        const failing = await LegacyAudition.create(createDeps({buildVariation: async () => {throw new Error("'Bass' is no instrument unit")}}))
             .execute({swap: {unit: "Bass", variations: [{label: "x", device: "Nano"}]}})
         expect(failing.ok).toBe(true)
         expect((payloadOf(failing).variations as ReadonlyArray<JsonObject>)[1]).toEqual({label: "x", error: "Setup failed: 'Bass' is no instrument unit"})
     })
     it("flags a swap when none of the renders succeed and keeps the error details", async () => {
-        const tool = auditionTool(createDeps({
+        const tool = LegacyAudition.create(createDeps({
             buildVariation: async () => {throw new Error("missing device")},
             render: async () => {throw new Error("offline")}
         }))
@@ -579,7 +584,7 @@ describe("listen tool", () => {
                 : {activeMean: 2, elementsMean: 2, foregroundMean: 1, onsetsPerBeat: 4.5, collisions: 0, crowdedBars: {}}
         })
         const drawn: Array<string> = []
-        const tool = auditionTool(createDeps({
+        const tool = LegacyAudition.create(createDeps({
             views: [{key: "spectrogram", summary: "spectrogram view", render: async ({title}) => {
                 drawn.push(title ?? "")
                 return "data:image/png;base64,x"

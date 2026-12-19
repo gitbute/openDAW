@@ -3,12 +3,12 @@ import {AgentToolResult, type AgentTool} from "./AgentTool"
 import {AgentToolQueue} from "./AgentToolQueue"
 
 const project: AgentTool = {
-    name: "analyze", description: "", inputSchema: {}, resource: "project", execute: async () => AgentToolResult.text("ok")
+    name: "analyze_mix", description: "", inputSchema: {}, resource: "project", execute: async () => AgentToolResult.text("ok")
 }
 
 describe("AgentToolQueue", () => {
     it("isolates reads, drops cancelled requests and recovers from a stuck project render", async () => {
-        const queue = new AgentToolQueue([])
+        const queue = new AgentToolQueue()
         const controller = new AbortController()
         const waiting = new AbortController()
         const live = new AbortController().signal
@@ -27,7 +27,7 @@ describe("AgentToolQueue", () => {
     })
 
     it("bounds sandbox work independently and releases a failed slot", async () => {
-        const queue = new AgentToolQueue([])
+        const queue = new AgentToolQueue()
         const gate = Promise.withResolvers<AgentToolResult>()
         const first = vi.fn(() => gate.promise)
         const live = new AbortController().signal
@@ -40,7 +40,7 @@ describe("AgentToolQueue", () => {
     })
 
     it("reports an applied edit even if enrichment times out", async () => {
-        const queue = new AgentToolQueue([])
+        const queue = new AgentToolQueue()
         const controller = new AbortController()
         const stages: Array<string> = []
         const receipt = AgentToolResult.json({applied: true})

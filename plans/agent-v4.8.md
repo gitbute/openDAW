@@ -21,17 +21,17 @@ A separate tool earns its place through a distinct decision, result or permissio
 
 ## Solo manifest
 
-| Name | What the model sees | Current path |
+| Name | What the model sees | Studio entry point |
 | --- | --- | --- |
-| `inspect_project` | Read the arrangement, loop, channels, groups, sends and master chain. Request notes, device values or automation by ID and range. | `inspect` |
-| `browse_library` | List instruments, effects, samples, scripts, soundfonts and preset folders with loadable IDs. | `browse` |
-| `get_studio_docs` | Look up device controls, scripting types, methods and examples. | `reference` |
-| `preview_sounds` | Try isolated sounds or bank patches on the same phrase. Return measurements and optional matched clips. | Isolated `audition` |
-| `compare_project_changes` | Compare patches, phrases, mutes or scripted changes on copies of the same project passage. Return results and eligible candidate IDs. | Project `audition` plus scripted comparisons |
-| `edit_project` | Write notes, arrange, automate, route buses and mix in one TypeScript transaction, or apply a compared candidate. | `edit` |
-| `analyze_mix` | Measure the mix and stems, check clashes, dynamics and stereo balance, or compare with an imported reference. | `analyze` |
-| `render_audio_clip` | Return a mix or stem excerpt as audio, optionally paired with a matched reference. | `hear` |
-| `test_effect` | Measure an effect’s response to calibrated signals. | `probe` |
+| `inspect_project` | Read the arrangement, loop, channels, groups, sends and master chain. Request notes, device values or automation by ID and range. | `InspectProject` |
+| `browse_library` | List instruments, effects, samples, scripts, soundfonts and preset folders with loadable IDs. | `BrowseLibrary` |
+| `get_studio_docs` | Look up device controls, scripting types, methods and examples. | `GetStudioDocs` |
+| `preview_sounds` | Try isolated sounds or bank patches on the same phrase. Return measurements and optional matched clips. | `PreviewSounds` |
+| `compare_project_changes` | Compare patches, phrases, mutes or scripted changes on copies of the same project passage. Return results and eligible candidate IDs. | `CompareProjectChanges` |
+| `edit_project` | Write notes, arrange, automate, route buses and mix in one TypeScript transaction, or apply a compared candidate. | `EditProject` |
+| `analyze_mix` | Measure the mix and stems, check clashes, dynamics and stereo balance, or compare with an imported reference. | `AnalyzeMix` |
+| `render_audio_clip` | Return a mix or stem excerpt as audio, optionally paired with a matched reference. | `RenderAudioClip` |
+| `test_effect` | Measure an effect’s response to calibrated signals. | `TestEffect` |
 
 Keep conditional room chat. Publish one coherent manifest per session. Preserve the old contract during migration, including existing dry runs and units. Update both relays, client instructions, cookbook, tests and reconnect behavior together. Avoid duplicate aliases in the model’s list.
 
@@ -163,22 +163,8 @@ await preview_sounds({sounds: [adapted], notes})
 
 **Next human review.** Repeat the same brief in a fresh client. Check how sound choices served their parts, whether the producer challenged its draft and what changed after verification. Preserve the first take for matched listening. A call count cannot establish musical improvement.
 
-### Separate naming cleanup · proposed
+### Registration and compatibility
 
-Keep the published surface stable. Declare each tool under its public name at the source and register it once. Translate legacy inputs at the session boundary before queueing. Preserve the existing resource, cancellation, idempotency and conditional chat behavior. Both relay implementations forward old calls and have compatibility tests. Production usage of those aliases is unknown.
+Each of the nine entries above declares its public MCP name in the matching TypeScript file. `AgentSession` publishes those declarations directly. `LegacyToolCalls` resolves old names before queueing. The old `audition` request uses `LegacyAudition` only when invoked. Project comparisons call `SwapRenderer` directly. `SoundPreviewSpec` and `SoundSandbox` live under `sounds/`.
 
-| Public operation | TypeScript entry point | Current implementation to untangle |
-| --- | --- | --- |
-| `inspect_project` | `InspectProject` | `InspectTool` and the existing project reader |
-| `browse_library` | `BrowseLibrary` | Listing half of `CatalogTools` |
-| `get_studio_docs` | `GetStudioDocs` | Reference half of `CatalogTools` |
-| `preview_sounds` | `PreviewSounds` | `audition/`, shared argument parsing and isolated rendering |
-| `compare_project_changes` | `CompareProjectChanges` | Extract the preview-only swap renderer from the old tool |
-| `edit_project` | `EditProject` | `RunScriptTool` and the existing typed writer |
-| `analyze_mix` | `AnalyzeMix` | Analysis branch of `AudioTools` |
-| `render_audio_clip` | `RenderAudioClip` | `HearTool` |
-| `test_effect` | `TestEffect` | `ProbeTool` |
-
-Use matching file and namespace names for entries. Move shared phrase parsing and isolated rendering into sound modules and project rendering into render modules. Rename the old `AuditionSpec`, `AuditionSandbox` and `MixAudition` by responsibility when splitting them. Remove the publication rename map, hidden registered `audition` tool and private tool invocation in `swap`. Route old `audition` requests through a compatibility adapter to the same typed operations. Keep legacy wire strings in that adapter and its compatibility tests. Verify the published manifest, existing clients, examples and both relays before changing sound behavior.
-
-Defer the combined bank and design request, seeded bank selection and result restructuring. No changes to rendering, selection, aliases or tool schemas are required for the workflow above.
+**Verification.** A scripted Chrome session through the local relay confirmed the same nine public names and input shapes, including after reconnect. It exercised legacy `inspect` and `audition`, listed 18 WebCLAP instruments and previewed two Surge XT patches. It used the device card to set `A Filters/A Filter 1 Cutoff` on `Plucks/80s Gliss` to 0.65, compared the patch in the mix and kept it by candidate ID. The value read back as 0.65 to float precision. The note region, delay and send survived. Retrying the apply left one instrument. A tempo edit invalidated an older comparison. A fresh comparison routed the lead through a compressor group while retaining the reverb send. The session rendered audio and remeasured the mix. This verifies the tools. A fresh producer run is still needed to judge creative choices.

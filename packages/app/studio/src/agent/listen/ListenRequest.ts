@@ -1,7 +1,7 @@
 import {Attempt, Attempts, int, isDefined, Nullable, Optional} from "@opendaw/lib-std"
 import type {JsonObject, JsonValue} from "@/agent/AgentTool"
 import type {ListenDetail} from "@/agent/analysis/ListenAnalysis"
-import {AuditionRequest, AuditionSpec} from "@/agent/audition/AuditionSpec"
+import {SoundPreviewRequest, SoundPreviewSpec} from "@/agent/sounds/SoundPreviewSpec"
 import {AgentRender, StemRequest} from "./AgentRender"
 import {BarRange} from "./RenderTimeline"
 import {ListenView, ListenViews} from "./ListenViews"
@@ -11,7 +11,7 @@ import {ListenField, ListenFields} from "./ListenFields"
 import {AudioClip} from "./AudioClip"
 import {ReferenceSample} from "./ReferenceSample"
 import {Band, ChannelPair, ChannelRelation, RelateRequest} from "@/agent/analysis/ChannelRelation"
-import {MixSwap, MixVariations} from "@/agent/audition/MixVariations"
+import {MixSwap, MixVariations} from "@/agent/sounds/MixVariations"
 
 export type ProjectListen = {
     readonly kind: "project"
@@ -25,7 +25,7 @@ export type ProjectListen = {
     readonly fields: Optional<ReadonlyArray<ListenField>>
 }
 
-export type ListenSource = ProjectListen | { readonly kind: "sound", readonly request: AuditionRequest }
+export type ListenSource = ProjectListen | { readonly kind: "sound", readonly request: SoundPreviewRequest }
 
 export type ListenArguments = {
     readonly source: ListenSource
@@ -35,13 +35,13 @@ export type ListenArguments = {
     readonly hear: boolean
 }
 
-export namespace ListenTool {
+export namespace ListenRequest {
     export const MaxBars = 64
     export const MaxSeconds = 240
-    export const HearSeconds = AudioClip.MaxSecondsPerCall
-    export const HearSchema: JsonObject = {
+    export const AudioSeconds = AudioClip.MaxSecondsPerCall
+    export const AudioSchema: JsonObject = {
         type: "boolean",
-        description: `Includes loudness-matched clips up to ${HearSeconds} s total. Default false. ${AudioClip.Hearing}`
+        description: `Includes loudness-matched clips up to ${AudioSeconds} s total. Default false. ${AudioClip.Hearing}`
     }
     export const StemBudgetSeconds = 480
     export const DescribeBudgetSeconds = 240
@@ -54,62 +54,46 @@ export namespace ListenTool {
         + " from the same render as the mix, so it is already isolated; a group or aux stem contains what is routed into it."
     const SoundOnlyKeys: ReadonlyArray<string> = ["effects", "notes", "pattern", "root", "bpm", "soundBars"]
 
-    export const inputSchema = (audition: boolean, views: ReadonlyArray<ListenView>): JsonObject => ({
-        type: "object",
-        additionalProperties: false,
-        ...(audition ? {description: "Isolated sounds take sound and/or variations. Project options including bars and fields require swap."} : {}),
-        properties: {
-            bars: {
-                type: "object",
-                additionalProperties: false,
-                description: "Project only. 1-based inclusive bar range; omit for the whole arrangement.",
-                properties: {from: {type: "integer", minimum: 1}, to: {type: "integer", minimum: 1}},
-                required: ["from", "to"]
-            },
-            stems: {
-                description: `Project only. 'none', 'all' or unit labels from inspect_project. Default: all while units x seconds fit ${StemBudgetSeconds} stem-seconds, else none.`,
-                anyOf: [
-                    {type: "string", enum: ["none", "all"]},
-                    {type: "array", items: {type: "string"}, minItems: 1, maxItems: 32}
-                ]
-            },
-            ...(audition ? {...AuditionSpec.ListenProperties, swap: MixVariations.Schema, hear: HearSchema} : {}),
-            relate: {
-                type: "array",
-                maxItems: ChannelRelation.MaxPairs,
-                description: "Project only. Channel pairs [first, second] ('mix' or unit labels) for analysis.relations: hits of the first against the second following it, e.g. [[\"Kick\", \"Bass\"]] with band [30, 120] for a kick tail against the bass.",
-                items: {type: "array", items: {type: "string"}, minItems: 2, maxItems: 2}
-            },
-            band: {
-                type: "array",
-                description: "Project only. [lowHz, highHz] for 'relate' and the overlay view; default the full band.",
-                items: {type: "number", minimum: 10, maximum: 24000},
-                minItems: 2,
-                maxItems: 2
-            },
-            ...(audition ? {} : {reference: {type: "string", description: "Imported sample:<uuid> for comparison."}}),
-            fields: audition ? ListenFields.SwapSchema : ListenFields.Schema,
-            focus: audition ? {...ListenFocus.Schema, description: "Isolated sounds only. Zoom into seconds {from, to} or a 1-based {note}."} : ListenFocus.Schema,
-            detail: {
-                type: "string",
-                enum: ["summary", "full"],
-                description: audition
-                    ? "Isolated sounds only. With hear=true, full includes sound descriptors omitted from the default summary."
-                    : "Default summary. Full includes per-bar and per-note data."
-            },
-            viewOf: {
-                type: "array",
-                description: "Project only. Mixer channels to draw every view for, one image per channel and view: 'mix' or unit labels (tracks, buses, aux returns). Default: the mix (spectrogram and loudness also show the stems).",
-                items: {type: "string"},
-                minItems: 1,
-                maxItems: MaxViewTargets
-            },
-            views: {
-                type: "array",
-                description: "Optional plots returned as images.",
-                items: {type: "string", enum: views.map(({key}) => key)},
-                maxItems: views.length
-            }
+    export const properties = (views: ReadonlyArray<ListenView>): JsonObject => ({
+        bars: {
+            type: "object",
+            additionalProperties: false,
+            description: "Project only. 1-based inclusive bar range; omit for the whole arrangement.",
+            properties: {from: {type: "integer", minimum: 1}, to: {type: "integer", minimum: 1}},
+            required: ["from", "to"]
+        },
+        stems: {
+            description: `Project only. 'none', 'all' or unit labels from inspect_project. Default: all while units x seconds fit ${StemBudgetSeconds} stem-seconds, else none.`,
+            anyOf: [
+                {type: "string", enum: ["none", "all"]},
+                {type: "array", items: {type: "string"}, minItems: 1, maxItems: 32}
+            ]
+        },
+        relate: {
+            type: "array",
+            maxItems: ChannelRelation.MaxPairs,
+            description: "Project only. Channel pairs [first, second] ('mix' or unit labels) for analysis.relations: hits of the first against the second following it, e.g. [[\"Kick\", \"Bass\"]] with band [30, 120] for a kick tail against the bass.",
+            items: {type: "array", items: {type: "string"}, minItems: 2, maxItems: 2}
+        },
+        band: {
+            type: "array",
+            description: "Project only. [lowHz, highHz] for 'relate' and the overlay view; default the full band.",
+            items: {type: "number", minimum: 10, maximum: 24000},
+            minItems: 2,
+            maxItems: 2
+        },
+        viewOf: {
+            type: "array",
+            description: "Project only. Mixer channels to draw every view for, one image per channel and view: 'mix' or unit labels (tracks, buses, aux returns). Default: the mix (spectrogram and loudness also show the stems).",
+            items: {type: "string"},
+            minItems: 1,
+            maxItems: MaxViewTargets
+        },
+        views: {
+            type: "array",
+            description: "Optional plots returned as images.",
+            items: {type: "string", enum: views.map(({key}) => key)},
+            maxItems: views.length
         }
     })
 
@@ -143,7 +127,7 @@ export namespace ListenTool {
             return Attempts.err("'hear' is for 'sound' and 'swap'. Use render_audio_clip to hear the project.")
         }
         if (sound) {
-            if (isDefined(args.fields)) {return Attempts.err("'fields' requires 'swap' in audition. Isolated sounds take 'detail' (summary or full).")}
+            if (isDefined(args.fields)) {return Attempts.err("'fields' requires 'swap'. Isolated sounds take 'detail' (summary or full).")}
             const projectOnly = ProjectOnlyKeys.find(key => isDefined(args[key]))
             if (isDefined(projectOnly)) {return Attempts.err(`'${projectOnly}' is for the project and cannot combine with 'sound' or top-level 'variations'`)}
             if (isDefined(stemsValue) && stemsValue !== "none") {return Attempts.err("'stems' is for the project; a 'sound' renders on its own")}
@@ -153,7 +137,7 @@ export namespace ListenTool {
             if (variations * views.length > MaxSoundImages) {
                 return Attempts.err(`${variations} variations x ${views.length} views exceed ${MaxSoundImages} images; request fewer views or variations`)
             }
-            return AuditionSpec.parseArguments(args)
+            return SoundPreviewSpec.parseArguments(args)
                 .map((request): ListenArguments => ({source: {kind: "sound", request}, focus: focus.result(), views, detail, hear}))
         }
         const soundOnly = SoundOnlyKeys.find(key => isDefined(args[key]))
@@ -182,8 +166,8 @@ export namespace ListenTool {
         if (swap.isFailure()) {return Attempts.err(swap.failureReason())}
         const swapped = swap.result()
         if (isDefined(swapped)) {
-            if (isDefined(focusValue)) {return Attempts.err("'focus' applies to isolated sounds in audition. The project swap covers 'bars'.")}
-            if (isDefined(detailValue)) {return Attempts.err("'detail' applies to isolated sounds in audition. A project swap takes 'fields'.")}
+            if (isDefined(focusValue)) {return Attempts.err("'focus' applies to isolated sounds. The project swap covers 'bars'.")}
+            if (isDefined(detailValue)) {return Attempts.err("'detail' applies to isolated sounds. A project swap takes 'fields'.")}
             if (isDefined(reference)) {return Attempts.err("'swap' and 'reference' do not combine; compare with the reference in a call of its own")}
             const images = (swapped.variations.length + 1) * views.length
             if (images > MaxSoundImages) {return Attempts.err(`${swapped.variations.length + 1} renders x ${views.length} views exceed ${MaxSoundImages} images`)}
@@ -227,11 +211,13 @@ export namespace ListenTool {
         return Attempts.ok({pairs, band})
     }
 
-    /** Stem labels the relate pairs need rendered ('mix' always is). */
-    export const relateStems = (relate: Optional<RelateRequest>): ReadonlyArray<string> =>
+    const relateStems = (relate: Optional<RelateRequest>): ReadonlyArray<string> =>
         (relate?.pairs ?? []).flatMap(pair => pair).filter(label => label.toLowerCase() !== MixTarget)
 
-    /** The channels a multi-channel view draws together: viewOf, else the relate channels, else the mix. */
+    export const viewStems = (viewOf: ReadonlyArray<string>, relate: Optional<RelateRequest>): ReadonlyArray<string> =>
+        [...viewOf.filter(label => label.toLowerCase() !== MixTarget), ...relateStems(relate)]
+            .filter((label, index, array) => array.indexOf(label) === index)
+
     export const overlayChannels = (viewOf: ReadonlyArray<string>, relate: Optional<RelateRequest>): ReadonlyArray<string> => {
         const related = (relate?.pairs ?? []).flatMap(pair => pair)
         const labels = viewOf.length > 0 ? viewOf : related.length > 0 ? related : [MixTarget]
@@ -291,9 +277,6 @@ export namespace ListenTool {
         warnings: [...render.warnings]
     })
 
-    export const describeError = (error: unknown): string => error instanceof Error ? error.message : String(error)
-
-    /** One channel for a view: the default render, the mix alone, or one stem drawn as if it were the mix. */
     export const viewTarget = (render: AgentRender, label: Optional<string>): Optional<AgentRender> => {
         if (!isDefined(label)) {return render}
         if (label.trim().toLowerCase() === MixTarget) {return {...render, stems: []}}

@@ -16,8 +16,8 @@ import {ListenFields} from "@/agent/listen/ListenFields"
 import {SoundDescriptors} from "@/agent/analysis/SoundDescriptors"
 import {ListenAnalysis, ListenDetail} from "@/agent/analysis/ListenAnalysis"
 import type {SoundNote} from "@/agent/analysis/SoundTarget"
-import {AuditionSandbox} from "./AuditionSandbox"
-import {AuditionNote, AuditionRequest, AuditionSpec, AuditionVariation} from "./AuditionSpec"
+import {SoundSandbox} from "./SoundSandbox"
+import {PhraseNote, SoundPreviewRequest, SoundPreviewSpec, SoundVariation} from "./SoundPreviewSpec"
 
 /** What listen needs to render sounds in throwaway sandbox projects. */
 export type SoundSourceDeps = {
@@ -37,7 +37,7 @@ export type SoundListenOptions = {
     readonly preview?: JsonObject
 }
 
-export type AuditionOutcome = {
+export type SoundPreviewOutcome = {
     readonly label: string
     readonly render: Optional<AgentRender>
     readonly error: Optional<string>
@@ -48,7 +48,7 @@ export type AuditionOutcome = {
 }
 
 type Measured = {
-    readonly outcome: AuditionOutcome
+    readonly outcome: SoundPreviewOutcome
     readonly render: AgentRender
     readonly analysis: AudioMetrics.Analysis
     readonly nonFinite: int
@@ -59,7 +59,7 @@ export namespace SoundSource {
     export const TailSeconds = 1.0
 
     /** The requested notes in frames: one note per distinct start (a chord is one note, its lowest pitch), running to the next start. */
-    export const notesOf = (notes: ReadonlyArray<AuditionNote>, bpm: number, sampleRate: number, totalFrames: int): ReadonlyArray<SoundNote> => {
+    export const notesOf = (notes: ReadonlyArray<PhraseNote>, bpm: number, sampleRate: number, totalFrames: int): ReadonlyArray<SoundNote> => {
         const stepFrames = 60.0 / bpm / 4.0 * sampleRate
         const sorted = [...notes].sort((first, second) => first.position - second.position || first.pitch - second.pitch)
         const starts = sorted.filter((note, index) => index === 0 || note.position !== sorted[index - 1].position)
@@ -104,11 +104,11 @@ export namespace SoundSource {
 
     export const splitWarnings = (warnings: ReadonlyArray<string>): { deviceErrors: ReadonlyArray<string>, warnings: ReadonlyArray<string> } => {
         const isDevice = (warning: string): boolean =>
-            warning.startsWith(`${AuditionSandbox.UnitLabel}: `) || warning.startsWith("Master: ") || warning.startsWith("device ")
+            warning.startsWith(`${SoundSandbox.UnitLabel}: `) || warning.startsWith("Master: ") || warning.startsWith("device ")
         return {deviceErrors: warnings.filter(isDevice), warnings: warnings.filter(warning => !isDevice(warning))}
     }
 
-    export const measure = (outcome: AuditionOutcome): Option<Measured> => {
+    export const measure = (outcome: SoundPreviewOutcome): Option<Measured> => {
         const {render} = outcome
         if (!isDefined(render)) {return Option.None}
         const nonFinite = countNonFinite(render.mix)
@@ -147,7 +147,7 @@ export namespace SoundSource {
     export const QuietLufs = -30
 
     // a preset that plays octaves away from the notes or very quietly misleads a comparison; say so
-    export const hintsOf = (sound: JsonObject, notes: ReadonlyArray<AuditionNote>, loudness: AudioMetrics.Loudness,
+    export const hintsOf = (sound: JsonObject, notes: ReadonlyArray<PhraseNote>, loudness: AudioMetrics.Loudness,
                             silent: boolean, pitched: boolean = true): ReadonlyArray<string> => {
         if (silent) {return []}
         const hints: Array<string> = []
@@ -169,25 +169,25 @@ export namespace SoundSource {
         return hints
     }
 
-    export const failed = ({label, error, deviceErrors}: AuditionOutcome): JsonObject =>
+    export const failed = ({label, error, deviceErrors}: SoundPreviewOutcome): JsonObject =>
         ({label, error: error ?? "not rendered", ...(deviceErrors.length > 0 ? {deviceErrors: [...deviceErrors]} : {})})
 
-    const renderVariation = async ({host, env, engine, signal}: SoundSourceDeps, {label, sound, effects}: AuditionVariation,
-                                   request: AuditionRequest): Promise<AuditionOutcome> => {
+    const renderVariation = async ({host, env, engine, signal}: SoundSourceDeps, {label, sound, effects}: SoundVariation,
+                                   request: SoundPreviewRequest): Promise<SoundPreviewOutcome> => {
         const {notes, bpm, bars} = request
         const timer = {started: performance.now()}
         const elapsed = (): number => (performance.now() - timer.started) / 1000
-        const failure = (error: string, deviceErrors: ReadonlyArray<string> = []): AuditionOutcome =>
+        const failure = (error: string, deviceErrors: ReadonlyArray<string> = []): SoundPreviewOutcome =>
             ({label, render: undefined, error, deviceErrors, warnings: [], seconds: elapsed()})
         const setupWarnings: Array<string> = []
-        const built = await Promises.tryCatch(AuditionSandbox.build(host, env(), {sound, effects, notes, bpm, bars}, setupWarnings))
-        if (built.status === "rejected") {return failure(`Setup failed: ${AuditionSandbox.describeError(built.error)}`)}
+        const built = await Promises.tryCatch(SoundSandbox.build(host, env(), {sound, effects, notes, bpm, bars}, setupWarnings))
+        if (built.status === "rejected") {return failure(`Setup failed: ${SoundSandbox.describeError(built.error)}`)}
         const project = built.value
         if (signal?.aborted) {
             project.terminate()
             signal.throwIfAborted()
         }
-        const scriptErrors = AuditionSandbox.scriptErrors(project)
+        const scriptErrors = SoundSandbox.scriptErrors(project)
         if (scriptErrors.length > 0) {
             project.terminate()
             return failure(scriptErrors.join("; "))
@@ -197,7 +197,7 @@ export namespace SoundSource {
             {bars: {from: 1, to: bars}, stems: "none", tailSeconds: TailSeconds}, signal,
             {engine: engine ?? AgentRenderer.offlineEngine}))
         project.terminate()
-        if (rendered.status === "rejected") {return failure(`Render failed: ${AuditionSandbox.describeError(rendered.error)}`)}
+        if (rendered.status === "rejected") {return failure(`Render failed: ${SoundSandbox.describeError(rendered.error)}`)}
         const {deviceErrors, warnings} = splitWarnings(rendered.value.warnings)
         return {label, render: rendered.value, error: undefined, deviceErrors, warnings: [...setupWarnings, ...warnings], seconds: elapsed()}
     }
@@ -209,9 +209,9 @@ export namespace SoundSource {
         })
 
     // variations that set the same thing, or whose changes did not change a sample, compare nothing
-    export const identicalNotes = (variations: ReadonlyArray<AuditionVariation>,
-                                   outcomes: ReadonlyArray<AuditionOutcome>): ReadonlyArray<string> => {
-        const specified = AuditionSpec.identicalPairs(variations)
+    export const identicalNotes = (variations: ReadonlyArray<SoundVariation>,
+                                   outcomes: ReadonlyArray<SoundPreviewOutcome>): ReadonlyArray<string> => {
+        const specified = SoundPreviewSpec.identicalPairs(variations)
         const isSpecified = (left: string, right: string): boolean =>
             specified.some(([first, second]) => first === left && second === right)
         const rendered = outcomes.flatMap((outcome, index) => outcomes.slice(index + 1)
@@ -232,12 +232,12 @@ export namespace SoundSource {
             .map(window => ({window, notes: ListenFocus.notesIn(notes, window)}))
     }
 
-    export const listen = async (deps: SoundSourceDeps, request: AuditionRequest,
+    export const listen = async (deps: SoundSourceDeps, request: SoundPreviewRequest,
                                  {views, focus, supportsImages, detail, audio, preview}: SoundListenOptions): Promise<AgentToolResult> => {
         const startTime = performance.now()
         const listSamples = Promises.memoizeAsync(() => deps.host.listSamples())
         const batch = {...deps, host: {...deps.host, listSamples}}
-        const tasks = request.variations.map(variation => async (): Promise<AuditionOutcome> => {
+        const tasks = request.variations.map(variation => async (): Promise<SoundPreviewOutcome> => {
             deps.signal?.throwIfAborted()
             if (!isDefined(preview)) {return renderVariation(batch, variation, request)}
             const result = await Promises.tryCatch(RenderDeadline.run(40, deps.signal, signal =>
@@ -287,7 +287,7 @@ export namespace SoundSource {
                 loudness: isDefined(window) ? undefined : entry.analysis.loudness
             })
             const hints = hintsOf(sound, request.notes, entry.analysis.loudness, entry.silent,
-                !AuditionSpec.isSample(request.variations[index].sound.device))
+                !SoundPreviewSpec.isSample(request.variations[index].sound.device))
             const compact = audio === true && detail !== "full" && !isDefined(focus)
             const summary = {
                 ...summarize(entry, reference), ...(isDefined(preview) ? {descriptors: sound} : compact ? {} : {sound}),
@@ -317,7 +317,7 @@ export namespace SoundSource {
                     indices.push(images.length)
                     images.push(image.value)
                 } else {
-                    notes.push(`View '${view.key}' of '${outcome.label}' failed: ${AuditionSandbox.describeError(image.error)}`)
+                    notes.push(`View '${view.key}' of '${outcome.label}' failed: ${SoundSandbox.describeError(image.error)}`)
                 }
             }
             variations.push({...summary, ...(indices.length > 0 ? {images: indices} : {}), ...(isDefined(clip) ? {audio: clip} : {})})

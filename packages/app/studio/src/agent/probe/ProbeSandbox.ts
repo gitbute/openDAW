@@ -4,9 +4,9 @@ import {Promises} from "@opendaw/lib-runtime"
 import {ProjectSkeleton} from "@opendaw/studio-adapters"
 import {ProjectImpl, ScriptHostProtocol} from "@opendaw/studio-scripting"
 import {Project, ProjectEnv} from "@opendaw/studio-core"
-import {AuditionSandbox} from "@/agent/audition/AuditionSandbox"
-import type {SoundSourceDeps} from "@/agent/audition/SoundSource"
-import type {EffectSpec} from "@/agent/audition/AuditionSpec"
+import {SoundSandbox} from "@/agent/sounds/SoundSandbox"
+import type {SoundSourceDeps} from "@/agent/sounds/SoundSource"
+import type {EffectSpec} from "@/agent/sounds/SoundPreviewSpec"
 import {AgentRenderer} from "@/agent/listen/AgentRenderer"
 import {ProbePlan, ProbeSignals, ProbeTest} from "./ProbeSignals"
 
@@ -36,12 +36,12 @@ export namespace ProbeSandbox {
             const unit = scripted.addInstrumentUnit("Apparat", {label: unitLabel(test)})
             unit.instrument.code = ProbeSignals.generatorCode(segment)
             unit.addAudioEffect("Werkstatt").code = ProbeSignals.PreGainCode
-            for (const [index, effect] of effects.entries()) {await AuditionSandbox.addEffect(host, unit, effect, index)}
+            for (const [index, effect] of effects.entries()) {await SoundSandbox.addEffect(host, unit, effect, index)}
             const track = unit.noteTracks.at(0) ?? unit.addNoteTrack()
             track.addRegion({position: 0, duration: bars * PPQN.Bar})
                 .addEvents([{pitch: 60, velocity: 1, position: 0, duration: bars * PPQN.Bar}])
         }
-        return AuditionSandbox.materialize(env, scripted)
+        return SoundSandbox.materialize(env, scripted)
     }
 
     const splitWarnings = (warnings: ReadonlyArray<string>, labels: ReadonlyArray<string>): { deviceErrors: ReadonlyArray<string>, warnings: ReadonlyArray<string> } => {
@@ -67,13 +67,13 @@ export namespace ProbeSandbox {
         const seconds = Math.max(...plans.map(plan => plan.seconds))
         const bars = barsFor(seconds, bpm)
         const built = await Promises.tryCatch(build(host, env(), plans, effects, bpm, bars))
-        if (built.status === "rejected") {return failure(`Setup failed: ${AuditionSandbox.describeError(built.error)}`)}
+        if (built.status === "rejected") {return failure(`Setup failed: ${SoundSandbox.describeError(built.error)}`)}
         const project = built.value
         if (signal?.aborted) {
             project.terminate()
             signal.throwIfAborted()
         }
-        const scriptErrors = AuditionSandbox.scriptErrors(project)
+        const scriptErrors = SoundSandbox.scriptErrors(project)
         if (scriptErrors.length > 0) {
             project.terminate()
             return failure([...new Set(scriptErrors)].join("; "))
@@ -82,7 +82,7 @@ export namespace ProbeSandbox {
         const rendered = await Promises.tryCatch(AgentRenderer.render(project, {bars: {from: 1, to: bars}, stems: labels, tailSeconds: 0, dynamics: false},
             signal, {engine: engine ?? AgentRenderer.offlineEngine}))
         project.terminate()
-        if (rendered.status === "rejected") {return failure(`Render failed: ${AuditionSandbox.describeError(rendered.error)}`)}
+        if (rendered.status === "rejected") {return failure(`Render failed: ${SoundSandbox.describeError(rendered.error)}`)}
         const {sampleRate, durationSeconds, stems, warnings} = rendered.value
         const byTest = new Map<ProbeTest, ReadonlyArray<Float32Array>>(plans.flatMap(({test}) => {
             const stem = stems.find(entry => entry.label === unitLabel(test))

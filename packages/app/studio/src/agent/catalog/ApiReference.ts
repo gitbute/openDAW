@@ -74,14 +74,15 @@ export class ApiReference {
         const chapters = this.#chapters.map(chapter => `${chapter.order} ${chapter.title}`).join(" | ")
         const entries = EntryPoints.flatMap(name => this.#index.find(name).match({
             none: () => [],
-            some: declaration => [`- ${declaration.name}: ${this.#headline(declaration)}`]
+            some: declaration => [`${declaration.name}: ${this.#headline(declaration)}`]
         }))
         return [
             'browse_library({kind:"instrument",source:"webclap"}) → browse_library({kind:"preset",device:id}) or browse_library({kind:"sample"})',
-            "preview_sounds({bank:{device:id,folder:path},notes}) → preview_sounds({sounds:[candidate.sound,myDesign],notes})",
-            "preview_sounds({sound:entry.sound}) → measurements, audio:true for clips",
+            "preview_sounds({bank:{device:id,folder:path},notes}) → candidates",
+            "preview_sounds({sound:entry.sound}) → measurements, audio:true",
             ...(isDefined(devices) ? [devices.listing()] : []),
             "TypeScript (no imports) · const project = await openDAW.getProject()",
+            "await openDAW.addSound(project, candidate.sound) or adapt {...candidate.sound,params:[{path,value}]}",
             "Topics · sounds, WebCLAP, routing, chapter, symbol, Type.member, members:Type",
             `Guide: ${chapters}`,
             "Entry points:",
