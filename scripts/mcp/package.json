@@ -16,7 +16,7 @@
   "bin": {
     "opendaw-mcp-relay": "relay.mjs"
   },
-  "files": ["relay.mjs", "README.md"],
+  "files": ["relay.mjs", "manifest.json", "README.md"],
   "scripts": {
     "test": "node --test test/relay.test.mjs"
   },

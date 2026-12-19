@@ -17,13 +17,15 @@ The local relay connects an MCP client to the live project in [openDAW](https://
    claude mcp add -s user opendaw-local -- npx -y @opendaw/mcp-relay
    ```
 
-3. Start a new client session. In Codex, check `/mcp` for `opendaw-local`. A solo project exposes nine tools. A shared room also exposes `chat`. Call `inspect_project` to confirm the connected project.
+3. Start a new client session. In Codex, check `/mcp` for `opendaw-local`. A solo project exposes eight tools. A shared room also exposes `chat`. Call `inspect_project` to confirm the connected project.
 
-The studio sends its current tools on connection. The relay can reuse the last studio instructions at startup. If instructions are stale, reconnect the studio and start a fresh client session. Only one studio can connect to a local relay at a time. `OPENDAW_MCP_PORT` changes the relay's listening port. The studio also offers a hosted connection under **Connect Agent**.
+Both relays ship the solo workflow and tool definitions. A client can initialize and list tools before Studio connects. Calls need the live project. When switching rooms, refresh the client’s tool list or restart the session if it caches tools. The local relay signals tool-list changes automatically. The hosted relay returns the current list on request. If the Studio and relay report different manifest versions, update both, reconnect Studio and restart the client.
+
+Only one Studio can connect to a local relay at a time. `OPENDAW_MCP_PORT` changes the relay's listening port. The Studio also offers a hosted connection under **Connect Agent**.
 
 ## Compare and keep a change
 
-1. Find a track ID with `inspect_project`. Use `browse_library` to find a device and its exact preset paths. Look up controls and scripting examples with `get_studio_docs`.
+1. Find a track ID with `inspect_project`. Use `browse_library` to find a device and its exact preset paths. Read the selected device’s controls in the library and use `inspect_project` with `focus` to check actual values. The `edit_project` description includes the scripting example.
 2. Try patches on one phrase with `preview_sounds`. Pass up to three returned sounds and the track ID to `compare_project_changes` for up to eight bars, numbered from 1 with both ends included. You can also compare scripts. The current mix and alternatives are measured on copies.
 3. Keep the original by doing nothing. To keep an eligible change, send `edit_project` its `candidateId`, `apply:true` and a fresh `editId`. Review any listed losses before accepting them. A candidate expires and becomes invalid on disconnect or project switch. Repeat the comparison if it goes stale.
 4. Check the result with `analyze_mix` or listen with `render_audio_clip`. Use `test_effect` for calibrated signals.

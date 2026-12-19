@@ -1,34 +1,21 @@
 #!/usr/bin/env node
-// MCP server over stdio for an agent, the studio connects in over a WebSocket and provides tools and texts
+// Studio publishes its live manifest over a local WebSocket.
 import {createInterface} from "node:readline"
-import {mkdirSync, readFileSync, writeFileSync} from "node:fs"
-import {homedir} from "node:os"
-import {dirname, join} from "node:path"
-import {WebSocketServer} from "ws"
+import {readFileSync} from "node:fs"
+import {WebSocket, WebSocketServer} from "ws"
 
 const port = Number(process.env.OPENDAW_MCP_PORT ?? 8790)
 const log = message => process.stderr.write(`[opendaw-mcp] ${message}\n`)
-const fallbackInstructions = "These tools reach an openDAW studio in the browser. If no tools are listed, ask the user to " +
-    "connect the studio: openDAW menu > Connect Agent."
-// the last studio's instructions, for an agent that starts before the studio connects (the hosted relay keeps them per token)
-const instructionsFile = process.env.OPENDAW_MCP_INSTRUCTIONS ?? join(homedir(), ".opendaw", "mcp-instructions.txt")
-const readInstructions = () => {
-    try {return readFileSync(instructionsFile, "utf8")} catch {return null}
-}
-const rememberInstructions = instructions => {
-    if (typeof instructions !== "string") {return}
-    try {
-        mkdirSync(dirname(instructionsFile), {recursive: true})
-        writeFileSync(instructionsFile, instructions)
-    } catch (error) {log(`could not remember the instructions: ${error.message}`)}
-}
+const packaged = JSON.parse(readFileSync(new URL("./manifest.json", import.meta.url), "utf8"))
+const mismatch = "Studio and MCP relay versions differ. Update both, reconnect Studio and restart the MCP client."
+const incompatible = agent => typeof agent?.version === "string" && agent.version !== packaged.version
 const notConnected = "No studio connected. Ask the user to connect the studio: openDAW menu > Connect Agent."
 let studio = null
 let agent = null
 let initialized = false
 let nextId = 0
 const pending = new Map()
-// an agent that starts before the studio connects waits a moment for its tools instead of getting none
+// Give a studio already retrying its local connection time to publish the live tool list.
 const AgentWaitMillis = 5_000
 let agentWaiters = []
 const agentReady = () => agent !== null ? Promise.resolve() : new Promise(resolve => {
@@ -78,8 +65,7 @@ server.on("connection", socket => {
     socket.on("message", data => {
         const message = JSON.parse(String(data))
         if (message.type === "agent") {
-            agent = {instructions: message.instructions, tools: message.tools}
-            rememberInstructions(message.instructions)
+            agent = {version: message.version, instructions: message.instructions, tools: message.tools}
             agentWaiters.forEach(done => done())
             agentWaiters = []
             toolsChanged()
@@ -103,6 +89,10 @@ server.on("connection", socket => {
 const callTool = ({name, arguments: args}, requestId) => new Promise(resolve => {
     if (studio === null || agent === null) {
         resolve(textResult(notConnected, true))
+        return
+    }
+    if (incompatible(agent)) {
+        resolve(textResult(mismatch, true))
         return
     }
     const id = ++nextId
@@ -135,14 +125,14 @@ const handle = async ({id, method, params}) => {
             return {
                 protocolVersion: params.protocolVersion,
                 capabilities: {tools: {listChanged: true}},
-                serverInfo: {name: "opendaw", version: "0.0.1"},
-                instructions: agent?.instructions ?? (studio === null ? readInstructions() : null) ?? fallbackInstructions
+                serverInfo: {name: "opendaw", version: packaged.version},
+                instructions: incompatible(agent) ? mismatch : agent?.instructions ?? packaged.instructions
             }
         case "ping":
             return {}
         case "tools/list":
-            await agentReady()
-            return {tools: agent?.tools ?? []}
+            if (studio?.readyState === WebSocket.OPEN) {await agentReady()}
+            return {tools: incompatible(agent) ? packaged.tools : agent?.tools ?? packaged.tools}
         case "tools/call":
             return callTool(params, id)
         default:

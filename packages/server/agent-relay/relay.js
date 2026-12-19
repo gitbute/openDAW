@@ -1,4 +1,5 @@
 import http from "node:http"
+import {readFileSync} from "node:fs"
 import {WebSocketServer} from "ws"
 import {TokenStore} from "./tokens.js"
 import {RateLimit} from "./rate-limit.js"
@@ -47,8 +48,9 @@ const resultInfo = (tool, result) => {
 }
 
 const ReplacedCode = 4000
-const fallbackInstructions = "These tools reach an openDAW studio in the browser. If no tools are listed or the studio is not " +
-    "connected, ask the user to open openDAW and connect the agent: openDAW menu > Connect Agent."
+const packaged = JSON.parse(readFileSync(new URL("./manifest.json", import.meta.url), "utf8"))
+const mismatch = "Studio and MCP relay versions differ. Update both, reconnect Studio and restart the MCP client."
+const incompatible = agent => typeof agent?.version === "string" && agent.version !== packaged.version
 const notConnected = "No studio is connected with this token. Ask the user to open openDAW, choose openDAW menu > Connect Agent > " +
     "Copy Command and run the copied command again, then start a new session."
 
@@ -83,7 +85,7 @@ export const createRelay = ({
             studios.delete(hash)
             closeStudio(previous, ReplacedCode, "Another studio connected with this token")
         }
-        const studio = {socket, hash, pending: new Map(), ready: false, waiters: new Set()}
+        const studio = {socket, hash, pending: new Map(), agent: packaged, waiters: new Set()}
         studios.set(hash, studio)
         return studio
     }
@@ -122,14 +124,12 @@ export const createRelay = ({
             }
             if (studios.get(studio.hash) !== studio) {return}
             if (message.type === "agent") {
-                tokens.remember(studio.hash, {tools: message.tools, instructions: message.instructions})
-                studio.ready = true
+                studio.agent = {version: message.version, instructions: message.instructions, tools: message.tools}
                 studio.waiters.forEach(done => done())
             } else if (message.type === "renew") {
                 studio.pending.forEach(call => call.cancel("The agent token changed."))
                 const old = studio.hash
                 const {token, hash} = tokens.issue()
-                tokens.remember(hash, {tools: tokens.tools(old), instructions: tokens.instructions(old)})
                 studios.delete(old)
                 tokens.revoke(old)
                 studio.hash = hash
@@ -172,8 +172,12 @@ export const createRelay = ({
             event(phase, resultInfo(tool, result))
             resolve(result)
         }
-        if (studio === undefined) {
+        if ((studio?.agent ?? packaged) === packaged) {
             finish(textResult(notConnected, true), "offline")
+            return
+        }
+        if (incompatible(studio.agent)) {
+            finish(textResult(mismatch, true), "incompatible")
             return
         }
         if (studio.pending.size >= maxPending) {
@@ -199,22 +203,22 @@ export const createRelay = ({
     })
     const handleRpc = async (hash, {id, method, params}, abandoned) => {
         const studio = studios.get(hash)
-        if ((method === "initialize" || method === "tools/list") && studio?.ready === false) {
+        if ((method === "initialize" || method === "tools/list") && studio?.agent === packaged) {
             await waitForManifest(studio)
         }
-        const ready = studios.get(hash)?.ready !== false
+        const agent = studios.get(hash)?.agent
         switch (method) {
             case "initialize":
                 return {
                     protocolVersion: params?.protocolVersion ?? "2025-06-18",
                     capabilities: {tools: {}},
-                    serverInfo: {name: "opendaw", version: "0.0.1"},
-                    instructions: ready ? tokens.instructions(hash) ?? fallbackInstructions : fallbackInstructions
+                    serverInfo: {name: "opendaw", version: packaged.version},
+                    instructions: incompatible(agent) ? mismatch : agent?.instructions ?? packaged.instructions
                 }
             case "ping":
                 return {}
             case "tools/list":
-                return {tools: ready ? tokens.tools(hash) : []}
+                return {tools: incompatible(agent) ? packaged.tools : agent?.tools ?? packaged.tools}
             case "tools/call": {
                 return callStudio(hash, params?.name, params?.arguments, abandoned, id)
             }
