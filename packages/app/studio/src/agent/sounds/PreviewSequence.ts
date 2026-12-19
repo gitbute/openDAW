@@ -5,6 +5,14 @@ import {AudioClip} from "@/agent/listen/AudioClip"
 import type {SoundVariation} from "./SoundPreviewSpec"
 
 export namespace PreviewSequence {
+    export const controlHints = (variations: ReadonlyArray<SoundVariation>): JsonObject => {
+        const devices = new Set(variations.flatMap(({sound: {device}}) =>
+            isDefined(device) && device.startsWith("wclap:") ? [device] : []))
+        return devices.size === 0 ? {} : {
+            followUp: Array.from(devices, device => ({tool: "browse_library", arguments: {controls: [device]}}))
+        }
+    }
+
     export const candidate = ({sound: {device, preset, code, params}}: SoundVariation, result: JsonObject): JsonObject => ({
         ...result,
         sound: {

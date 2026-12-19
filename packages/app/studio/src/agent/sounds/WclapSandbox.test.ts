@@ -65,9 +65,37 @@ const host: ScriptHostProtocol = {
 
 const {SoundSandbox} = await import("./SoundSandbox")
 const {MixVariations} = await import("./MixVariations")
+const {InspectProject} = await import("@/agent/inspect/InspectProject")
 const {ProjectImpl} = await import("@opendaw/studio-scripting")
 
 describe("WebCLAP sandboxes", () => {
+    it("reads back a preset override by exact module path at stored precision", async () => {
+        const value = 0.612345
+        const project = await SoundSandbox.build(host, createEnv(), {
+            sound: {
+                device: "wclap:com.test.synth", preset: "Leads/Sync Pluck", code: undefined,
+                params: [{path: "Envelope 2/Decay", value}]
+            },
+            effects: [], notes: [], bpm: 120, bars: 1
+        })
+        const result = await InspectProject.create(() => project).execute({
+            focus: SoundSandbox.UnitLabel, controls: ["Envelope 2/Decay", "Filter/Cutoff"]
+        })
+        expect(result.ok).toBe(true)
+        const first = result.content[0]
+        if (first.type !== "inputText") {throw new Error("Expected stored values as text")}
+        expect(JSON.parse(first.text)).toMatchObject({
+            plugins: [{
+                device: "wclap:com.test.synth", controls: expect.arrayContaining([
+                    {id: 12, path: "Envelope 2/Decay", value: expect.closeTo(value, 6)},
+                    {id: 10, path: "Filter/Cutoff", value: 3000}
+                ])
+            }]
+        })
+        expect(first.text).not.toContain("Envelope 1/Decay")
+        project.terminate()
+    })
+
     it("loads a full patch path together with a replacement phrase on the project copy", async () => {
         const notes = [{pitch: 60, position: 0, duration: 4, velocity: 1}]
         const source = await SoundSandbox.build(host, createEnv(), {

@@ -81,8 +81,8 @@ const setup = async () => {
             box.defaultValue.setValue(0.5)
             box.value.setValue(value)
         })
-        mix("Mix", 0.25)
-        mix("Size", 0.5)
+        mix("Mix", 0.25).clapId.setValue(42)
+        mix("Size", 0.5).clapId.setValue(-2)
         const compressor = api.insertEffect(bass2.audioUnitBox.audioEffects, EffectFactories.Compressor)
         asInstanceOf(PluginBoxes.fieldAt(asInstanceOf(compressor, EffectDeviceSchemaBox), "sideChain"), PointerField).refer(drums.audioUnitBox)
         const reverb = AudioBusFactory.create(project.skeleton, "Reverb", "AudioBus", AudioUnitType.Aux, Colors.blue)
@@ -218,6 +218,29 @@ describe("inspect_project", () => {
         const [unit] = focused.units as ReadonlyArray<JsonObject>
         const [focusedTrack] = unit.tracks as ReadonlyArray<JsonObject>
         expect(focusedTrack.regions).toHaveLength(40)
+    })
+
+    it("reads selected WebCLAP values by exact path or unsigned ID without including tracks", async () => {
+        const {project} = await setup()
+        const tool = InspectProject.create(() => project)
+        const focus = UUID.toString(project.rootBoxAdapter.audioUnits.adapters()[0].uuid)
+        const byName = jsonOf(await tool.execute({focus, controls: ["Mix", "Unknown"]}))
+        expect(byName).toMatchObject({
+            id: focus, label: "Drums", plugins: [{
+                device: "wclap:com.acme.plate", controls: [{id: 42, path: "Mix", value: 0.25}]
+            }], missing: ["Unknown"]
+        })
+        expect(byName.units).toBeUndefined()
+        const byId = jsonOf(await tool.execute({focus: "Drums", controls: ["4294967294"]}))
+        expect(byId).toMatchObject({plugins: [{controls: [{id: 4294967294, path: "Size", value: 0.5}]}]})
+        expect(byId.missing).toBeUndefined()
+        for (const controls of [[], [""], [42], Array(17).fill("Mix")]) {
+            expect((await tool.execute({focus, controls})).ok).toBe(false)
+        }
+        expect((await tool.execute({controls: ["Mix"]})).ok).toBe(false)
+        expect((await tool.execute({focus, bars: {from: 1, to: 2}, controls: ["Mix"]})).ok).toBe(false)
+        expect((await tool.execute({focus: "Bass", controls: ["Mix"]})).ok).toBe(false)
+        project.terminate()
     })
 
     it("includes all device parameters for a focused unit", async () => {

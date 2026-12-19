@@ -400,6 +400,23 @@ describe("preview_sounds", () => {
             return {presets: [], parameters: [], value: null, texts: [], state: new Int8Array([4])}
         }
     }
+    it("points to the plugin controls while preserving the full preset path and overrides", async () => {
+        const device = bank.device
+        const sound = {device, preset: "Pads//Two", params: [{path: "Filter/Cutoff", value: 0.625}]}
+        const result = await preview({
+            ...library, queryWclap: async query => ({
+                ...await library.queryWclap(query),
+                parameters: [{id: 11, name: "Cutoff", module: "Filter", flags: 0, min: 0, max: 1,
+                    defaultValue: 0.5, value: 0.2, text: "0.2", steps: []}]
+            })
+        }).execute({sounds: [sound], soundBars: 1})
+        expect(result.ok).toBe(true)
+        expect(payloadOf(result)).toMatchObject({
+            followUp: [{tool: "browse_library", arguments: {controls: [device]}}],
+            candidates: [{sound, lufs: expect.any(Number)}]
+        })
+    })
+
     it("keeps the original levels and ordered sound settings, matching only the playback", async () => {
         const sound = (value: number) => ({device: "Vaporisateur", params: [{path: "cutoff", value}]})
         const args = {
@@ -431,7 +448,8 @@ describe("preview_sounds", () => {
         const first = await tool.execute(args)
         expect(first.ok).toBe(true)
         expect(first.content).toHaveLength(1)
-        const {nextCursor, candidates} = payloadOf(first)
+        const {nextCursor, candidates, followUp} = payloadOf(first)
+        expect(followUp).toEqual([{tool: "browse_library", arguments: {controls: [bank.device]}}])
         expect(candidates).toMatchObject([
             {sound: {...bank, preset: "Bass/One"}, lufs: expect.any(Number), descriptors: {envelope: expect.any(Object)}},
             {sound: {...bank, preset: "Pads//Bad"}, error: expect.stringContaining("Unreadable patch")}
