@@ -77,11 +77,12 @@ export class ApiReference {
             some: declaration => [`- ${declaration.name}: ${this.#headline(declaration)}`]
         }))
         return [
+            'browse_library({kind:"instrument",source:"webclap"}) → browse_library({kind:"preset",device:id}) or browse_library({kind:"sample"})',
+            "preview_sounds({bank:{device:id,folder:path},notes}) → preview_sounds({sounds:[candidate.sound,myDesign],notes})",
+            "preview_sounds({sound:entry.sound}) → measurements, audio:true for clips",
             ...(isDefined(devices) ? [devices.listing()] : []),
-            'browse_library({kind:"instrument",source:"webclap"}), browse_library({kind:"preset",device:id}), browse_library({kind:"sample"})',
-            "preview_sounds({sound:entry.sound}) returns measurements. Pass audio:true for a clip.",
-            "edit_project runs TypeScript without imports. Start with const project = await openDAW.getProject()",
-            "get_studio_docs({topic}) accepts sounds, WebCLAP, routing, chapter, symbol, Type.member or members:Type.",
+            "TypeScript (no imports) · const project = await openDAW.getProject()",
+            "Topics · sounds, WebCLAP, routing, chapter, symbol, Type.member, members:Type",
             `Guide: ${chapters}`,
             "Entry points:",
             ...entries

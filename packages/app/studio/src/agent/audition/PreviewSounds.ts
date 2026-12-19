@@ -67,7 +67,7 @@ export namespace PreviewSounds {
             ...AuditionSpec.ListenProperties, ...PreviewBank.Properties, notes: Notes,
             sounds: {
                 type: "array", minItems: 1, maxItems: AuditionSpec.MaxVariations,
-                description: "Independent instrument sounds from browse_library in playback order.",
+                description: "Up to four sounds in playback order, including returned candidate sounds and custom designs.",
                 items: AuditionSpec.ListenProperties.sound
             },
             focus: {...ListenFocus.Schema, description: "Zoom descriptors, views and playback into {from, to} seconds or {note} from 1."},
@@ -104,9 +104,12 @@ export namespace PreviewSounds {
         }
         return {
             name: "preview_sounds", resource: "sandbox", inputSchema: {type: "object", additionalProperties: false, properties},
-            description: "Try up to four isolated sounds or six WebCLAP bank patches on one pattern or notes "
-                + "(startStep, lengthSteps in sixteenths). Returns candidates with reusable sound, measurements "
-                + "and optional matched audio in order. No project edits.",
+            description: "Compare sounds on one phrase without editing. Try up to six WebCLAP patches with "
+                + "{bank:{device:id,folder:path},notes} from browse_library. Omit folder to sample across folders. "
+                + "In a separate call use sounds:[candidate.sound, myDesign] for up to four choices on the same notes. "
+                + "Use a pattern or notes [{pitch,startStep,lengthSteps}] in sixteenths from zero. "
+                + "Returns measurements and reusable candidates[].sound for openDAW.addSound or compare_project_changes. "
+                + "audio:true adds one level-matched clip in order.",
             execute: async (args, signal, _committed, progress) => {
                 const result = await Promises.tryCatch(execute(args, signal, progress))
                 return result.status === "resolved" ? result.value : AgentToolResult.failure(AgentJson.errorMessage(result.error))

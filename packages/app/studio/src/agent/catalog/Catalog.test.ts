@@ -964,6 +964,8 @@ describe("CatalogTools", () => {
         expect(block.text).toContain('browse_library({kind:"instrument",source:"webclap"})')
         expect(block.text).toContain('browse_library({kind:"preset",device:id})')
         expect(block.text).toContain('browse_library({kind:"sample"})')
+        expect(block.text).toContain("preview_sounds({bank:{device:id,folder:path},notes})")
+        expect(block.text).toContain("preview_sounds({sounds:[candidate.sound,myDesign],notes})")
         expect(block.text).toContain("preview_sounds({sound:entry.sound})")
         expect(block.text).toContain("measurements")
         expect(await tool.execute({topic: "guide"})).toEqual(index)

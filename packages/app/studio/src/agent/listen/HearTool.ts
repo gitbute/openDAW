@@ -43,7 +43,8 @@ export namespace HearTool {
     export const MaxPreRoll = 4
     export const DefaultPreRoll = 1
 
-    export const description = `Render up to ${MaxSeconds} s of the mix or selected stems. Bars are 1-based and inclusive. `
+    export const description = "For clients with audio input, judge the hook, groove and transitions by ear. "
+        + `Render up to ${MaxSeconds} s of the mix or selected stems. Bars are 1-based and inclusive. `
         + "For a second loudness-matched clip, pass an imported sample:<uuid> as reference. No edits. "
         + AudioClip.Hearing
 

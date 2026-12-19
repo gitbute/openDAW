@@ -186,7 +186,9 @@ export namespace AudioTools {
             name, inputSchema,
             description: audition
                 ? "Compares isolated sounds or previews instrument, note and mute changes in project copies. Returns measurements, optional plots and optional loudness-matched clips. No edits."
-                : "Measures mix and stems, including spectral overlap, dynamics and stereo balance. Optional plots. "
+                : "Check a passage or the full mix. Compare per-bar levels and density across sections. "
+                    + "Include stems to locate spectral overlap and use relate for channel pairs. "
+                    + "Check mixSummary for dynamics, stereo balance and suggested followUp when available. Optional plots. "
                     + "Reference requires an imported sample UUID (sample:<uuid>). "
                     + `Bars are 1-based and inclusive, up to ${ListenTool.MaxBars} bars and ${ListenTool.MaxSeconds} s. No audio or edits.`,
             resource: args => ListenTool.usesSound(args) ? "sandbox" : "project",

@@ -28,7 +28,8 @@ export namespace ProbeTool {
     export const Name = "probe"
     export const MaxVariations = 4
 
-    export const Description = "Measure effects against calibrated dry signals. Compare variations and plot tests. See get_studio_docs with topic 'probing'."
+    export const Description = "Check an effect or custom processor on calibrated signals before using it in the mix. "
+        + "Compare settings and plot responses. See get_studio_docs with topic 'probing'."
 
     const testsSchema = (description: string): JsonObject => ({
         type: "array", maxItems: ProbeSignals.Tests.length, description,

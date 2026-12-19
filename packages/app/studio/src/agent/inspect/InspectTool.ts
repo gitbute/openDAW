@@ -7,7 +7,8 @@ import {inspectProject} from "./InspectProject"
 export namespace InspectTool {
     export const create = (project: Provider<Project>, pianoRoll?: PianoRollRenderer, library?: Provider<JsonObject>): AgentTool => ({
         name: "inspect",
-        description: "Inspect arrangement, loop, routing, groups, sends and master chain. Pass a stable unit id or label "
+        description: "Read the arrangement, loop, routing, groups, sends and master chain before editing. "
+            + "Use units[].id as trackId for sound comparisons. Pass a stable unit id or label "
             + "to focus for device values and automation, or unit/units for notes and Euclid hits (up to six units). "
             + "Bars are 1-based and inclusive. Positions use bar.beat.16th.",
         inputSchema: {

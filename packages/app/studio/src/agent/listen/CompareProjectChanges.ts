@@ -17,10 +17,12 @@ import {ListenTool} from "./ListenTool"
 type Take = {readonly summary: JsonObject, readonly measured?: ComparisonAudio, readonly prepared?: PreparedCandidate}
 
 export namespace CompareProjectChanges {
-    const Description = "Compare the current mix with 1–3 alternatives on copies of the same 1–8 bars (1-based inclusive). "
+    const Description = "Test a different phrase, sound, arrangement or mix against the current version on project copies. "
+        + "Compare 1–3 alternatives over the same 1–8 bars (1-based inclusive). "
         + "Keep bar timing unchanged. Set a new project tempo with edit_project before comparing. "
-        + "Pass changes [{label, code}] or trackId + sounds. Use swap for preview-only mutes or notes in sixteenth steps. "
-        + "Returns original levels, stereo balance, gain reduction, losses and eligible IDs for edit_project. "
+        + "Pass changes:[{label,code}] for scripts or trackId and sounds for instrument replacements. "
+        + "Use swap for preview-only mutes or notes in sixteenth steps. Returns original levels, stereo balance, "
+        + "gain reduction and losses. Pass an eligible candidate’s id to edit_project as candidateId. "
         + "audio:true adds matched mono clips (90 s total). No live edits."
 
     const compare = async (deps: AudioTools.Prepared, runner: AgentScriptRunner, source: Project,

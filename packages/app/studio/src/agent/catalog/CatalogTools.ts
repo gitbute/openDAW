@@ -18,10 +18,11 @@ const isCardSection = (value: string): value is CardSection => CardSections.some
 export namespace CatalogTools {
     export const browse = (sources: AssetSources): AgentTool => ({
         name: "browse",
-        description: "Browse instruments, effects, preset banks, samples, soundfonts and scripts. Start with {} for kinds or pass a kind directly. " +
-            "Pass an entry's sound to preview_sounds or compare_project_changes. For a WebCLAP bank, pass kind=preset and its device id " +
-            "(downloads a missing bundle). Use the returned preset path verbatim. Repeat the same arguments with " +
-            "cursor=nextCursor until omitted. If unavailable lists missing sources, restart without cursor after recovery.",
+        description: 'Choose sounds here. Start with {kind:"instrument",source:"webclap"}, then {kind:"preset",device:id} '
+            + 'for a plugin bank (may download the bundle). Add folder for its patches. {kind:"sample"} lists sample sources. '
+            + 'Use {} for all kinds including effects, soundfonts and scripts. Pass the bank device and folder or an entry’s '
+            + 'sound to preview_sounds. Keep IDs and paths verbatim. Page with the same arguments and cursor=nextCursor '
+            + 'until omitted. If unavailable lists missing sources, restart without cursor after recovery.',
         inputSchema: {
             type: "object",
             additionalProperties: false,
@@ -67,8 +68,9 @@ export namespace CatalogTools {
 
     export const reference = (catalog: DeviceCatalog, cards: CatalogCards, api: ApiReference, library?: Provider<JsonObject>): AgentTool => ({
         name: "reference",
-        description: "Call with no arguments for device keys, sound libraries and the scripting index. Use topic for chapters or methods, device for controls, manuals and examples. " +
-            "WebCLAP device cards download missing bundles.",
+        description: "Look up a scripting type, method or chapter with topic, or a device’s controls and examples with device. "
+            + "Use topic 'sounds' for addSound and setSound, 'routing' for groups, sends and sidechains. "
+            + "No arguments returns the API index. Choose sounds with browse_library. WebCLAP cards may download a bundle.",
         inputSchema: {
             type: "object",
             additionalProperties: false,
