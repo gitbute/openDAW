@@ -1,4 +1,4 @@
-import {isDefined, Provider, UUID} from "@opendaw/lib-std"
+import {isDefined, Provider} from "@opendaw/lib-std"
 import {LoopableRegion, ppqn} from "@opendaw/lib-dsp"
 import {AgentTool, AgentToolResult, JsonObject, JsonValue} from "@/agent/AgentTool"
 import {
@@ -10,12 +10,13 @@ import {
     TrackType,
     ValueRegionBoxAdapter
 } from "@opendaw/studio-adapters"
-import {AudioSendRouting, AudioUnitType} from "@opendaw/studio-enums"
+import {AudioSendRouting} from "@opendaw/studio-enums"
 import {Project} from "@opendaw/studio-core"
 import {PluginBox, WclapPlugins} from "@/agent/catalog/WclapPlugins"
 import {WclapPresetMemory} from "@/agent/catalog/WclapPresetMemory"
 import {BarClock} from "./BarClock"
 import {InspectNotes, NoteRange, notesRequest, PianoRollRenderer} from "./InspectNotes"
+import {InspectRouting} from "./InspectRouting"
 import {InspectUnits, ScriptDeviceAdapter, UnitEntry} from "./InspectUnits"
 
 const MaxRegionsPerTrack = 16
@@ -241,33 +242,6 @@ const timelineJson = ({project, clock}: Context): JsonObject => {
     }
 }
 
-const routingJson = (entries: ReadonlyArray<UnitEntry>): JsonObject => {
-    const inputs = new Map<string, Array<string>>()
-    const sends = new Map<string, Array<string>>()
-    const add = (routes: Map<string, Array<string>>, target: AudioUnitBoxAdapter, label: string): void => {
-        const id = UUID.toString(target.uuid)
-        const sources = routes.get(id) ?? []
-        sources.push(label)
-        routes.set(id, sources)
-    }
-    entries.forEach(({adapter, label}) => {
-        adapter.output.adapter.ifSome(bus => add(inputs, bus.audioUnitBoxAdapter(), label))
-        adapter.auxSends.adapters().forEach(send => send.optTargetBus.ifSome(bus => add(sends, bus.audioUnitBoxAdapter(), label)))
-    })
-    const master = entries.find(({adapter}) => adapter.isOutput)
-    return {
-        ...(isDefined(master) ? {master: {
-            label: master.label, inputs: inputs.get(master.id) ?? [],
-            chain: master.adapter.audioEffects.mapOr(effects => effects.adapters().map(effect =>
-                WclapPlugins.isPluginBox(effect.box) ? effect.box.label.getValue() : InspectUnits.deviceType(effect.box)), [])
-        }} : {}),
-        groups: entries.filter(({adapter}) => adapter.type === AudioUnitType.Bus)
-            .map(({label, id}) => ({label, inputs: inputs.get(id) ?? []})),
-        returns: entries.filter(({adapter}) => adapter.type === AudioUnitType.Aux)
-            .map(({label, id}) => ({label, sendsFrom: sends.get(id) ?? []}))
-    }
-}
-
 const inspectProject = (project: Project, focus?: string, library?: Provider<JsonObject>, bars?: JsonValue): AgentToolResult => {
     const entries = InspectUnits.list(project)
     const clock = new BarClock(project.timelineBoxAdapter.signatureTrack)
@@ -287,7 +261,7 @@ const inspectProject = (project: Project, focus?: string, library?: Provider<Jso
     }
     const listed: Context = {project, clock, entries, detailed: false, summarizeRegions: false}
     const timeline: JsonObject = {
-        ...timelineJson(listed), routing: routingJson(entries),
+        ...timelineJson(listed), routing: InspectRouting.snapshot(entries),
         ...(isDefined(library) && entries.every(({adapter}) => adapter.isOutput) ? {library: library()} : {})
     }
     const full: JsonObject = {...timeline, units: entries.map(entry => unitJson(listed, entry))}

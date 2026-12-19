@@ -53,6 +53,7 @@ export interface AgentScriptEnvironment extends Terminable {
     compile(code: string, signal?: AbortSignal): Promise<ScriptCompilation>
     execute(js: string, context: ScriptExecutionContext, signal?: AbortSignal, comparison?: boolean): Promise<AgentScriptOutcome>
     target(): Option<ScriptEdits.Target>
+    routing?(): string
     context(): ScriptExecutionContext
     discardUnusedSamples(): Promise<void>
     hasTemporarySamples?(): boolean
@@ -263,7 +264,14 @@ export class AgentScriptRunner implements Terminable {
             return refuse(`The project changed while the script ran${detail}, nothing was applied. Run it again.`)
         }
         const created = createdPlugins(edits.updates)
-        const confirmed: ScriptRunResult = {...done, ok: true, applied: true}
+        const routing = tryCatch(() => this.#environment.routing?.())
+        const confirmed: ScriptRunResult = {
+            ...done, ok: true, applied: true,
+            changeSummary: routing.status === "success" && isDefined(routing.value)
+                ? [...done.changeSummary, routing.value] : done.changeSummary,
+            notices: routing.status === "failure"
+                ? [...done.notices, `Routing unavailable after apply: ${messageOf(routing.error)}`] : done.notices
+        }
         const record = (result: ScriptRunResult): void => {
             if (isDefined(editId) && !isNull(original)) {
                 const receipts = this.#receipts.get(original) ?? new Map<string, Receipt>()
@@ -284,7 +292,7 @@ export class AgentScriptRunner implements Terminable {
         const plugins = await Promises.tryCatch(Promises.timeout(untilAbort(loading, signal), TimeSpan.seconds(3),
             "Plugin inspection pending. Inspect the unit later."))
         const result = plugins.status === "resolved" ? {...confirmed, plugins: plugins.value}
-            : {...pending, notices: [...done.notices, messageOf(plugins.error)]}
+            : {...pending, notices: [...pending.notices, messageOf(plugins.error)]}
         record(result)
         return result
     }
