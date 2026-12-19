@@ -503,7 +503,7 @@ describe("AssetCatalog", () => {
         const tool = BrowseLibrary.create(sources)
         const {properties} = tool.inputSchema
         if (!AgentJson.isJsonObject(properties)) {throw new Error("Expected browse properties")}
-        expect(Object.keys(properties)).toEqual(["kind", "source", "device", "folder", "cursor"])
+        expect(Object.keys(properties)).toEqual(["kind", "source", "device", "folder", "controls", "module", "cursor"])
         for (const key of ["query", "tags", "offset", "limit"]) {
             const result = await tool.execute({[key]: null})
             expect(result.ok).toBe(false)
@@ -947,7 +947,7 @@ describe("DeviceCatalog", () => {
 describe("BrowseLibrary and GetStudioDocs", () => {
     const tools = [BrowseLibrary.create(sources), GetStudioDocs.create(devices, cards, reference)]
 
-    it("declares public names and object schemas", () => {
+    it("preserves the library and legacy documentation schemas", () => {
         expect(tools.map(tool => tool.name)).toEqual(["browse_library", "get_studio_docs"])
         expect(tools.every(tool => tool.inputSchema.type === "object")).toBe(true)
     })

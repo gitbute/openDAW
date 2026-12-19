@@ -22,6 +22,7 @@ import {StudioScriptHost} from "@/script/StudioScriptHost"
 export namespace AgentToolboxes {
     export type Toolbox = {
         readonly tools: ReadonlyArray<AgentTool>
+        readonly legacyDocs: Provider<AgentTool>
         readonly legacyAudition: Provider<AgentTool>
         readonly invalidateCandidates: Exec
     }
@@ -51,7 +52,7 @@ export namespace AgentToolboxes {
         const runner = AgentScriptStudio.createRunner(service)
         const tools = [
             InspectProject.create(project, pianoRoll(project), CatalogToolbox.overview),
-            ...CatalogToolbox.create(service),
+            CatalogToolbox.create(service),
             PreviewSounds.create(audio),
             CompareProjectChanges.create(audio, runner),
             EditProject.create(runner),
@@ -61,6 +62,7 @@ export namespace AgentToolboxes {
         ]
         return {
             tools,
+            legacyDocs: () => CatalogToolbox.legacyDocs(service),
             legacyAudition: () => LegacyAudition.create(audio),
             invalidateCandidates: () => runner.invalidateCandidates()
         }

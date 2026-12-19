@@ -11,13 +11,18 @@ const tool = (name: string): AgentTool => ({
 describe("AgentSession", () => {
     it("publishes registered tools unchanged, accepts legacy calls and gates room chat", async () => {
         const tools = [
-            "inspect_project", "browse_library", "get_studio_docs", "preview_sounds", "compare_project_changes",
+            "inspect_project", "browse_library", "preview_sounds", "compare_project_changes",
             "edit_project", "analyze_mix", "render_audio_clip", "test_effect"
         ].map(tool)
         const legacyAudition = vi.fn(() => tool("audition"))
-        const session = new AgentSession({tools, legacyAudition, invalidateCandidates: EmptyExec})
+        const legacyDocs = vi.fn(() => tool("get_studio_docs"))
+        const session = new AgentSession({tools, legacyAudition, legacyDocs, invalidateCandidates: EmptyExec})
+        expect(legacyDocs).not.toHaveBeenCalled()
+        for (const name of ["reference", "get_studio_docs"]) {
+            expect(await session.call(name, {})).toEqual(AgentToolResult.json({name: "get_studio_docs", args: {}}))
+        }
         expect(session.list()).toEqual(tools.map(({name, description, inputSchema}) => ({name, description, inputSchema})))
-        const legacy = ["inspect", "browse", "reference", "preview_sounds", "compare_project_changes", "edit", "analyze", "hear", "probe"]
+        const legacy = ["inspect", "browse", "preview_sounds", "compare_project_changes", "edit", "analyze", "hear", "probe"]
         for (const [index, {name}] of tools.entries()) {
             const args = {value: index}
             const expected = AgentToolResult.json({name, args})
@@ -46,7 +51,7 @@ describe("AgentSession", () => {
         const legacyAudition = (): AgentTool => ({
             ...tool("audition"), resource: args => isDefined(args.swap) ? "project" : "sandbox", execute
         })
-        const session = new AgentSession({tools: [analyze], legacyAudition, invalidateCandidates: EmptyExec})
+        const session = new AgentSession({tools: [analyze], legacyAudition, legacyDocs: () => tool("get_studio_docs"), invalidateCandidates: EmptyExec})
         const running = session.call("analyze", {})
         await started.promise
         const controller = new AbortController()
@@ -66,7 +71,7 @@ describe("AgentSession", () => {
         const started = Promise.withResolvers<void>()
         const invalidateCandidates = vi.fn()
         const execute = vi.fn(tool("edit_project").execute)
-        const session = new AgentSession({invalidateCandidates, legacyAudition: () => tool("audition"), tools: [
+        const session = new AgentSession({legacyDocs: () => tool("get_studio_docs"), invalidateCandidates, legacyAudition: () => tool("audition"), tools: [
             {...tool("compare_project_changes"), resource: "project", execute: async () => {
                 started.resolve()
                 return Promise.withResolvers<AgentToolResult>().promise

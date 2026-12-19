@@ -3,6 +3,7 @@ import type {AgentTool, AgentToolContent, ToolProgress} from "@/agent/AgentTool"
 import {AgentSession} from "./AgentSession"
 import type {StudioService} from "@/service/StudioService"
 import {AgentToolboxes} from "@/agent/AgentToolboxes"
+import {manifestVersion} from "./AgentInstructions"
 import {AgentRoom} from "@/agent/AgentRoom"
 
 export class AgentMcp {
@@ -23,8 +24,7 @@ export class AgentMcp {
         const instructions = await AgentToolboxes.developerInstructions()
         const chat = this.#chat()
         const tools = this.#sessionOf().list(chat)
-        return {instructions: isDefined(chat)
-            ? `${instructions}\n${AgentRoom.Instructions}` : instructions, tools}
+        return {version: manifestVersion, instructions, tools}
     }
 
     async call(name: string, args: unknown, outer?: AbortSignal, progress?: ToolProgress): Promise<AgentMcp.Result> {
@@ -68,5 +68,5 @@ export namespace AgentMcp {
         readonly inputSchema: Readonly<Record<string, unknown>>
     }
     export type Result = {readonly content: ReadonlyArray<AgentToolContent>, readonly isError: boolean}
-    export type Agent = {readonly instructions: string, readonly tools: ReadonlyArray<Tool>}
+    export type Agent = {readonly version: string, readonly instructions: string, readonly tools: ReadonlyArray<Tool>}
 }

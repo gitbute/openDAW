@@ -24,7 +24,7 @@ export class AgentSession {
     }
 
     async call(name: string, args: unknown, chat?: AgentTool, outer?: AbortSignal, progress?: ToolProgress): Promise<AgentToolResult> {
-        const tool = LegacyToolCalls.resolve(name, this.#tools(chat), this.toolbox.legacyAudition)
+        const tool = LegacyToolCalls.resolve(name, this.#tools(chat), this.toolbox)
         if (tool.isEmpty()) {return AgentToolResult.failure(`Unknown tool ${name}`)}
         const input = AgentJson.isJsonObject(args) ? args : {}
         const limit = AbortSignal.timeout(50_000)

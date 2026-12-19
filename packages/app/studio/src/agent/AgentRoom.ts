@@ -23,7 +23,7 @@ export class AgentRoom {
         this.#editors = new Set<string>()
         this.chat = {
             name: "chat",
-            description: "Send a short message (max 300 characters) to the live room chat, " +
+            description: `${AgentRoom.Instructions} ` + "Send a short message (max 300 characters) to the live room chat, " +
                 "read by the people and agents in the room.",
             inputSchema: {
                 type: "object",
