@@ -7,7 +7,8 @@ Use a returned folder path verbatim with browse_library({kind:"preset",device:id
 preview_sounds({bank:{device:id,folder:path},count:6,pattern:"arp",audio:true}) tries patches. Omit folder to sample across folders. Each tool has its own cursor.
 compare_project_changes({bars:{from:1,to:2},trackId,sounds:[entry.sound],audio:true}) compares the selected patch on an existing part. Use the track ID from inspect_project.
 Keep an eligible change with edit_project({candidateId:chosen.id,apply:true,editId:freshId}). Review any loss of device automation or modulation before applying.
-get_studio_docs({device:id,search:"filter|cutoff"}) filters controls. get_studio_docs({topic:"sounds"}) shows typed scripts.
+Use get_studio_docs({device:id,search:"filter|cutoff"}) to find controls and their ranges. To adapt a patch, keep the exact device and preset from candidate.sound and set params to [{path,value}] using the returned path. Settings apply after the preset loads.
+get_studio_docs({topic:"sounds"}) shows typed scripts.
 For lower-level control use await plugin.ready() and await plugin.loadPreset(path) with the exact full path, such as "Plucks/ACME".`
 
     const sounds = String.raw`Copy an entry's sound as data. Keep params in order as an array of {path,value} settings. Never assemble code from catalogue strings.
@@ -60,7 +61,7 @@ analyze_mix({bars:{from:1,to:4},reference:id,fields:["reference"]}) compares the
         "Stems include effects, fader, pan and live mute/solo. A group includes its routed inputs.",
         "Stem LUFS is gated. A brief part can read louder during its active fraction (activeFraction) than over the entire mix.",
         "preview_sounds renders an isolated sound with optional effects and a built-in pattern or supplied notes.",
-        "Up to four variations render side by side with the gain that matches each to the quietest.",
+        "Compare up to four specified sounds or six bank patches per call. Playback matches levels to the quietest audible candidate.",
         "compare_project_changes renders alternatives on copies of the same passage.",
         "relate measures timing between channels. reference compares the mix with an imported sample.",
         "With detail=full, analysis includes loudness (LUFS, LRA, true peak, crest), lufsPerBar, spectrum regions and warnings.",

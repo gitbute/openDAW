@@ -217,7 +217,7 @@ const noteRow = (pitch: NotePitch): ReadonlyArray<JsonValue> => pitch.pitched
     : [pitch.note, null, null, null, null, null, null, null, null, round(pitch.periodicity, 2)]
 
 export const TuningCheck = "check tuning with one long held note through the same instrument and effects"
-    + " (audition 'sound' with pattern 'sustain' at the part's root, no sidechain)"
+    + " (use preview_sounds with pattern 'sustain' at the part's root, no sidechain)"
 
 export const PitchFlag = "see pitchNote"
 

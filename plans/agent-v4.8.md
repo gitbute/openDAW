@@ -141,26 +141,27 @@ The next question is whether a real patch enters the creative decision while the
 - The client printed 800 of 6,154 characters for the kick and 450 of 7,375 for the hook. It retained both complete results. In the separate Surge XT smoke check, the first reusable sound appeared after 2,354 characters. This affects the usefulness of results after a call. It cannot explain the earlier decision to skip browsing.
 - The client printed the mix summary with a suggested kick/bass pair and subsequently used that pair in call 42. A similarly concrete next action in sound previews is worth trying. The transcript does not prove causation.
 
-### Current change · give the producer an explicit workflow
+### Sound choice and critical revision
 
-The previous proposal required a new mixed bank request. The shipped tools already support the decision in two previews. The [server instructions](../packages/app/studio/src/agent/AgentInstructions.ts) now name the tools in order. The top-level descriptions explain when to use each, including the bank example that Codex lost when it omitted field comments. The instructions govern new production. A narrow request stays narrow.
+The [server instructions](../packages/app/studio/src/agent/AgentInstructions.ts) give defaults for new music. A targeted request stays within its scope. The brief determines what the music should do.
 
-1. Inspect the live project. For new music use the brief and references to guide exploration. Choose sounds with `browse_library`. Reserve `get_studio_docs` for implementation questions.
-2. Try real patches on a phrase. Compare selected patches with a custom sound on the same notes. Measurements work without hearing. Request audio when the client supports it.
-3. Sketch at the intended tempo. Compare different ideas on the same short passage before committing to a full arrangement. JAWLOCK tried comparing two 140 BPM arrangements against the blank 120 BPM project and then applied a full arrangement when comparison failed.
-4. Check the clarity of the musical idea and how the sections develop. Use mix analysis to investigate issues, revise and recheck. An effect count, a tool call or a single meter reading cannot establish musical quality.
+- For complex leads and evolving textures, use `browse_library` to explore WebCLAP banks and relevant samples. Try patches on the actual phrase with `preview_sounds`. Adapt the chosen patch using its exact preset path and the controls returned by `get_studio_docs`.
+- When the design calls for precise control of an envelope, phase or oscillator behavior, use Apparat directly. A kick or a clean bass often fits this case. No competing implementation is required.
+- The agent can produce the whole arrangement in one edit. Treat that version as a draft. Find the strongest reason to reject it against the brief and available references. Identify a weak passage, test a materially different solution in context with `compare_project_changes` and keep the better version. Check the passage and full mix after a revision. Use `analyze_mix` to examine the musical concern and listen when the client can.
+- The comparison window limits rendering only. All candidates share the project’s bar timing. Set any new common tempo first. In JAWLOCK the attempted 140 BPM alternatives against a 120 BPM project failed that check.
 
-The example uses the existing arguments. The caller supplies the phrase and a design, and chooses a successful candidate from the first result.
+An optional patch adaptation uses a control path and value from the device card. The scripting host loads the preset before applying the ordered settings.
 
 ```js
 const bankPreview = await preview_sounds({bank: {device: pluginId, folder: folderPath}, notes})
-const candidate = bankPreview.candidates[selectedIndex]
-await preview_sounds({sounds: [candidate.sound, myDesign], notes, audio: true})
+const patch = bankPreview.candidates[selectedIndex].sound
+const adapted = {...patch, params: [...patch.params, {path, value}]}
+await preview_sounds({sounds: [adapted], notes})
 ```
 
-**Verification.** A scripted check through the local stdio relay confirmed the new instructions and nine public tools. It browsed the Surge XT Plucks folder, previewed two patches without audio, then played `Plucks/80s Gliss` alongside JAWLOCK’s original Apparat on the same 11 notes at 140 BPM. Both produced signal in a single matched clip. The project units stayed unchanged. This was a workflow check, separate from the original producer run.
+**Earlier verification.** A scripted check through the local stdio relay confirmed the new instructions and nine public tools. It browsed the Surge XT Plucks folder, previewed two patches without audio, then played `Plucks/80s Gliss` alongside JAWLOCK’s original Apparat on the same 11 notes at 140 BPM. Both produced signal in a single matched clip. The project units stayed unchanged. This was a workflow check, separate from the original producer run.
 
-**Next human review.** With the same brief and a fresh client, check whether a real preset was tried and contrasting short musical ideas were compared before the first full arrangement. Check whether revisions addressed a concrete musical or mix problem. Preserve the first take for matched listening. These behaviors remain unverified until a fresh producer run.
+**Next human review.** Repeat the same brief in a fresh client. Check how sound choices served their parts, whether the producer challenged its draft and what changed after verification. Preserve the first take for matched listening. A call count cannot establish musical improvement.
 
 ### Separate naming cleanup · proposed
 
