@@ -379,7 +379,7 @@ describe("test_effect rendering", () => {
         const [frequency] = charts
         expect(ProbeViews.toX(1000, frequency, {x: 0, y: 0, width: 300, height: 100})).toBeCloseTo(300 * Math.log(50) / Math.log(1000), 6)
     })
-    it("fails when the dry reference cannot render and renders all sandboxes concurrently", async () => {
+    it("stops on dry reference failure and renders one offline sandbox at a time", async () => {
         const failing: AgentRenderEngine = () => Promise.reject(new Error("no engine"))
         const result = await createTool([], true, [], failing).execute({effects: [{device: "Reverb"}], tests: ["impulse"]})
         expect(result.ok).toBe(false)
@@ -394,6 +394,6 @@ describe("test_effect rendering", () => {
             return fakeEngine([])(...args)
         }
         await createTool([], true, [], slow).execute({effects: [{device: "Reverb"}], tests: ["imd"], variations: [{label: "a", effects: []}, {label: "b", effects: []}]})
-        expect(maxRunning).toBe(3)
+        expect(maxRunning).toBe(1)
     })
 })

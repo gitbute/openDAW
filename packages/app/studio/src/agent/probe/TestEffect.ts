@@ -176,10 +176,11 @@ export namespace TestEffect {
     export const run = async (deps: TestEffectDeps, {tests, chains, settings, bpm, views}: ProbeRequest): Promise<AgentToolResult> => {
         const plans = tests.map(test => ProbeSignals.plan(test, settings))
         const startTime = performance.now()
-        const [dry, ...wet] = await Promise.all([{label: "dry", effects: []}, ...chains]
-            .map(chain => ProbeSandbox.render(deps, chain, plans, bpm)))
-        const renderSeconds = (performance.now() - startTime) / 1000
+        const dry = await ProbeSandbox.render(deps, {label: "dry", effects: []}, plans, bpm)
         if (!isDefined(dry.stems)) {return AgentToolResult.failure(`The dry reference failed: ${dry.error ?? "not rendered"}`)}
+        const wet: Array<ProbeOutcome> = []
+        for (const chain of chains) {wet.push(await ProbeSandbox.render(deps, chain, plans, bpm))}
+        const renderSeconds = (performance.now() - startTime) / 1000
         const measured = wet.map(outcome => measureChain(plans, dry, outcome))
         const notes: Array<string> = []
         const images: Array<string> = []

@@ -1,6 +1,6 @@
 # Agent v4.9 — Production guidance at connection
 
-Reviewed design for `agent/v4` after [UNDERTOW](agent-v4.8.md#undertow--native-trial-on-885c3b0fd). Studio still runs 4.8.
+Reviewed design for `agent/v4` after [UNDERTOW](agent-v4.8.md#undertow--native-trial-on-885c3b0fd). Implemented and tested on the fork.
 
 ## Decision
 
@@ -8,7 +8,7 @@ Deliver the producer workflow with MCP initialization. Publish eight solo tools 
 
 UNDERTOW used 17 library calls, kept one Surge XT patch with no parameter overrides, and used eight sampled instruments and six Apparat instruments. It applied 13 Revamp EQs and sent ten parts to one return. All 15 instruments still fed the master directly. Two comparisons led to revisions. No analysis measured kick against bass with `relate`. One run establishes what happened, not which wording caused it.
 
-Of 27 documentation calls, 13 looked up scripting symbols, nine requested devices and five opened chapters, the index or reference audio guidance. None requested routing. The compulsory production chapter disappeared in 4.6. [ProductionGuides.ts](../packages/app/studio/src/agent/ProductionGuides.ts) now holds optional examples and technical reference.
+Of 27 documentation calls, 13 looked up scripting symbols, nine requested devices and five opened chapters, the index or reference audio guidance. None requested routing. The compulsory production chapter disappeared in 4.6. [ProductionGuides.ts](../packages/app/studio/src/agent/ProductionGuides.ts) held the optional examples and technical reference in 4.8.
 
 ## Server instructions
 
@@ -72,3 +72,19 @@ Adopt Fable's routing default, diagnostic fallback and full cold-start manifest.
 Regenerate the two packaged JSON files with `npm run test -w @opendaw/app-studio -- src/agent/AgentManifest.test.ts -u` after an intentional instruction or tool change. Review both diffs. Their contents must match. The regular test verifies those files against the eight declarations without opening a project or downloading plugins.
 
 Studio type-checking passed. The Studio suite had 1,098 passes and 53 skips, and all 21 relay tests passed. A disposable Chrome session verified that the live and packaged solo manifests matched. It listed 18 WebCLAP instruments, previewed two Surge XT patches and loaded `Plucks/80s Gliss` with a filter override. Focused inspection read 0.65 back to float precision after committing the comparison. Retry kept one part. A tempo change invalidated an older comparison. The legacy calls remained available outside the published list.
+
+## FORKTONGUE · native trial on `9c620dca6`
+
+A fresh Codex CLI session ran GPT-6.3 Astra high from a separate directory with the unchanged 32-bar brief, ordinary shell and web access, and the local openDAW MCP relay. No reference files were supplied. The session received audio matching four external excerpts. It did not import a reference for project-side spectral comparison.
+
+The producer inspected first and browsed second. Its 79 calls included 28 library requests, 13 previews, five comparisons, five mix analyses and zero documentation calls. It tried 20 distinct Surge XT presets. Three rejected edits were corrected. It measured kick against bass, read back the lead cutoff at 0.727, kept the lower response after comparison, rejected two overdriven masters and tested the loop seam on a copy.
+
+The reopened project contained four modified Surge XT patches, eight Nano samplers and three Apparat instruments for kick, bass and riser. The four groups carried low end, percussion, leads and atmosphere. Three returns took ten sends. Only groups and returns fed the master. All 32 bars rendered with signal, the loop enabled and no warnings. The 48 kHz stereo export measured −9.46 LUFS integrated and −1.2 dBTP at 138 BPM.
+
+Against UNDERTOW at −14 LUFS, I preferred the more distinct percussion and the return at bar 21. The lead still leans on the same vowel sound and the last eight bars repeat the opening idea. Stereo measurements show a narrower mix overall. I listened through mono previews. The original project, stereo exports and matched pair are local in `tmp/producer-49`.
+
+### Effect measurement follow-up
+
+Each of the four `test_effect` calls returned a chain timeout despite a successful MCP envelope. The producer could compare the rendered music but lacked the calibrated measurements. After export, I serialized the dry and processed renders and updated the concurrency test. Replaying the same four requests in a separate Chrome project returned measurements in 4.10, 0.65, 0.58 and 0.70 seconds. The saved take is unchanged.
+
+A separate live check grouped two bass layers, enabled both filter edges, used a kick sidechain and a filtered return, measured the pair and compared bypass. Applying and undoing the candidate restored the original project checksum.
