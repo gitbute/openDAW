@@ -1,4 +1,4 @@
-import {isDefined, Provider} from "@opendaw/lib-std"
+import {isDefined, Provider, UUID} from "@opendaw/lib-std"
 import {LoopableRegion, ppqn} from "@opendaw/lib-dsp"
 import {AgentTool, AgentToolResult, JsonObject, JsonValue} from "@/agent/AgentTool"
 import {
@@ -68,6 +68,34 @@ const parametersJson = (context: Context, adapter: DeviceBoxAdapter): JsonObject
 }
 
 const MaxChangedParameters = 12
+const MaxControls = 16
+
+const inspectControls = ({id, label, adapter}: UnitEntry, paths: ReadonlyArray<string>): AgentToolResult => {
+    const input = adapter.input.adapter().unwrapOrNull()
+    const devices = [
+        ...(isDefined(input) && input.type === "instrument" ? [input] : []),
+        ...adapter.midiEffects.mapOr(collection => collection.adapters(), []),
+        ...adapter.audioEffects.mapOr(collection => collection.adapters(), [])
+    ]
+    const missing = new Set(paths)
+    const plugins = devices.flatMap(({box}) => {
+        if (!WclapPlugins.isPluginBox(box)) {return []}
+        const parameters = WclapPlugins.parameters(box)
+        const values = WclapPlugins.values(box)
+        const controls = parameters.flatMap(({path, id}, index) => {
+            if (typeof path !== "string" || (!paths.includes(path) && !paths.includes(String(id)))) {return []}
+            missing.delete(path)
+            missing.delete(String(id))
+            return [{path, id, value: values[index].value}]
+        })
+        return [{
+            device: `wclap:${box.clapId.getValue()}`, uuid: UUID.toString(box.address.uuid), controls,
+            ...when(parameters.length === 0, {note: "No exposed controls loaded."})
+        }]
+    })
+    return plugins.length === 0 ? AgentToolResult.failure(`No WebCLAP device on '${label}'`)
+        : AgentToolResult.json({id, label, plugins, ...when(missing.size > 0, {missing: [...missing]})})
+}
 
 // which plugin, the factory preset it still holds (when the agent loaded it) and what differs from its defaults
 const pluginJson = (box: PluginBox): JsonObject => {
@@ -291,11 +319,16 @@ export namespace InspectProject {
         description: "Read the arrangement, loop, routing, groups, sends and master chain before editing. "
             + "Use units[].id as trackId for sound comparisons. Pass a stable unit id or label "
             + "to focus for device values and automation, or unit/units for notes and Euclid hits (up to six units). "
+            + "With focus, pass controls:[path] for stored WebCLAP values by exact path or decimal ID string. "
             + "Bars are 1-based and inclusive. Positions use bar.beat.16th.",
         inputSchema: {
             type: "object",
             properties: {
                 focus: {type: "string", description: "Unit id or label for mixer, devices and regions. Add bars for automation points."},
+                controls: {
+                    type: "array", minItems: 1, maxItems: MaxControls, items: {type: "string", minLength: 1},
+                    description: "With focus only. Exact WebCLAP paths or decimal ID strings from browse_library."
+                },
                 unit: {type: "string", description: "Unit id or label for a note grid, event list or piano roll."},
                 units: {type: "array", items: {type: "string"}, description: "Several unit ids or labels to view together."},
                 bars: {
@@ -311,7 +344,20 @@ export namespace InspectProject {
             additionalProperties: false
         },
         execute: async (args: JsonObject): Promise<AgentToolResult> => {
-            const {unit, units, focus, bars, format, image} = args
+            const {unit, units, focus, bars, format, image, controls} = args
+            if (Object.hasOwn(args, "controls")) {
+                if (typeof focus !== "string" || focus.trim().length === 0 || [unit, units, bars, format, image].some(isDefined)) {
+                    return AgentToolResult.failure("Use controls with focus alone to read WebCLAP values")
+                }
+                if (!Array.isArray(controls) || controls.length < 1 || controls.length > MaxControls ||
+                    !controls.every(path => typeof path === "string" && path.trim().length > 0)) {
+                    return AgentToolResult.failure(`controls expects 1–${MaxControls} WebCLAP paths or decimal ID strings`)
+                }
+                return InspectUnits.find(InspectUnits.list(project()), focus).match({
+                    none: () => AgentToolResult.failure(`Unknown unit '${focus}'`),
+                    some: entry => inspectControls(entry, controls)
+                })
+            }
             if ([unit, units, format, image].some(isDefined)) {
                 if (isDefined(focus)) {return AgentToolResult.failure("Choose focus for device values or unit/units for notes")}
                 return notesRequest(project, args, pianoRoll)

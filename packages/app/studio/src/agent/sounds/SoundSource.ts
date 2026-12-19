@@ -327,6 +327,7 @@ export namespace SoundSource {
             notes.push(`One matched clip in candidate order. Each audio range is in seconds. ${AudioClip.Hearing}`)
         } else if (clips.length > 0) {notes.push(`audio: one clip per sounding variation at matched loudness. ${AudioClip.Hearing}`)}
         const payload: JsonObject = {
+            ...(isDefined(preview) ? PreviewSequence.controlHints(request.variations) : {}),
             ...ListenFields.takes(variations),
             setup: {
                 bpm: request.bpm, bars: request.bars, tailSeconds: TailSeconds,
