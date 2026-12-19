@@ -45,7 +45,7 @@ describe("WclapPlugins", () => {
         const cards = await WclapPlugins.settle(boxGraph, statusOf, [plugin.address.uuid], TimeSpan.seconds(5))
         expect(cards).toEqual([{
             device: "Verb", clapId: "com.acme.verb", id: "wclap:com.acme.verb", uuid: UUID.toString(plugin.address.uuid), state: "ready",
-            parameters: 1, changed: ["Decay=2.5"], find: expect.stringContaining("search"), usage: expect.stringContaining("addValueTrack")
+            parameters: 1, changed: ["Decay=2.5"], find: expect.stringContaining("browse_library({controls:[id]})"), usage: expect.stringContaining("addValueTrack")
         }])
         expect(terminated).toHaveLength(1)
         expect(WclapPlugins.parametersOf(boxGraph, "com.acme.verb")).toHaveLength(1)

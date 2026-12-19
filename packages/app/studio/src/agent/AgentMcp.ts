@@ -1,4 +1,4 @@
-import {Exec, isDefined, Option, Optional, Terminable} from "@opendaw/lib-std"
+import {Exec, Option, Optional, Terminable} from "@opendaw/lib-std"
 import type {AgentTool, AgentToolContent, ToolProgress} from "@/agent/AgentTool"
 import {AgentSession} from "./AgentSession"
 import type {StudioService} from "@/service/StudioService"
