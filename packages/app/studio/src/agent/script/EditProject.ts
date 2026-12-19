@@ -54,37 +54,39 @@ const toJson = (result: ScriptRunResult): JsonObject => ({
     ...(result.plugins.length > 0 ? {plugins: result.plugins} : {})
 })
 
-export const createRunScriptTool = (runner: AgentScriptRunner): AgentTool => ({
-    name: "edit",
-    resource: "project",
-    description: Description,
-    inputSchema: InputSchema,
-    execute: async (args, signal, committed, progress): Promise<AgentToolResult> => {
-        const {code, apply, editId, candidateId, acceptLosses} = args
-        if (Object.keys(args).some(key => !["code", "apply", "editId", "candidateId", "acceptLosses"].includes(key))
-            || typeof apply !== "boolean" || Object.hasOwn(args, "code") === Object.hasOwn(args, "candidateId")) {
-            return AgentToolResult.failure("Provide apply and exactly one of code or candidateId.")
+export namespace EditProject {
+    export const create = (runner: AgentScriptRunner): AgentTool => ({
+        name: "edit_project",
+        resource: "project",
+        description: Description,
+        inputSchema: InputSchema,
+        execute: async (args, signal, committed, progress): Promise<AgentToolResult> => {
+            const {code, apply, editId, candidateId, acceptLosses} = args
+            if (Object.keys(args).some(key => !["code", "apply", "editId", "candidateId", "acceptLosses"].includes(key))
+                || typeof apply !== "boolean" || Object.hasOwn(args, "code") === Object.hasOwn(args, "candidateId")) {
+                return AgentToolResult.failure("Provide apply and exactly one of code or candidateId.")
+            }
+            if ((apply || Object.hasOwn(args, "editId")) && (typeof editId !== "string" || editId.trim().length === 0 || editId.length > 128)) {
+                return AgentToolResult.failure("apply=true requires an editId of 1 to 128 characters")
+            }
+            const id = apply && typeof editId === "string" ? editId : undefined
+            const response = (result: ScriptRunResult): AgentToolResult => ({
+                ...AgentToolResult.json({...toJson(result), ...(isDefined(id) ? {editId: id} : {})}), ok: result.ok
+            })
+            const onCommit = (value: ScriptRunResult): void => committed?.(response(value))
+            if (typeof code === "string" && !Object.hasOwn(args, "acceptLosses")) {
+                return response(await runner.run({code, apply, editId: id, progress, committed: onCommit}, signal))
+            }
+            if (typeof candidateId !== "string" || candidateId.trim().length === 0 || !apply || typeof id !== "string") {
+                return AgentToolResult.failure("Use code as a string or supply a candidateId with apply=true and editId.")
+            }
+            const losses = Object.hasOwn(args, "acceptLosses") ? acceptLosses : []
+            if (!Array.isArray(losses) || !losses.every(loss => typeof loss === "string")) {
+                return AgentToolResult.failure("acceptLosses must be the list of strings from the comparison.")
+            }
+            return response(await runner.run({
+                candidateId, apply, editId: id, acceptLosses: losses, progress, committed: onCommit
+            }, signal))
         }
-        if ((apply || Object.hasOwn(args, "editId")) && (typeof editId !== "string" || editId.trim().length === 0 || editId.length > 128)) {
-            return AgentToolResult.failure("apply=true requires an editId of 1 to 128 characters")
-        }
-        const id = apply && typeof editId === "string" ? editId : undefined
-        const response = (result: ScriptRunResult): AgentToolResult => ({
-            ...AgentToolResult.json({...toJson(result), ...(isDefined(id) ? {editId: id} : {})}), ok: result.ok
-        })
-        const onCommit = (value: ScriptRunResult): void => committed?.(response(value))
-        if (typeof code === "string" && !Object.hasOwn(args, "acceptLosses")) {
-            return response(await runner.run({code, apply, editId: id, progress, committed: onCommit}, signal))
-        }
-        if (typeof candidateId !== "string" || candidateId.trim().length === 0 || !apply || typeof id !== "string") {
-            return AgentToolResult.failure("Use code as a string or supply a candidateId with apply=true and editId.")
-        }
-        const losses = Object.hasOwn(args, "acceptLosses") ? acceptLosses : []
-        if (!Array.isArray(losses) || !losses.every(loss => typeof loss === "string")) {
-            return AgentToolResult.failure("acceptLosses must be the list of strings from the comparison.")
-        }
-        return response(await runner.run({
-            candidateId, apply, editId: id, acceptLosses: losses, progress, committed: onCommit
-        }, signal))
-    }
-})
+    })
+}

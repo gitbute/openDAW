@@ -1,5 +1,4 @@
-export {InspectTool} from "./InspectTool"
-export {inspectProject} from "./InspectProject"
+export {InspectProject} from "./InspectProject"
 export {inspectNotes, resolveNotes} from "./InspectNotes"
 export type {NoteRange, PianoRollRenderer, ResolvedNote} from "./InspectNotes"
 export {InspectUnits} from "./InspectUnits"

@@ -1,4 +1,4 @@
-import {Attempt, Attempts, isDefined, Optional, Provider, tryCatch} from "@opendaw/lib-std"
+import {Attempt, Attempts, Func, isDefined, Optional, Provider, tryCatch} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
 import type {AgentTool, JsonObject, JsonValue} from "@/agent/AgentTool"
 import {AgentToolResult} from "@/agent/AgentTool"
@@ -11,9 +11,9 @@ import {ProbeChain, ProbeOutcome, ProbeSandbox} from "./ProbeSandbox"
 import {ProbePlan, ProbeSettings, ProbeSignals, ProbeTest} from "./ProbeSignals"
 import {LabeledResult, ProbeChart, ProbeViews} from "./ProbeViews"
 
-export type ProbeToolDeps = SoundSourceDeps & {
+export type TestEffectDeps = SoundSourceDeps & {
     readonly supportsImages: Provider<boolean>
-    readonly plot?: (chart: ProbeChart) => Promise<string>
+    readonly plot?: Func<ProbeChart, Promise<string>>
 }
 
 export type ProbeRequest = {
@@ -24,8 +24,7 @@ export type ProbeRequest = {
     readonly views: ReadonlyArray<ProbeTest>
 }
 
-export namespace ProbeTool {
-    export const Name = "probe"
+export namespace TestEffect {
     export const MaxVariations = 4
 
     export const Description = "Check an effect or custom processor on calibrated signals before using it in the mix. "
@@ -170,7 +169,7 @@ export namespace ProbeTool {
         return {json: {label, ...Object.fromEntries(tests), ...(nonFinite > 0 ? {nonFiniteSamples: nonFinite} : {}), ...issues}, results}
     }
 
-    export const run = async (deps: ProbeToolDeps, {tests, chains, settings, bpm, views}: ProbeRequest): Promise<AgentToolResult> => {
+    export const run = async (deps: TestEffectDeps, {tests, chains, settings, bpm, views}: ProbeRequest): Promise<AgentToolResult> => {
         const plans = tests.map(test => ProbeSignals.plan(test, settings))
         const startTime = performance.now()
         const [dry, ...wet] = await Promise.all([{label: "dry", effects: []}, ...chains]
@@ -210,15 +209,15 @@ export namespace ProbeTool {
         }
         return AgentToolResult.withImages(AgentToolResult.json(payload), images)
     }
-}
 
-export const createProbeTool = (deps: ProbeToolDeps): AgentTool => ({
-    name: ProbeTool.Name,
-    description: ProbeTool.Description,
-    inputSchema: ProbeTool.InputSchema,
-    resource: "sandbox",
-    execute: (args: JsonObject, signal?: AbortSignal): Promise<AgentToolResult> => ProbeTool.parseArguments(args).match({
-        err: (message: string) => Promise.resolve(AgentToolResult.failure(message)),
-        ok: (request: ProbeRequest) => ProbeTool.run({...deps, signal}, request)
+    export const create = (deps: TestEffectDeps): AgentTool => ({
+        name: "test_effect",
+        description: Description,
+        inputSchema: InputSchema,
+        resource: "sandbox",
+        execute: (args: JsonObject, signal?: AbortSignal): Promise<AgentToolResult> => parseArguments(args).match({
+            err: (message: string) => Promise.resolve(AgentToolResult.failure(message)),
+            ok: (request: ProbeRequest) => run({...deps, signal}, request)
+        })
     })
-})
+}

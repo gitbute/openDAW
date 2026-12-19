@@ -95,11 +95,11 @@ const fakeEngine = (captured: Array<Captured>): AgentRenderEngine =>
         })
     }
 
-const {createProbeTool, ProbeTool} = await import("./ProbeTool")
+const {TestEffect} = await import("./TestEffect")
 
 const createTool = (captured: Array<Captured>, supportsImages = true, plots: Array<string> = [], engine?: AgentRenderEngine,
                     charts: Array<ProbeChart> = []) =>
-    createProbeTool({
+    TestEffect.create({
         host, env: createEnv, engine: engine ?? fakeEngine(captured), supportsImages: () => supportsImages,
         plot: async chart => {
             plots.push(chart.title)
@@ -218,14 +218,15 @@ const CombReverb = [
     "}"
 ].join("\n")
 
-describe("probe schema and arguments", () => {
+describe("test_effect schema and arguments", () => {
     it("uses the sandbox budget", () => {
         const tool = createTool([])
+        expect(tool.name).toBe("test_effect")
         expect(tool.inputSchema.type).toBe("object")
         expect(tool.resource).toBe("sandbox")
     })
     it("fills defaults and merges variation effects by index", () => {
-        const parsed = ProbeTool.parseArguments({
+        const parsed = TestEffect.parseArguments({
             effects: [{device: "Werkstatt", code: SoftClip, params: [{path: "drive", value: 2}]}, {device: "Reverb"}],
             variations: [
                 {label: "hot", effects: [{device: "Werkstatt", params: [{path: "drive", value: 8}]}]},
@@ -238,17 +239,17 @@ describe("probe schema and arguments", () => {
         const [base, hot, swap] = parsed.chains
         expect(base).toEqual({label: "base", effects: [{device: "Werkstatt", code: SoftClip, params: [{path: "drive", value: 2}]},
             {device: "Reverb", code: undefined, params: []}]})
-        const alone = ProbeTool.parseArguments({effects: [{device: "Reverb"}], variations: [{label: "long", effects: [{device: "Reverb", params: [{path: "decay", value: 0.9}]}]}]})
+        const alone = TestEffect.parseArguments({effects: [{device: "Reverb"}], variations: [{label: "long", effects: [{device: "Reverb", params: [{path: "decay", value: 0.9}]}]}]})
         expect(alone.result().chains.map(chain => chain.label)).toEqual(["base", "long"])
-        const same = ProbeTool.parseArguments({effects: [{device: "Reverb"}], variations: [{label: "a", effects: []}, {label: "b", effects: [{device: "Delay"}]}]})
+        const same = TestEffect.parseArguments({effects: [{device: "Reverb"}], variations: [{label: "a", effects: []}, {label: "b", effects: [{device: "Delay"}]}]})
         expect(same.result().chains.map(chain => chain.label)).toEqual(["a", "b"])
-        expect(ProbeTool.parseArguments({effects: [{device: "Reverb"}], variations: [{label: "base", effects: []}]}).failureReason()).toMatch(/reserved/)
+        expect(TestEffect.parseArguments({effects: [{device: "Reverb"}], variations: [{label: "base", effects: []}]}).failureReason()).toMatch(/reserved/)
         expect(hot.effects[0]).toEqual({device: "Werkstatt", code: SoftClip, params: [{path: "drive", value: 8}]})
         expect(hot.effects[1].device).toBe("Reverb")
         expect(swap.effects.map(effect => effect.device)).toEqual(["Werkstatt", "Delay", "Compressor"])
     })
     it("rejects invalid requests with a helpful message", () => {
-        const failure = (args: JsonObject): string => ProbeTool.parseArguments(args).failureReason()
+        const failure = (args: JsonObject): string => TestEffect.parseArguments(args).failureReason()
         expect(failure({})).toMatch(/'effects' is required/)
         expect(failure({effects: [{device: "Reverb"}], tests: ["loudness"]})).toMatch(/'tests' must be a list of/)
         expect(failure({effects: [{device: "Reverb"}], tests: ["impulse"], views: ["frequency"]})).toMatch(/not among the tests/)
@@ -259,7 +260,7 @@ describe("probe schema and arguments", () => {
     })
 })
 
-describe("probe rendering", () => {
+describe("test_effect rendering", () => {
     it("measures a soft clipper with every test: one sandbox for dry, one per chain, one unit per test", async () => {
         const captured: Array<Captured> = []
         const result = await createTool(captured).execute({

@@ -14,7 +14,7 @@ import {ScriptEdits} from "@/script/ScriptEdits"
 import {ScriptExcerpt} from "@/script/ScriptExcerpt"
 import {ScriptSourceMap} from "@/script/ScriptSourceMap"
 import {AgentScriptEnvironment, AgentScriptRunner} from "./AgentScriptRunner"
-import {createRunScriptTool} from "./RunScriptTool"
+import {EditProject} from "./EditProject"
 
 // Monaco's TS worker cannot run under vitest. The runner takes its compiler as a seam, so these tests compile with
 // the typescript package: transpile-only for runtime cases, a real program (the ES2023 lib, library.d.ts, plus the
@@ -278,7 +278,7 @@ describe("AgentScriptRunner", () => {
         })
         expect(result.ok).toBe(true)
         expect(result.notices).toEqual(["left soloed: 'Bass'; every render and the user hear only them until unsoloed"])
-        const json = await createRunScriptTool(new AgentScriptRunner(createLive().environment()))
+        const json = await EditProject.create(new AgentScriptRunner(createLive().environment()))
             .execute({code: "const project = await openDAW.getProject()\nproject.bpm = 99", apply: false})
         expect(JSON.stringify(json.content)).not.toContain("notices")
     })
@@ -455,7 +455,7 @@ describe("AgentScriptRunner", () => {
         const applied = await runner.run({code, apply: true})
         expect(applied).toMatchObject({ok: true, applied: true, plugins: [{state: "ready", parameters: [{label: "Mix", value: 0.5}]}]})
         expect(settled).toEqual([1])
-        const json = (await createRunScriptTool(runner).execute({code: "return 1", apply: true, editId: "read"})).content
+        const json = (await EditProject.create(runner).execute({code: "return 1", apply: true, editId: "read"})).content
         expect(JSON.stringify(json)).not.toContain("plugins")
     })
 
@@ -469,7 +469,7 @@ describe("AgentScriptRunner", () => {
 
     it("deduplicates concurrent commits, rejects collisions and ignores dry runs", async () => {
         const live = createLive()
-        const tool = createRunScriptTool(new AgentScriptRunner(live.environment()))
+        const tool = EditProject.create(new AgentScriptRunner(live.environment()))
         const request = {code: "const project = await openDAW.getProject(); project.bpm += 1", apply: true, editId: "tempo"}
         const before = live.bpm()
         expect((await tool.execute({...request, apply: false})).ok).toBe(true)
@@ -528,7 +528,7 @@ describe("compared changes", () => {
     it("replays a group on a copy and commits identical generated IDs once, even on concurrent retry", async () => {
         const live = createLive()
         const runner = new AgentScriptRunner(live.environment())
-        const tool = createRunScriptTool(runner)
+        const tool = EditProject.create(runner)
         const before = live.boxGraph.checksum()
         const prepared = await runner.prepareCandidate([
             "const project = await openDAW.getProject()",
@@ -578,7 +578,7 @@ describe("compared changes", () => {
         expect(prepared.losses.join(" ")).toMatch(/Automation /)
         expect(prepared.losses.join(" ")).toMatch(/Modulation /)
         const request = {candidateId: runner.retainCandidate(prepared).id, editId: "replace", apply: true}
-        const tool = createRunScriptTool(runner)
+        const tool = EditProject.create(runner)
         expect((await tool.execute(request)).ok).toBe(false)
         expect((await tool.execute({...request, acceptLosses: prepared.losses.slice(0, 1)})).ok).toBe(false)
         expect(live.boxGraph.checksum()).toEqual(before)
@@ -592,7 +592,7 @@ describe("compared changes", () => {
         const live = createLive()
         const dependencies = ["first"]
         const runner = new AgentScriptRunner(live.environment({dependencies: async () => dependencies.slice()}))
-        const tool = createRunScriptTool(runner)
+        const tool = EditProject.create(runner)
         const first = await record(runner)
         dependencies.push("changed")
         expect((await tool.execute({candidateId: first.id, apply: true, editId: "assets"})).ok).toBe(false)
@@ -606,7 +606,7 @@ describe("compared changes", () => {
     it("invalidates retained and pending proposals on disconnect, eviction and expiry", async () => {
         const live = createLive()
         const runner = new AgentScriptRunner(live.environment())
-        const tool = createRunScriptTool(runner)
+        const tool = EditProject.create(runner)
         const apply = async (candidateId: string) => tool.execute({candidateId, apply: true, editId: candidateId})
         const first = await record(runner)
         const entries = await Promise.all(Array.from({length: 9}, () => record(runner)))
@@ -677,7 +677,7 @@ describe("compared changes", () => {
     it("rejects malformed candidate requests without consuming the proposal", async () => {
         const live = createLive()
         const runner = new AgentScriptRunner(live.environment())
-        const tool = createRunScriptTool(runner)
+        const tool = EditProject.create(runner)
         const {id} = await record(runner)
         const request = {candidateId: id, apply: true, editId: "take"}
         expect((await tool.execute({...request, code: tempo})).ok).toBe(false)
@@ -689,10 +689,11 @@ describe("compared changes", () => {
     })
 })
 
-describe("edit tool", () => {
+describe("edit_project", () => {
     it("declares a strict schema", () => {
-        const tool = createRunScriptTool(new AgentScriptRunner(createLive().environment()))
-        expect(tool.name).toBe("edit")
+        const tool = EditProject.create(new AgentScriptRunner(createLive().environment()))
+        expect(tool.name).toBe("edit_project")
+        expect(tool.resource).toBe("project")
         expect(tool.description.length).toBeLessThan(1500)
         expect(tool.description).toContain("dry run")
         expect(tool.description).toContain("one undo step")
@@ -702,12 +703,12 @@ describe("edit tool", () => {
     })
 
     it("rejects malformed arguments", async () => {
-        const tool = createRunScriptTool(new AgentScriptRunner(createLive().environment()))
+        const tool = EditProject.create(new AgentScriptRunner(createLive().environment()))
         expect((await tool.execute({code: 1, apply: true})).ok).toBe(false)
     })
 
     it("returns the run result as JSON", async () => {
-        const tool = createRunScriptTool(new AgentScriptRunner(createLive().environment()))
+        const tool = EditProject.create(new AgentScriptRunner(createLive().environment()))
         const result = await tool.execute({code: "throw new Error('nope')", apply: false})
         expect(result.ok).toBe(false)
         const [content] = result.content

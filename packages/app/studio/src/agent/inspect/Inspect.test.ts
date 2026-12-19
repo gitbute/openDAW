@@ -33,7 +33,7 @@ const sampleManager = () => ({
 const Bar = PPQN.Bar
 const Sixteenth = PPQN.SemiQuaver
 const {Project, EffectFactories} = await import("@opendaw/studio-core")
-const {InspectTool} = await import("./InspectTool")
+const {InspectProject} = await import("./index")
 
 const setup = async () => {
     const skeleton = ProjectSkeleton.empty({createDefaultUser: true, createOutputMaximizer: false})
@@ -102,7 +102,7 @@ const setup = async () => {
         api.createNoteEvent({owner: drumRegion, position: Sixteenth * 2 + 10, duration: Sixteenth, pitch: 42})
         return script.trackBox
     }).unwrap()
-    return {project, leadTrack, InspectTool}
+    return {project, leadTrack}
 }
 
 const textOf = (result: AgentToolResult): string =>
@@ -110,10 +110,12 @@ const textOf = (result: AgentToolResult): string =>
 
 const jsonOf = (result: AgentToolResult): JsonObject => JSON.parse(textOf(result))
 
-describe("inspect", () => {
+describe("inspect_project", () => {
     it("summarises timeline, units, chains, mixer and regions", async () => {
-        const {project, InspectTool} = await setup()
-        const tool = InspectTool.create(() => project)
+        const {project} = await setup()
+        const tool = InspectProject.create(() => project)
+        expect(tool.name).toBe("inspect_project")
+        expect(tool.resource).toBeUndefined()
         const result = await tool.execute({})
         expect(result.ok).toBe(true)
         const snapshot = jsonOf(result)
@@ -143,10 +145,10 @@ describe("inspect", () => {
     })
 
     it("follows stable unit ids through duplicate labels and reports group inputs separately from sends", async () => {
-        const {project, InspectTool} = await setup()
+        const {project} = await setup()
         const [, bass, other] = project.rootBoxAdapter.audioUnits.adapters()
         const id = UUID.toString(other.uuid)
-        const tool = InspectTool.create(() => project)
+        const tool = InspectProject.create(() => project)
         expect(jsonOf(await tool.execute({focus: id}))).toMatchObject({units: [{label: "Bass #2", id}]})
         expect(textOf(await tool.execute({unit: UUID.toString(bass.uuid)}))).toContain("6 notes")
         project.editing.modify(() => {
@@ -162,14 +164,14 @@ describe("inspect", () => {
     })
 
     it("limits focused automation to the requested bars and expands looped points", async () => {
-        const {project, InspectTool} = await setup()
+        const {project} = await setup()
         const [drums] = project.rootBoxAdapter.audioUnits.adapters()
         project.editing.modify(() => {
             const lane = project.api.createAutomationTrack(drums.box, drums.box.volume)
             const region = project.api.createTrackRegion(lane, 0, Bar * 3).unwrap("automation")
             asInstanceOf(region, ValueRegionBox).loopDuration.setValue(Bar)
         })
-        const tool = InspectTool.create(() => project)
+        const tool = InspectProject.create(() => project)
         const focus = UUID.toString(drums.uuid)
         expect((await tool.execute({focus, bars: {from: 3, to: 2}})).ok).toBe(false)
         const snapshot = jsonOf(await tool.execute({focus, bars: {from: 2, to: 2}}))
@@ -180,10 +182,10 @@ describe("inspect", () => {
     })
 
     it("reads the library projection only on an empty project overview", async () => {
-        const {project, InspectTool} = await setup()
+        const {project} = await setup()
         const library = {plugins: [{id: "wclap:com.acme.instrument"}]}
         const calls: Array<JsonObject> = []
-        const tool = InspectTool.create(() => project, undefined, () => {
+        const tool = InspectProject.create(() => project, undefined, () => {
             calls.push(library)
             return library
         })
@@ -195,7 +197,7 @@ describe("inspect", () => {
     })
 
     it("summarizes regions per track in large projects and keeps focus detailed", async () => {
-        const {project, InspectTool} = await setup()
+        const {project} = await setup()
         project.editing.modify(() => {
             Array.from({length: 8}, (_, unitIndex) => {
                 const {trackBox} = project.api.createInstrument(InstrumentFactories.Vaporisateur, {name: `Synth ${unitIndex}`})
@@ -204,7 +206,7 @@ describe("inspect", () => {
                 }))
             })
         })
-        const tool = InspectTool.create(() => project)
+        const tool = InspectProject.create(() => project)
         const text = textOf(await tool.execute({}))
         expect(text.length).toBeLessThanOrEqual(8_100)
         const snapshot = JSON.parse(text)
@@ -219,8 +221,8 @@ describe("inspect", () => {
     })
 
     it("includes all device parameters for a focused unit", async () => {
-        const {project, InspectTool} = await setup()
-        const tool = InspectTool.create(() => project)
+        const {project} = await setup()
+        const tool = InspectProject.create(() => project)
         const snapshot = jsonOf(await tool.execute({focus: "bass #2"}))
         const units = snapshot.units as ReadonlyArray<JsonObject>
         expect(units).toHaveLength(1)
@@ -233,8 +235,8 @@ describe("inspect", () => {
     })
 
     it("fails on unknown focus and reports signature changes", async () => {
-        const {project, InspectTool} = await setup()
-        const tool = InspectTool.create(() => project)
+        const {project} = await setup()
+        const tool = InspectProject.create(() => project)
         const failure = await tool.execute({focus: "Nope"})
         expect(failure.ok).toBe(false)
         expect(textOf(failure)).toContain("Bass #2")
@@ -250,10 +252,10 @@ describe("inspect", () => {
     })
 })
 
-describe("inspect", () => {
+describe("inspect_project", () => {
     it("renders looped region content as a 16th grid with merged bars", async () => {
-        const {project, InspectTool} = await setup()
-        const tool = InspectTool.create(() => project)
+        const {project} = await setup()
+        const tool = InspectProject.create(() => project)
         const result = await tool.execute({unit: "Bass"})
         const lines = textOf(result).split("\n")
         expect(lines[0]).toContain("Bass · bars 1-2 · 4/4 · 6 notes")
@@ -265,13 +267,13 @@ describe("inspect", () => {
     })
 
     it("shows a downbeat played a little early in its own bar", async () => {
-        const {project, leadTrack, InspectTool} = await setup()
+        const {project, leadTrack} = await setup()
         project.editing.modify(() => {
             const region = project.api.createNoteRegion({trackBox: leadTrack, position: 0, duration: Bar * 2})
             project.api.createNoteEvent({owner: region, position: 0, duration: Sixteenth, pitch: 60})
             project.api.createNoteEvent({owner: region, position: Bar - 4, duration: Sixteenth, pitch: 60})
         })
-        const tool = InspectTool.create(() => project)
+        const tool = InspectProject.create(() => project)
         const grid = textOf(await tool.execute({unit: "Lead", bars: {from: 2, to: 2}})).split("\n")
         expect(grid.slice(1)).toEqual(["bar 2:", "C4/60   x...............", "(1 onsets off the 16th grid, 1 early (drawn on the 16th they lead))"])
         const list = textOf(await tool.execute({unit: "Lead", format: "list"})).split("\n")
@@ -279,8 +281,8 @@ describe("inspect", () => {
     })
 
     it("lists notes with bar.beat.tick positions and marks off-grid onsets", async () => {
-        const {project, InspectTool} = await setup()
-        const tool = InspectTool.create(() => project)
+        const {project} = await setup()
+        const tool = InspectProject.create(() => project)
         const list = textOf(await tool.execute({unit: "Drums", format: "list"})).split("\n")
         expect(list.slice(1)).toEqual(["5.1.0 36(C2) 240 1.00", "5.1.490 42(F#2) 240 1.00"])
         const grid = textOf(await tool.execute({unit: "Drums", bars: {from: 4, to: 5}})).split("\n")
@@ -294,8 +296,8 @@ describe("inspect", () => {
     })
 
     it("shows several parts together with a shared onset row", async () => {
-        const {project, InspectTool} = await setup()
-        const tool = InspectTool.create(() => project)
+        const {project} = await setup()
+        const tool = InspectProject.create(() => project)
         const lines = textOf(await tool.execute({units: ["Bass", "Drums"], bars: {from: 1, to: 5}})).split("\n")
         expect(lines[0]).toContain("Bass + Drums · bars 1-5")
         expect(lines[0]).toContain("all = which part starts a note")
@@ -320,8 +322,8 @@ describe("inspect", () => {
     })
 
     it("attaches a rendered piano roll and validates arguments", async () => {
-        const {project, InspectTool} = await setup()
-        const tool = InspectTool.create(() => project,
+        const {project} = await setup()
+        const tool = InspectProject.create(() => project,
             async (notes, range) => `data:image/png;base64,${notes.length}-${range.to - range.from}`)
         const result = await tool.execute({unit: "Bass", bars: {from: 1, to: 1}, image: true})
         expect(result.content.at(-1)).toEqual({type: "inputImage", imageUrl: `data:image/png;base64,3-${Bar}`})
@@ -332,7 +334,7 @@ describe("inspect", () => {
     })
 
     it("includes the hits a Euclid MIDI effect generates, with the engine's chance", async () => {
-        const {project, leadTrack, InspectTool} = await setup()
+        const {project, leadTrack} = await setup()
         const {EuclidHits} = await import("./EuclidHits")
         const unit = asInstanceOf(leadTrack.tracks.targetVertex.unwrap().box, AudioUnitBox)
         project.editing.modify(() => {
@@ -347,7 +349,7 @@ describe("inspect", () => {
             asInstanceOf(PluginBoxes.fieldAt(lane(50), "muteA"), BooleanField).setValue(true)
             PluginDevices.createStockEffect(project.boxGraph, "PitchDeviceBox", unit.midiEffects, 1, "Pitch", targets)
         })
-        const tool = InspectTool.create(() => project)
+        const tool = InspectProject.create(() => project)
         const lines = textOf(await tool.execute({unit: "Lead", bars: {from: 2, to: 2}})).split("\n")
         const hats = Array.from({length: 16}, (_, step) => EuclidHits.unitHash(42, 16 + step) < 0.5 ? "5" : ".").join("")
         expect(hats).not.toBe("5555555555555555")
