@@ -15,9 +15,11 @@ export class TokenStore {
         this.#ttl = ttl
         this.#now = now
         if (file !== null && existsSync(file)) {
-            for (const [hash, entry] of Object.entries(JSON.parse(readFileSync(file, "utf8")))) {
-                this.#entries.set(hash, entry)
+            const stored = Object.entries(JSON.parse(readFileSync(file, "utf8")))
+            for (const [hash, entry] of stored) {
+                this.#entries.set(hash, {created: entry.created, expires: entry.expires})
             }
+            if (stored.some(([, entry]) => Object.hasOwn(entry, "tools") || Object.hasOwn(entry, "instructions"))) {this.#save()}
         }
         this.#purge()
     }
@@ -25,7 +27,7 @@ export class TokenStore {
     issue() {
         const token = randomBytes(32).toString("base64url")
         const created = this.#now()
-        const entry = {created, expires: created + this.#ttl, tools: null, instructions: null}
+        const entry = {created, expires: created + this.#ttl}
         this.#entries.set(hashOf(token), entry)
         this.#save()
         return {token, hash: hashOf(token), expires: entry.expires}
@@ -50,18 +52,6 @@ export class TokenStore {
     revoke(hash) {
         if (this.#entries.delete(hash)) {this.#save()}
     }
-
-    remember(hash, {tools, instructions}) {
-        const entry = this.#entries.get(hash)
-        if (entry === undefined) {return}
-        entry.tools = tools
-        entry.instructions = instructions
-        this.#save()
-    }
-
-    tools(hash) {return this.#entries.get(hash)?.tools ?? []}
-
-    instructions(hash) {return this.#entries.get(hash)?.instructions ?? null}
 
     #purge() {
         const now = this.#now()

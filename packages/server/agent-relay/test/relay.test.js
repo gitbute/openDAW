@@ -1,11 +1,12 @@
 import {after, before, describe, it} from "node:test"
 import assert from "node:assert/strict"
-import {mkdtempSync, readFileSync} from "node:fs"
+import {mkdtempSync, readFileSync, writeFileSync} from "node:fs"
 import {tmpdir} from "node:os"
 import {join} from "node:path"
 import {WebSocket} from "ws"
 import {createRelay} from "../relay.js"
 
+const packaged = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8"))
 const Origin = "https://opendaw.studio"
 const Tools = [{name: "run_script", description: "Runs a script", inputSchema: {type: "object"}}]
 const wait = millis => new Promise(resolve => setTimeout(resolve, millis))
@@ -96,10 +97,10 @@ describe("agent relay", () => {
         second.socket.send(JSON.stringify({type: "agent", instructions: "New instructions", tools}))
         assert.equal((await init).body.result.instructions, "New instructions")
         assert.deepEqual((await list).body.result.tools, tools)
-        for (const name of ["edit_project", "edit", "audition"]) {
+        for (const name of ["edit_project", "edit", "audition", "get_studio_docs", "reference"]) {
             await rpc(port, token, {id: 4, method: "tools/call", params: {name, arguments: {code: "body"}}})
         }
-        assert.deepEqual(second.calls.map(call => call.name), ["edit_project", "edit", "audition"])
+        assert.deepEqual(second.calls.map(call => call.name), ["edit_project", "edit", "audition", "get_studio_docs", "reference"])
         second.socket.close()
     })
 
@@ -200,7 +201,31 @@ describe("agent relay", () => {
         const gone = await call(port, studio.token, "z")
         assert.match(gone.body.result.content[0].text, /No studio is connected with this token/)
         const list = await rpc(port, studio.token, {jsonrpc: "2.0", id: 2, method: "tools/list"})
-        assert.deepEqual(list.body.result.tools, Tools)
+        assert.deepEqual(list.body.result.tools, packaged.tools)
+    })
+
+    it("re-lists chat only in the active room and refuses mismatched edits", async () => {
+        const studio = await connectStudio(port, {publish: false})
+        const publish = (tools, version) => new Promise(resolve => {
+            studio.socket.send(JSON.stringify({type: "agent", tools, version, instructions: "Live Studio"}))
+            studio.socket.once("pong", resolve)
+            studio.socket.ping()
+        })
+        const list = async () => (await rpc(port, studio.token, {id: 1, method: "tools/list"})).body.result.tools
+        const room = [...Tools, {name: "chat", description: "Room", inputSchema: {type: "object"}}]
+        await publish(room, packaged.version)
+        assert.deepEqual(await list(), room)
+        await publish(Tools, packaged.version)
+        assert.deepEqual(await list(), Tools)
+        await publish(room, "old")
+        assert.deepEqual(await list(), packaged.tools)
+        const {body} = await rpc(port, studio.token, {id: 2, method: "tools/call", params: {
+            name: "edit_project", arguments: {apply: true}
+        }})
+        assert.equal(body.result.isError, true)
+        assert.match(body.result.content[0].text, /reconnect Studio/)
+        assert.equal(studio.calls.length, 0)
+        studio.socket.close()
     })
 
     it("replaces a token on renew and the old one stops working", async () => {
@@ -330,7 +355,21 @@ describe("agent relay limits", () => {
         studio.socket.close()
         await first.relay.close()
         assert.ok(!readFileSync(tokenFile, "utf8").includes(studio.token))
+        const stored = JSON.parse(readFileSync(tokenFile, "utf8"))
+        const [entry] = Object.values(stored)
+        assert.deepEqual(Object.keys(entry).sort(), ["created", "expires"])
+        entry.tools = [{name: "get_studio_docs"}, {name: "chat"}]
+        entry.instructions = "Old room"
+        writeFileSync(tokenFile, JSON.stringify(stored))
         const second = await startRelay({tokenFile})
+        assert.doesNotMatch(readFileSync(tokenFile, "utf8"), /Old room|get_studio_docs/)
+        const cold = await rpc(second.port, studio.token, {id: 1, method: "initialize"})
+        assert.equal(cold.body.result.instructions, packaged.instructions)
+        assert.equal(cold.body.result.serverInfo.version, packaged.version)
+        const list = await rpc(second.port, studio.token, {id: 2, method: "tools/list"})
+        assert.deepEqual(list.body.result.tools, packaged.tools)
+        assert.equal(list.body.result.tools.length, 8)
+        assert.ok(!list.body.result.tools.some(tool => ["get_studio_docs", "chat", "reference"].includes(tool.name)))
         const again = await connectStudio(second.port, {token: studio.token})
         assert.equal(again.token, studio.token)
         await wait(50)
