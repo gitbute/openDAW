@@ -4,6 +4,7 @@ import declarations from "@opendaw/studio-scripting/api.declaration?raw"
 import library from "@opendaw/studio-scripting/library?raw"
 import {EditorCompilerOptions, EditorLibraryUris} from "@/ui/pages/code-editor/EditorCompilerOptions"
 import {TopLevelReturn} from "@/ui/pages/code-editor/TopLevelReturn"
+import {ScriptReference} from "./ScriptReference"
 
 // edit type-checks in Monaco's worker: noLib, our library.d.ts and the generated declarations, nothing else.
 // This compiles the same files with the same options (the typescript package instead of Monaco's bundled copy), so a
@@ -37,6 +38,10 @@ const diagnosticsOf = (code: string, standard: string = library): ReadonlyArray<
 }
 
 describe("edit types in the editor's compiler setup", () => {
+    it("compiles the example delivered with edit_project", () => {
+        expect(diagnosticsOf(ScriptReference.Example)).toEqual([])
+    })
+
     it("knows the standard library a script uses", () => {
         expect(diagnosticsOf([
             "const peak = Math.max(...[1, 2, 3].map(value => Math.abs(value)), Math.round(2.5), Math.log10(100))",

@@ -15,6 +15,7 @@ import {ScriptExcerpt} from "@/script/ScriptExcerpt"
 import {ScriptSourceMap} from "@/script/ScriptSourceMap"
 import {AgentScriptEnvironment, AgentScriptRunner} from "./AgentScriptRunner"
 import {EditProject} from "./EditProject"
+import {ScriptReference} from "./ScriptReference"
 
 // Monaco's TS worker cannot run under vitest. The runner takes its compiler as a seam, so these tests compile with
 // the typescript package: transpile-only for runtime cases, a real program (the ES2023 lib, library.d.ts, plus the
@@ -694,7 +695,9 @@ describe("edit_project", () => {
         const tool = EditProject.create(new AgentScriptRunner(createLive().environment()))
         expect(tool.name).toBe("edit_project")
         expect(tool.resource).toBe("project")
-        expect(tool.description.length).toBeLessThan(1500)
+        expect(tool.description).toContain(ScriptReference.Guide)
+        expect(tool.description.replace(ScriptReference.Guide, "").length).toBeLessThan(1500)
+        expect(tool.description.length).toBeLessThan(5000)
         expect(tool.description).toContain("dry run")
         expect(tool.description).toContain("one undo step")
         expect(tool.description).toContain("identical retries")
@@ -705,6 +708,18 @@ describe("edit_project", () => {
     it("rejects malformed arguments", async () => {
         const tool = EditProject.create(new AgentScriptRunner(createLive().environment()))
         expect((await tool.execute({code: 1, apply: true})).ok).toBe(false)
+    })
+
+    it("includes a typed correction for a failed dry run without executing the script", async () => {
+        const live = createLive()
+        const tool = EditProject.create(new AgentScriptRunner(live.environment({compile: typecheck})))
+        const code = "const project = await openDAW.getProject()\nproject.addMarkr({position:0})"
+        const result = await tool.execute({code, apply: false})
+        expect(result.ok).toBe(false)
+        const [content] = result.content
+        const payload = content.type === "inputText" ? JSON.parse(content.text) : null
+        expect(payload).toMatchObject({applied: false, diagnostics: [{line: 2, hint: expect.stringContaining("Project.addMarker(")}]})
+        expect(live.calls.executed).toBe(0)
     })
 
     it("returns the run result as JSON", async () => {
