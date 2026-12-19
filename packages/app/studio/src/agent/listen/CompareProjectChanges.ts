@@ -2,17 +2,18 @@ import {Arrays, EmptyExec, isAbsent, isDefined, isNull, panic, tryCatch, UUID} f
 import {Promises} from "@opendaw/lib-runtime"
 import type {Project} from "@opendaw/studio-core"
 import {AgentJson, AgentTool, AgentToolResult, JsonObject, ToolProgress} from "@/agent/AgentTool"
-import {AuditionSandbox} from "@/agent/audition/AuditionSandbox"
-import {MixVariations} from "@/agent/audition/MixVariations"
+import {SoundSandbox} from "@/agent/sounds/SoundSandbox"
+import {MixVariations} from "@/agent/sounds/MixVariations"
 import type {AgentScriptRunner, PreparedCandidate} from "@/agent/script/AgentScriptRunner"
 import {ScriptEdits} from "@/script/ScriptEdits"
 import {AgentRenderer} from "./AgentRenderer"
 import {AudioClip} from "./AudioClip"
-import {AudioTools} from "./AudioTools"
+import {RenderContext} from "./RenderContext"
 import {ComparisonAudio} from "./ComparisonAudio"
 import {ComparisonRequest} from "./ComparisonRequest"
 import {ListenFields} from "./ListenFields"
-import {ListenTool} from "./ListenTool"
+import {ListenRequest} from "./ListenRequest"
+import {SwapRenderer} from "./SwapRenderer"
 
 type Take = {readonly summary: JsonObject, readonly measured?: ComparisonAudio, readonly prepared?: PreparedCandidate}
 
@@ -25,8 +26,8 @@ export namespace CompareProjectChanges {
         + "gain reduction and losses. Pass an eligible candidate’s id to edit_project as candidateId. "
         + "audio:true adds matched mono clips (90 s total). No live edits."
 
-    const compare = async (deps: AudioTools.Prepared, runner: AgentScriptRunner, source: Project,
-                           {bars, audio, proposals, trackId}: ComparisonRequest, signal?: AbortSignal,
+    const compare = async (deps: RenderContext.Prepared, runner: AgentScriptRunner, source: Project,
+                           {bars, audio, proposals, trackId}: ComparisonRequest.Proposals, signal?: AbortSignal,
                            progress?: ToolProgress): Promise<AgentToolResult> => {
         const origin = source.boxGraph.checksum()
         const checkOrigin = (): void => {
@@ -37,7 +38,7 @@ export namespace CompareProjectChanges {
         }
         const span = deps.resolveSpan(source, bars)
         const seconds = span.totalFrames / AgentRenderer.DefaultSampleRate
-        const budget = audio ? ListenTool.HearSeconds : ListenTool.SwapBudgetSeconds
+        const budget = audio ? ListenRequest.AudioSeconds : ListenRequest.SwapBudgetSeconds
         if ((proposals.length + 1) * seconds > budget) {
             return panic(`Comparison exceeds ${budget} seconds total. Shorten the passage or use fewer alternatives.`)
         }
@@ -49,7 +50,7 @@ export namespace CompareProjectChanges {
                     || !ScriptEdits.apply({boxGraph, editing, loadScriptDevices: EmptyExec}, edits.updates, edits.checksum)) {
                     return panic("The recorded change belongs to a different project state. Compare again.")
                 }
-                const errors = AuditionSandbox.scriptErrors(copy)
+                const errors = SoundSandbox.scriptErrors(copy)
                 if (errors.length > 0) {return panic(errors.join("\n"))}
                 const changed = deps.resolveSpan(copy, bars)
                 if (changed.startPpqn !== span.startPpqn || changed.endPpqn !== span.endPpqn
@@ -64,7 +65,7 @@ export namespace CompareProjectChanges {
             })
             const stems = units.filter(({unit}) => unit.isInstrument && (UUID.toString(unit.uuid) === trackId
                 || unit.input.adapter().mapOr(input => touched.hasKey(input.uuid), false)))
-            if (stems.length * seconds > ListenTool.StemBudgetSeconds) {
+            if (stems.length * seconds > ListenRequest.StemBudgetSeconds) {
                 return panic("Too many changed instruments for this passage. Compare fewer bars.")
             }
             const rendered = await deps.render(copy, {
@@ -130,9 +131,9 @@ export namespace CompareProjectChanges {
         return AgentToolResult.withAudio({...response, ok: candidates.some(entry => isAbsent(entry.error))}, urls)
     }
 
-    export const create = (deps: AudioTools.Dependencies, runner: AgentScriptRunner): AgentTool => {
-        const prepared = AudioTools.prepare(deps)
-        const audition = AudioTools.create(deps, "audition")
+    export const create = (deps: RenderContext.Dependencies, runner: AgentScriptRunner): AgentTool => {
+        const prepared = RenderContext.prepare(deps)
+        const renderSwap = SwapRenderer.create(prepared)
         return {
             name: "compare_project_changes", resource: "project", description: Description, inputSchema: ComparisonRequest.Schema,
             execute: async (args, signal, _committed, progress) => {
@@ -141,9 +142,7 @@ export namespace CompareProjectChanges {
                 const parsed = tryCatch(() => ComparisonRequest.parse(args, source))
                 if (parsed.status === "failure") {return AgentToolResult.failure(AgentJson.errorMessage(parsed.error))}
                 const request = parsed.value
-                if (request.proposals.length === 0) {
-                    return audition.execute({bars: request.bars, swap: args.swap, hear: request.audio}, signal, undefined, progress)
-                }
+                if (request.kind === "swap") {return renderSwap(request, signal)}
                 const result = await Promises.tryCatch(compare(prepared, runner, source, request, signal, progress))
                 signal?.throwIfAborted()
                 return result.status === "resolved" ? result.value : AgentToolResult.failure(AgentJson.errorMessage(result.error))
