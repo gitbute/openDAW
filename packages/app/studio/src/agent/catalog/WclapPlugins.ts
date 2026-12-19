@@ -103,7 +103,7 @@ export namespace WclapPlugins {
             ...(offDefault.length > 0 ? {changed: offDefault.slice(0, MaxChanged)} : {}),
             ...(offDefault.length > MaxChanged ? {moreChanged: offDefault.length - MaxChanged} : {}),
             ...(named > 0 ? {
-                find: `get_studio_docs({device: id, search: "<name|module>"}) lists matching parameters with steps`,
+                find: "browse_library({controls:[id]}) lists controls or modules. Add module for exact paths and choices.",
                 usage: Usage
             } : {})
         }

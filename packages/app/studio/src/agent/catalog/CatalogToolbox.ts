@@ -53,12 +53,14 @@ export namespace CatalogToolbox {
         get cartridgeCount() {return TubularCartridges.loaded().map(entries => entries.length).unwrapOrUndefined()}
     })
 
+    const inspectParameters = async (url: string, clapId: string) =>
+        (await WclapInspection.describe(url, clapId)).filter(({flags}) => WclapParameterAdapters.isAutomatable(flags))
+
     // an instance of its own (the bundle stored as openDAW.add stores it), else what the open project's engine reported
     const describePlugin = async (service: StudioService, {wclap}: WclapSource): Promise<Option<PluginDescription>> => {
         const {clapId} = wclap.info
         const inspected = await Promises.tryCatch(CatalogSources.storeWclap(wclap).then(async url => {
-            const params = (await WclapInspection.describe(url, clapId))
-                .filter(({flags}) => WclapParameterAdapters.isAutomatable(flags))
+            const params = await inspectParameters(url, clapId)
             const parameters = WclapPlugins.describe(params, new Map(params.map(param => [param.id, param])))
             return {parameters, presets: await WclapInspection.presets(url, clapId)}
         }))
@@ -73,8 +75,12 @@ export namespace CatalogToolbox {
         describePlugin: source => describePlugin(service, source)
     }, CatalogKnowledge.Topics)
 
-    export const create = (service: StudioService): ReadonlyArray<AgentTool> => [
-        BrowseLibrary.create(sources(service)),
+    export const create = (service: StudioService): AgentTool => BrowseLibrary.create(sources(service), {
+        devices: CatalogKnowledge.devices(),
+        wclaps: CatalogSources.wclaps,
+        parameters: async ({wclap}) => inspectParameters(await CatalogSources.storeWclap(wclap), wclap.info.clapId)
+    })
+
+    export const legacyDocs = (service: StudioService): AgentTool =>
         GetStudioDocs.create(CatalogKnowledge.devices(), cards(service), CatalogKnowledge.reference(), overview)
-    ]
 }
