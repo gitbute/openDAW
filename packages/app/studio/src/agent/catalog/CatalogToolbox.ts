@@ -9,11 +9,10 @@ import {Promises} from "@opendaw/lib-runtime"
 import type {AgentTool} from "@/agent/AgentTool"
 import {TubularCartridges} from "../../../../../../crates/stock-devices/device-tubular/editor/TubularCartridges"
 import type {StudioService} from "@/service/StudioService"
-import {ApiReference} from "./ApiReference"
-import {DeviceCatalog} from "./DeviceCatalog"
 import {AssetSources, StockDevice, WclapSource} from "./AssetCatalog"
 import {CatalogDiscovery} from "./CatalogDiscovery"
-import {CatalogTools} from "./CatalogTools"
+import {BrowseLibrary} from "./BrowseLibrary"
+import {GetStudioDocs} from "./GetStudioDocs"
 import {CatalogCards, PluginDescription} from "./CatalogCards"
 import {WclapInspection} from "./WclapInspection"
 import {CatalogKnowledge} from "./CatalogKnowledge"
@@ -23,18 +22,18 @@ import {WclapPlugins} from "./WclapPlugins"
 
 export namespace CatalogToolbox {
 
-    const stock = (): ReadonlyArray<StockDevice> => devices().entries
+    const stock = (): ReadonlyArray<StockDevice> => CatalogKnowledge.devices().entries
         .filter(entry => entry.key !== "Wclap" && entry.key !== "WclapMidi")
         .map(entry => ({
             key: entry.key, role: entry.category, tags: CatalogSources.tagsOf(entry.key),
-            description: entry.summary.length > 0 ? entry.summary : devices().describe(entry)
+            description: entry.summary.length > 0 ? entry.summary : CatalogKnowledge.devices().describe(entry)
         }))
 
     const pluginCount = ({wclap}: WclapSource) => WclapInspection.presetCount(WclapStorage.urlOf(wclap.id), wclap.info.clapId)
     const discovery = CatalogDiscovery.create(stock, CatalogSources.publishedWclaps, reader => OpenPresetAPI.get().list(reader), pluginCount)
     export const {warmup, overview} = discovery
 
-    export const sources = (service: StudioService): AssetSources => ({
+    const sources = (service: StudioService): AssetSources => ({
         devices: stock, stockCount: discovery.stockCount, pluginCount,
         presets: reader => ScriptAssetHost.presetEntries(service, reader),
         samples: {
@@ -69,16 +68,13 @@ export namespace CatalogToolbox {
         return loaded.length > 0 ? Option.wrap({parameters: loaded}) : Option.None
     }
 
-    export const cards = (service: StudioService): CatalogCards => new CatalogCards({
+    const cards = (service: StudioService): CatalogCards => new CatalogCards({
         wclaps: CatalogSources.wclaps, scripts: CatalogSources.scripts, loadScript: CatalogSources.loadScript,
         describePlugin: source => describePlugin(service, source)
     }, CatalogKnowledge.Topics)
 
-    export const reference = (): ApiReference => CatalogKnowledge.reference()
-    export const devices = (): DeviceCatalog => CatalogKnowledge.devices()
-
     export const create = (service: StudioService): ReadonlyArray<AgentTool> => [
-        CatalogTools.browse(sources(service)),
-        CatalogTools.reference(devices(), cards(service), reference(), overview)
+        BrowseLibrary.create(sources(service)),
+        GetStudioDocs.create(CatalogKnowledge.devices(), cards(service), CatalogKnowledge.reference(), overview)
     ]
 }
