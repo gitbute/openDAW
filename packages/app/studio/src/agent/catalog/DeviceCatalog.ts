@@ -1,5 +1,8 @@
 import {Func, isDefined, Option} from "@opendaw/lib-std"
 import {ScriptDsp} from "@opendaw/studio-adapters"
+import type {JsonObject} from "@/agent/AgentTool"
+import {ScriptEntryPointDocs} from "@/ui/devices/script-entry-points"
+import {ScriptEntryPointSummary} from "./ScriptEntryPointSummary"
 import type {ScriptExample} from "./ScriptExamples"
 import {Declaration, DeclarationIndex, DeclarationMember, Declarations} from "./Declarations"
 import {DeviceCategory, DeviceProbe, ProbedField} from "./DeviceProbe"
@@ -58,6 +61,12 @@ const DeviceLimits: Readonly<Record<string, string>> = {
         + " so inter-sample peaks can exceed the ceiling. Bright, loud material can reach a true-peak level of +1 dBTP."
 }
 
+const Processors = new Map([
+    ["Apparat", ScriptEntryPointDocs.apparat],
+    ["Werkstatt", ScriptEntryPointDocs.werkstatt],
+    ["Spielwerk", ScriptEntryPointDocs.spielwerk]
+])
+
 const RedundantRange =/\s*\((?:-?[\d.]+|-inf)\s+to\s+(?:-?[\d.]+|inf)(?:,\s*default [^)]*)?\)/
 const RedundantDefault = /\s*\(default [^)(]*\)$/
 
@@ -76,6 +85,7 @@ export class DeviceCatalog {
     readonly #probe: DeviceProbe
     readonly #entries: ReadonlyArray<DeviceEntry>
     readonly #cards: Map<string, string>
+    readonly #controls: Map<string, JsonObject>
 
     constructor(index: DeclarationIndex, scripts: Readonly<Record<string, ScriptDeviceDocs>>, manual: ManualLoader) {
         this.#index = index
@@ -87,6 +97,7 @@ export class DeviceCatalog {
             summary: index.find(member.type).mapOr(declaration => Declarations.plainLinks(Declarations.summaryOf(declaration.doc)), "")
         })))
         this.#cards = new Map()
+        this.#controls = new Map()
     }
 
     get entries(): ReadonlyArray<DeviceEntry> {return this.#entries}
@@ -117,6 +128,40 @@ export class DeviceCatalog {
         const card = this.#render(entry)
         this.#cards.set(entry.key, card)
         return card
+    }
+
+    controls(entry: DeviceEntry): JsonObject {
+        const {key, category, interfaceName} = entry
+        const cached = this.#controls.get(key)
+        if (isDefined(cached)) {return cached}
+        if (key === "Wclap" || key === "WclapMidi") {throw new Error("Specify the plugin ID wclap:<clapId>")}
+        const device = this.#probe.create(category, key)
+        if (device.isEmpty()) {throw new Error(`Could not inspect '${key}'`)}
+        const fields = this.#probe.fields(device.unwrap("device"))
+        const processor = Processors.get(key)
+        const result: JsonObject = {
+            device: `stock:${key}`, category,
+            create: this.#creation(entry, fields.filter(field => field.kind === "float" || field.kind === "int")),
+            controls: fields.map(field => {
+                const member = this.#memberAt(interfaceName, field.path.replace(/\.\d+(?=\.|$)/g, ".N").split("."))
+                return {
+                    path: field.path, type: member.mapOr(value => this.#typeLabel(value), field.kind),
+                    default: field.value, range: field.range, unit: field.unit, writable: member.mapOr(value => !value.readonly, true),
+                    meaning: member.mapOr(value => this.#meaning(value, field), "")
+                }
+            }),
+            members: this.#otherMembers(interfaceName, fields),
+            ...(isDefined(DeviceLimits[key]) ? {limits: DeviceLimits[key]} : {}),
+            ...(isDefined(processor) ? {
+                processor: ScriptEntryPointSummary.of(processor),
+                contract: processor.methods.flatMap(method => method.parameters.flatMap(parameter =>
+                    [parameter, ...parameter.fields, ...parameter.elements].map(detail => `${detail.signature}: ${detail.documentation}`))),
+                runtime: "Plain JavaScript class Processor, no imports. Declare // @param Gain 0.5 above the class. " +
+                    "Use paramChanged(label,value) and device.parameter(label). Avoid allocations in process()."
+            } : {})
+        }
+        this.#controls.set(key, result)
+        return result
     }
 
     example(entry: DeviceEntry, name: string): Option<string> {
