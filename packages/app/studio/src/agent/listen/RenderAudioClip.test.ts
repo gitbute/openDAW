@@ -74,6 +74,8 @@ describe("render_audio_clip", () => {
         expect(tool.resource).toBe("project")
         expect(tool.inputSchema.type).toBe("object")
         expect(tool.description).toContain("24 kHz mono 16-bit WAV")
+        expect(tool.description).toContain('browse_library({kind:"sample",source:"user"})')
+        expect(tool.description).toContain("sample:<uuid>")
     })
 
     it("rejects malformed arguments before rendering", async () => {

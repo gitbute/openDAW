@@ -44,7 +44,9 @@ export namespace RenderAudioClip {
 
     export const description = "For clients with audio input, judge the hook, groove and transitions by ear. "
         + `Render up to ${MaxSeconds} s of the mix or selected stems. Bars are 1-based and inclusive. `
-        + "For a second loudness-matched clip, pass an imported sample:<uuid> as reference. No edits. "
+        + "For a second loudness-matched clip, import a sample into Studio and pass its sample:<uuid> from "
+        + 'browse_library({kind:"sample",source:"user"}) as reference. referenceAt starts the reference at an offset in seconds. '
+        + "Paths and URLs are unsupported. Use analyze_mix for stereo and full-band measurements. No edits. "
         + AudioClip.Hearing
 
     const labelList = (description: string): JsonObject => ({type: "array", items: {type: "string"}, description})
