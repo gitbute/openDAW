@@ -14,7 +14,7 @@ if (!isDefined(Reflect.get(globalThis, "AudioWorkletNode"))) {
 }
 
 // studio-core extends AudioWorkletNode at module load, so these are imported after the stub above
-const {AuditionSandbox} = await import("./AuditionSandbox")
+const {SoundSandbox} = await import("./SoundSandbox")
 const {MixVariations} = await import("./MixVariations")
 const {ProjectImpl} = await import("@opendaw/studio-scripting")
 
@@ -49,7 +49,7 @@ const plugins = (project: Project, name: string) => project.boxGraph.boxes()
 const boxesOf = <T>(source: Project, type: new (...args: never[]) => T): ReadonlyArray<T> =>
     source.boxGraph.boxes().filter((box): box is T & typeof box => box instanceof type)
 
-const sourceProject = (): Promise<Project> => AuditionSandbox.build(host, createEnv(), {
+const sourceProject = (): Promise<Project> => SoundSandbox.build(host, createEnv(), {
     sound: {device: "Vaporisateur", preset: undefined, code: undefined, params: [{path: "cutoff", value: 2000}]},
     effects: [{device: "Reverb", code: undefined, params: []}],
     notes: [{pitch: 36, position: 0, duration: 2, velocity: 1}, {pitch: 36, position: 4, duration: 2, velocity: 1}],
@@ -70,7 +70,7 @@ describe("MixVariations", () => {
         for (const position of [0, startPpqn, endPpqn]) {second.addRegion({position, duration: PPQN.Bar})}
         bass.addValueTrack(bass, "volume").addRegion({duration: endPpqn}).addEvent({position: startPpqn, value: 0.5})
         scripted.addInstrumentUnit("Nano", {label: "Lead"}).noteTracks[0].addRegion({position: startPpqn})
-        const source = await AuditionSandbox.materialize(createEnv(), scripted)
+        const source = await SoundSandbox.materialize(createEnv(), scripted)
         const before = new Uint8Array(source.toArrayBuffer())
         const notes = [{pitch: 44, position: 2.5, duration: 1, velocity: 0.75}]
         for (const device of [undefined, "Nano"]) {
@@ -102,7 +102,7 @@ describe("MixVariations", () => {
         second.label = "Bass"
         first.noteTracks[0].addRegion().addEvent({pitch: 36})
         second.noteTracks[0].addRegion().addEvent({pitch: 40})
-        const source = await AuditionSandbox.materialize(createEnv(), scripted)
+        const source = await SoundSandbox.materialize(createEnv(), scripted)
         const before = new Uint8Array(source.toArrayBuffer())
         const notes = [{pitch: 48, position: 0, duration: 1, velocity: 1}]
         const copy = await MixVariations.build(host, createEnv(), source, "Bass #2",
@@ -142,7 +142,7 @@ describe("MixVariations", () => {
     })
     it("swaps the unit's instrument in a copy, keeping its notes and effects, the source untouched", async () => {
         const source = await sourceProject()
-        const copy = await MixVariations.build(host, createEnv(), source, AuditionSandbox.UnitLabel,
+        const copy = await MixVariations.build(host, createEnv(), source, SoundSandbox.UnitLabel,
             {device: "Nano", preset: undefined, code: undefined, params: []})
         expect(plugins(copy, "NanoDeviceBox")).toHaveLength(1)
         expect(plugins(copy, "VaporisateurDeviceBox")).toHaveLength(0)
@@ -151,7 +151,7 @@ describe("MixVariations", () => {
         expect(plugins(source, "VaporisateurDeviceBox")).toHaveLength(1)
         expect(plugins(source, "NanoDeviceBox")).toHaveLength(0)
     })
-    it("auditions sample and community catalogue ids on the same existing part", async () => {
+    it("previews sample and community catalogue ids on the same existing part", async () => {
         const source = await sourceProject()
         const uuid = UUID.toString(UUID.generate())
         const library: ScriptHostProtocol = {
@@ -160,7 +160,7 @@ describe("MixVariations", () => {
             fetchAddition: async () => ({type: "script", device: "Apparat", name: "Voice", code: "class Processor { process() {} }"})
         }
         for (const [device, box] of [[`sample:${uuid}`, "NanoDeviceBox"], ["community:voice", "ApparatDeviceBox"]]) {
-            const copy = await MixVariations.build(library, createEnv(), source, AuditionSandbox.UnitLabel,
+            const copy = await MixVariations.build(library, createEnv(), source, SoundSandbox.UnitLabel,
                 {device, preset: undefined, code: undefined, params: []})
             expect(copy.boxGraph.boxes().some(entry => entry.name === box)).toBe(true)
             expect(boxesOf(copy, NoteEventBox)).toHaveLength(2)
@@ -172,13 +172,13 @@ describe("MixVariations", () => {
     })
     it("changes parameters of the current instrument and refuses unknown units and instruments", async () => {
         const source = await sourceProject()
-        const copy = await MixVariations.build(host, createEnv(), source, AuditionSandbox.UnitLabel,
+        const copy = await MixVariations.build(host, createEnv(), source, SoundSandbox.UnitLabel,
             {device: undefined, preset: undefined, code: undefined, params: [{path: "cutoff", value: 500}]})
         expect(asInstanceOf(PluginBoxes.fieldAt(plugins(copy, "VaporisateurDeviceBox")[0], "cutoff"), Float32Field).getValue()).toBe(500)
         expect(asInstanceOf(PluginBoxes.fieldAt(plugins(source, "VaporisateurDeviceBox")[0], "cutoff"), Float32Field).getValue()).toBe(2000)
         await expect(MixVariations.build(host, createEnv(), source, "Kick", {device: "Nano", preset: undefined, code: undefined, params: []}))
             .rejects.toThrow(/no instrument unit/)
-        await expect(MixVariations.build(host, createEnv(), source, AuditionSandbox.UnitLabel, {device: "Moog", preset: undefined, code: undefined, params: []}))
+        await expect(MixVariations.build(host, createEnv(), source, SoundSandbox.UnitLabel, {device: "Moog", preset: undefined, code: undefined, params: []}))
             .rejects.toThrow(/Unknown instrument/)
     })
     it("scales one unit's stem and its share of the mix", () => {

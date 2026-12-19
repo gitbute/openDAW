@@ -10,7 +10,7 @@ import type {ScriptHostProtocol} from "@opendaw/studio-scripting"
 import type {Project, ProjectEnv} from "@opendaw/studio-core"
 import type {AgentRenderEngine} from "@/agent/listen/AgentRenderer"
 import type {ListenView} from "@/agent/listen/ListenViews"
-import {AuditionSpec} from "./AuditionSpec"
+import {SoundPreviewSpec} from "./SoundPreviewSpec"
 
 // The real offline engine needs a Worker + wasm (browser only): these tests inject a fake engine that derives its
 // output from the sandbox project it receives, so they check the sandbox, the variations, the analysis and errors.
@@ -75,8 +75,7 @@ const fakeEngine = (captured: Array<Captured>): AgentRenderEngine =>
     }
 
 // studio-core extends AudioWorkletNode at module load, so the tool is imported after the stub above
-const {AudioTools} = await import("@/agent/listen/AudioTools")
-const createAuditionTool = (deps: Parameters<typeof AudioTools.create>[0]) => AudioTools.create(deps, "audition")
+const {LegacyAudition} = await import("@/agent/listen/LegacyAudition")
 const {SoundSource} = await import("./SoundSource")
 const {PreviewSounds} = await import("./PreviewSounds")
 const {WclapInspection} = await import("@/agent/catalog/WclapInspection")
@@ -105,22 +104,22 @@ const createTool = (captured: Array<Captured>, renderView?: (title: string) => P
                     engine: AgentRenderEngine = fakeEngine(captured)) => {
     const views: ReadonlyArray<ListenView> = isDefined(renderView)
         ? [{key: "spectrogram", summary: "test", render: ({title}) => renderView(title ?? "")}] : []
-    return createAuditionTool({
+    return LegacyAudition.create({
         project: () => {throw new Error("no project in sound tests")}, analyze: () => ({}),
         supportsImages: () => supportsImages, sandbox: {host, env: createEnv, engine}, ...(views.length > 0 ? {views} : {})
     })
 }
 
-describe("audition schema and arguments", () => {
+describe("sound preview schema and arguments", () => {
     it("fills defaults: the base sound alone, 2 bars of quarters at 120 bpm", () => {
-        const parsed = AuditionSpec.parseArguments({sound: {device: "Nano"}}).result()
+        const parsed = SoundPreviewSpec.parseArguments({sound: {device: "Nano"}}).result()
         expect(parsed.variations).toEqual([{label: "base", sound: {device: "Nano", preset: undefined, code: undefined, params: []}, effects: []}])
         expect([parsed.bpm, parsed.bars, parsed.pattern]).toEqual([120, 2, "quarters"])
         expect(parsed.notes.map(note => note.position)).toEqual([0, 4, 8, 12, 16, 20, 24, 28])
         expect(parsed.notes.every(note => note.pitch === 48)).toBe(true)
     })
     it("merges variation params over the base, replaces code and restarts on another device", () => {
-        const parsed = AuditionSpec.parseArguments({
+        const parsed = SoundPreviewSpec.parseArguments({
             sound: {device: "Apparat", code: "A", params: [{path: "gain", value: 0.5}, {path: "drive", value: 2}]},
             variations: [
                 {label: "hot", params: [{path: "drive", value: 8}]},
@@ -135,33 +134,33 @@ describe("audition schema and arguments", () => {
         expect(vapo.sound).toEqual({device: "Vaporisateur", preset: undefined, code: undefined, params: [{path: "cutoff", value: 900}]})
     })
     it("converts notes in 16th steps and builds the patterns inside the rendered bars", () => {
-        const parsed = AuditionSpec.parseArguments({sound: {device: "Nano"}, soundBars: 1, notes: [{pitch: 36, position: 2.5, duration: 1}]}).result()
+        const parsed = SoundPreviewSpec.parseArguments({sound: {device: "Nano"}, soundBars: 1, notes: [{pitch: 36, position: 2.5, duration: 1}]}).result()
         expect(parsed.notes).toEqual([{pitch: 36, position: 2.5, duration: 1, velocity: 0.8}])
         expect(parsed.pattern).toBeUndefined()
-        const sustain = AuditionSpec.patternNotes("sustain", 36, 2)
+        const sustain = SoundPreviewSpec.patternNotes("sustain", 36, 2)
         expect(sustain).toEqual([{pitch: 36, position: 0, duration: 24, velocity: 0.8}])
-        expect(AuditionSpec.patternNotes("16ths", 36, 2)).toHaveLength(32)
-        expect(AuditionSpec.patternNotes("chords", 36, 2).filter(note => note.position === 16).map(note => note.pitch)).toEqual([48, 51, 55, 58])
-        AuditionSpec.Patterns.forEach(pattern => AuditionSpec.patternNotes(pattern, 60, 4)
+        expect(SoundPreviewSpec.patternNotes("16ths", 36, 2)).toHaveLength(32)
+        expect(SoundPreviewSpec.patternNotes("chords", 36, 2).filter(note => note.position === 16).map(note => note.pitch)).toEqual([48, 51, 55, 58])
+        SoundPreviewSpec.Patterns.forEach(pattern => SoundPreviewSpec.patternNotes(pattern, 60, 4)
             .forEach(note => expect(note.position + note.duration, pattern).toBeLessThanOrEqual(64)))
     })
     it("reads notes written in PPQN as PPQN when they do not fit the 16th steps", () => {
-        const parsed = AuditionSpec.parseArguments({sound: {device: "Nano"}, soundBars: 1,
+        const parsed = SoundPreviewSpec.parseArguments({sound: {device: "Nano"}, soundBars: 1,
             notes: [{pitch: 36, position: 0, duration: 240}, {pitch: 36, position: 960, duration: 480}]}).result()
         expect(parsed.notes.map(note => [note.position, note.duration])).toEqual([[0, 1], [4, 2]])
-        const steps = AuditionSpec.parseArguments({sound: {device: "Nano"}, soundBars: 1, notes: [{pitch: 36, position: 3, duration: 1}]}).result()
+        const steps = SoundPreviewSpec.parseArguments({sound: {device: "Nano"}, soundBars: 1, notes: [{pitch: 36, position: 3, duration: 1}]}).result()
         expect(steps.notes[0].position).toBe(3)
     })
     it("reads MIDI velocities and points out PPQN positions", () => {
-        const parsed = AuditionSpec.parseArguments({sound: {device: "Nano"}, notes: [{pitch: 36, position: 0, duration: 1, velocity: 100}]}).result()
+        const parsed = SoundPreviewSpec.parseArguments({sound: {device: "Nano"}, notes: [{pitch: 36, position: 0, duration: 1, velocity: 100}]}).result()
         expect(parsed.notes[0].velocity).toBeCloseTo(100 / 127, 6)
-        expect(AuditionSpec.parseArguments({sound: {device: "Nano"}, notes: [{pitch: 36, position: 240, duration: 1}]}).failureReason())
+        expect(SoundPreviewSpec.parseArguments({sound: {device: "Nano"}, notes: [{pitch: 36, position: 240, duration: 1}]}).failureReason())
             .toMatch(/looks like PPQN/)
-        expect(AuditionSpec.parseArguments({sound: {device: "Nano"}, soundBars: 1, notes: [{pitch: 36, position: 7200, duration: 240}]}).failureReason())
+        expect(SoundPreviewSpec.parseArguments({sound: {device: "Nano"}, soundBars: 1, notes: [{pitch: 36, position: 7200, duration: 240}]}).failureReason())
             .toMatch(/looks like PPQN/)
     })
     it("rejects invalid requests with a helpful message", () => {
-        const failure = (args: JsonObject): string => AuditionSpec.parseArguments(args).failureReason()
+        const failure = (args: JsonObject): string => SoundPreviewSpec.parseArguments(args).failureReason()
         expect(failure({})).toMatch(/'sound' is required/)
         expect(failure({sound: {}})).toMatch(/neither a 'device' nor a 'preset'/)
         expect(failure({sound: {device: "Tape"}})).toMatch(/cannot play a sound/)
@@ -177,7 +176,7 @@ describe("audition schema and arguments", () => {
             .toMatch(/at most 4/)
         expect(failure({sound: {device: "Nano", params: [{path: "release", value: {}}]}})).toMatch(/number, boolean, string or null/)
         expect(failure({sound: {device: "Nano", params: [{path: "release"}]}})).toMatch(/number, boolean, string or null/)
-        expect(AuditionSpec.parseArguments({sound: {device: "Vaporisateur", params: [{path: "noise.volume", value: null}]}})
+        expect(SoundPreviewSpec.parseArguments({sound: {device: "Vaporisateur", params: [{path: "noise.volume", value: null}]}})
             .result().variations[0].sound.params).toEqual([{path: "noise.volume", value: -Infinity}])
     })
 })
@@ -210,7 +209,7 @@ describe("sound notes and focus", () => {
     })
 })
 
-describe("audition rendering", () => {
+describe("sound preview rendering", () => {
     it("renders each variation in its own sandbox and reports loudness matched to the quietest", async () => {
         const captured: Array<Captured> = []
         const result = await createTool(captured).execute({
@@ -249,7 +248,7 @@ describe("audition rendering", () => {
         expect(notes).toContain("variations 'short' and 'long' rendered the same audio")
         expect(notes).not.toContain("'short' and 'same' rendered")
     })
-    it("auditions a library sample on a Nano without a unit in the project", async () => {
+    it("previews a library sample on a Nano without a unit in the project", async () => {
         const uuid = UUID.toString(UUID.generate())
         const sample = {uuid, name: "Dusty Kick", duration: 0.5, bpm: 0, sample_rate: 44100}
         const captured: Array<Captured> = []
@@ -262,7 +261,7 @@ describe("audition rendering", () => {
             return fakeEngine(captured)(source, ...rest)
         }
         const listSamples = vi.fn(async () => [sample])
-        const tool = createAuditionTool({
+        const tool = LegacyAudition.create({
             project: () => {throw new Error("no project in sound tests")}, analyze: () => ({}), supportsImages: () => false,
             sandbox: {host: {...host, listSamples}, env: createEnv, engine}
         })
@@ -275,7 +274,7 @@ describe("audition rendering", () => {
         const unknown = await tool.execute({sound: {device: "sample:nope"}})
         expect(unknown.ok).toBe(false)
         expect(String(variationsOf(unknown)[0].error)).toMatch(/Unknown sample 'sample:nope'/)
-        expect(AuditionSpec.parseArguments({sound: {device: `sample:${uuid}`, preset: "x"}}).failureReason()).toMatch(/takes no 'preset'/)
+        expect(SoundPreviewSpec.parseArguments({sound: {device: `sample:${uuid}`, preset: "x"}}).failureReason()).toMatch(/takes no 'preset'/)
     })
     it("reports an Apparat that does not compile without rendering it and one that throws at runtime", async () => {
         const captured: Array<Captured> = []
@@ -364,8 +363,8 @@ describe("audition rendering", () => {
         expect(variationsOf(result)[0].sound).toBeUndefined()
         const detailed = await tool.execute({variations, hear: true, soundBars: 1, detail: "full"})
         expect(variationsOf(detailed)[0].sound).toBeDefined()
-        expect(AuditionSpec.parseArguments({variations: [{label: "blank"}]}).isFailure()).toBe(true)
-        expect(AuditionSpec.parseArguments({variations: [{label: "no", device: "stock:Tape"}]}).isFailure()).toBe(true)
+        expect(SoundPreviewSpec.parseArguments({variations: [{label: "blank"}]}).isFailure()).toBe(true)
+        expect(SoundPreviewSpec.parseArguments({variations: [{label: "no", device: "stock:Tape"}]}).isFailure()).toBe(true)
     })
     it("prevents overlapping offline workers and preserves clip order", async () => {
         let running = 0
@@ -473,7 +472,7 @@ describe("preview_sounds", () => {
     })
 })
 
-describe("audition hints", () => {
+describe("sound preview hints", () => {
     const loudness = (integratedLufs: number) => ({integratedLufs}) as unknown as Parameters<typeof SoundSource.hintsOf>[2]
     const notes = [{pitch: 48, position: 0, duration: 4, velocity: 1}]
     it("says when a preset plays octaves away from the notes or very quietly", () => {

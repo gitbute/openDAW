@@ -4,7 +4,7 @@ import {CatalogPage} from "@/agent/catalog/CatalogPage"
 import {WclapInspection} from "@/agent/catalog/WclapInspection"
 import {RenderDeadline} from "@/agent/listen/RenderDeadline"
 import {AgentJson, JsonObject} from "@/agent/AgentTool"
-import type {AuditionRequest} from "./AuditionSpec"
+import type {SoundPreviewRequest} from "./SoundPreviewSpec"
 
 export namespace PreviewBank {
     export const MaxCount = 6
@@ -45,7 +45,7 @@ export namespace PreviewBank {
     }
 
     export const load = async (host: ScriptHostProtocol, {bank, count = MaxCount, cursor}: JsonObject,
-                               request: AuditionRequest, signal?: AbortSignal) => {
+                               request: SoundPreviewRequest, signal?: AbortSignal) => {
         if (!AgentJson.isJsonObject(bank) || Object.keys(bank).some(key => key !== "device" && key !== "folder")) {
             return panic("'bank' takes {device, folder?}")
         }

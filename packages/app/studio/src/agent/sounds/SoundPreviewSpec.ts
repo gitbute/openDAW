@@ -14,24 +14,24 @@ export type SoundSpec = {
 
 export type EffectSpec = { readonly device: string, readonly code: Optional<string>, readonly params: ReadonlyArray<ParamSetting> }
 
-export type AuditionNote = { readonly pitch: int, readonly position: number, readonly duration: number, readonly velocity: number }
+export type PhraseNote = { readonly pitch: int, readonly position: number, readonly duration: number, readonly velocity: number }
 
-export type AuditionPattern = "sustain" | "quarters" | "8ths" | "16ths" | "offbeats" | "chord-stabs" | "chords" | "arp"
+export type PhrasePattern = "sustain" | "quarters" | "8ths" | "16ths" | "offbeats" | "chord-stabs" | "chords" | "arp"
 
-export type AuditionVariation = {
+export type SoundVariation = {
     readonly label: string, readonly sound: SoundSpec, readonly effects: ReadonlyArray<EffectSpec>
 }
 
-export type AuditionRequest = {
+export type SoundPreviewRequest = {
     readonly effects: ReadonlyArray<EffectSpec>
-    readonly notes: ReadonlyArray<AuditionNote>
-    readonly pattern: Optional<AuditionPattern>
+    readonly notes: ReadonlyArray<PhraseNote>
+    readonly pattern: Optional<PhrasePattern>
     readonly bpm: number
     readonly bars: int
-    readonly variations: ReadonlyArray<AuditionVariation>
+    readonly variations: ReadonlyArray<SoundVariation>
 }
 
-export namespace AuditionSpec {
+export namespace SoundPreviewSpec {
     export const MaxVariations = 4
     export const MaxBars = 4
     export const MaxEffects = 8
@@ -40,8 +40,8 @@ export namespace AuditionSpec {
     export const DefaultBpm = 120
     export const DefaultBars = 2
     export const DefaultRoot = 48
-    export const DefaultPattern: AuditionPattern = "quarters"
-    export const Patterns: ReadonlyArray<AuditionPattern> = ["sustain", "quarters", "8ths", "16ths", "offbeats", "chord-stabs", "chords", "arp"]
+    export const DefaultPattern: PhrasePattern = "quarters"
+    export const Patterns: ReadonlyArray<PhrasePattern> = ["sustain", "quarters", "8ths", "16ths", "offbeats", "chord-stabs", "chords", "arp"]
     export const UnsupportedInstruments: ReadonlyArray<string> = ["Tape", "MIDIOutput"]
 
     const ParamsRules = "'path' is a property path exactly as reference lists it (e.g. 'cutoff', 'lfo.rate', 'oscillators.1.volume'); for Apparat/Werkstatt it is a '// @param' label and 'value' is in the param's own unit; for a WebCLAP it is a parameter path, label or id (reference wclap:<clapId>) and a string 'value' is read by the plugin ('-12 dB', 'Saw')."
@@ -207,7 +207,7 @@ export namespace AuditionSpec {
 
     const isArray = (value: Optional<JsonValue>): value is ReadonlyArray<JsonValue> => Array.isArray(value)
 
-    const isPattern = (value: JsonValue): value is AuditionPattern => Patterns.some(pattern => pattern === value)
+    const isPattern = (value: JsonValue): value is PhrasePattern => Patterns.some(pattern => pattern === value)
 
     export const isSample = (device: Optional<string>): device is `sample:${string}` => isDefined(device) && device.startsWith("sample:")
 
@@ -277,19 +277,19 @@ export namespace AuditionSpec {
     ]
 
     // two variations that set the same sound and chain render the same audio
-    export const identicalPairs = (variations: ReadonlyArray<AuditionVariation>): ReadonlyArray<[string, string]> => {
-        const keyOf = ({sound, effects}: AuditionVariation): string => JSON.stringify({sound, effects})
+    export const identicalPairs = (variations: ReadonlyArray<SoundVariation>): ReadonlyArray<[string, string]> => {
+        const keyOf = ({sound, effects}: SoundVariation): string => JSON.stringify({sound, effects})
         return variations.flatMap((variation, index) => variations.slice(index + 1)
             .filter(other => keyOf(other) === keyOf(variation))
             .map((other): [string, string] => [variation.label, other.label]))
     }
 
     const parseVariations = (value: Optional<JsonValue>, base: SoundSpec,
-                             effects: ReadonlyArray<EffectSpec>): Attempt<ReadonlyArray<AuditionVariation>, string> => {
+                             effects: ReadonlyArray<EffectSpec>): Attempt<ReadonlyArray<SoundVariation>, string> => {
         if (!isDefined(value)) {return Attempts.ok([{label: "base", sound: base, effects}])}
         if (!isArray(value) || value.length === 0) {return Attempts.err("'variations' must be a non-empty list")}
-        if (value.length > MaxVariations) {return Attempts.err(`${value.length} variations; audition renders at most ${MaxVariations} per call`)}
-        const variations: Array<AuditionVariation> = []
+        if (value.length > MaxVariations) {return Attempts.err(`${value.length} variations; sound previews render at most ${MaxVariations} per call`)}
+        const variations: Array<SoundVariation> = []
         for (const [index, entry] of value.entries()) {
             if (!isObject(entry)) {return Attempts.err(`'variations[${index}]' must be an object`)}
             if (isDefined(entry.notes)) {return Attempts.err("'notes' is shared at the top level by all isolated variations (16th steps)")}
@@ -322,10 +322,10 @@ export namespace AuditionSpec {
         return Attempts.ok(effects)
     }
 
-    export const parseNotes = (value: JsonValue): Attempt<ReadonlyArray<AuditionNote>, string> => {
+    export const parseNotes = (value: JsonValue): Attempt<ReadonlyArray<PhraseNote>, string> => {
         if (!isArray(value) || value.length === 0) {return Attempts.err("'notes' must be a non-empty list of {pitch, position, duration, velocity?}")}
         if (value.length > MaxNotes) {return Attempts.err(`${value.length} notes; at most ${MaxNotes}`)}
-        const notes: Array<AuditionNote> = []
+        const notes: Array<PhraseNote> = []
         for (const [index, entry] of value.entries()) {
             if (!isObject(entry)) {return Attempts.err(`'notes[${index}]' must be an object`)}
             const {pitch, position, duration, velocity} = entry
@@ -351,11 +351,11 @@ export namespace AuditionSpec {
     const MinorSeventh: ReadonlyArray<int> = [0, 3, 7, 10]
     const ArpSteps: ReadonlyArray<int> = [0, 3, 7, 12, 15, 12, 7, 3]
 
-    const repeat = (bars: int, perBar: int, create: (step: int, index: int) => ReadonlyArray<AuditionNote>): ReadonlyArray<AuditionNote> =>
+    const repeat = (bars: int, perBar: int, create: (step: int, index: int) => ReadonlyArray<PhraseNote>): ReadonlyArray<PhraseNote> =>
         Array.from({length: bars * perBar}, (_value, index) => create(index * (16 / perBar), index)).flat()
 
-    export const patternNotes = (pattern: AuditionPattern, root: int, bars: int): ReadonlyArray<AuditionNote> => {
-        const note = (pitch: int, position: number, duration: number, velocity: number = 0.8): AuditionNote =>
+    export const patternNotes = (pattern: PhrasePattern, root: int, bars: int): ReadonlyArray<PhraseNote> => {
+        const note = (pitch: int, position: number, duration: number, velocity: number = 0.8): PhraseNote =>
             ({pitch: Math.max(0, Math.min(127, pitch)), position, duration, velocity})
         switch (pattern) {
             case "sustain":
@@ -380,7 +380,7 @@ export namespace AuditionSpec {
     export const StepPpqn = 240
 
     /** Notes written in PPQN (as edit positions are) do not fit the rendered 16th steps; read them as PPQN then. */
-    export const fromPpqnIfNeeded = (notes: ReadonlyArray<AuditionNote>, barSteps: number): ReadonlyArray<AuditionNote> => {
+    export const fromPpqnIfNeeded = (notes: ReadonlyArray<PhraseNote>, barSteps: number): ReadonlyArray<PhraseNote> => {
         const outOfRange = notes.some(note => note.position >= barSteps)
         const ppqnLike = notes.every(note => note.position % 15 === 0 && note.duration % 15 === 0)
         const fits = notes.every(note => note.position / StepPpqn < barSteps)
@@ -397,7 +397,7 @@ export namespace AuditionSpec {
         return Attempts.ok(value)
     }
 
-    export const parseArguments = (args: JsonObject): Attempt<AuditionRequest, string> => {
+    export const parseArguments = (args: JsonObject): Attempt<SoundPreviewRequest, string> => {
         const {sound: soundValue, effects: effectsValue, notes: notesValue, pattern: patternValue, root: rootValue,
             bpm: bpmValue, soundBars: barsValue, variations: variationsValue} = args
         const defaults = !isDefined(soundValue) && isDefined(variationsValue) ? {} : soundValue
@@ -421,7 +421,7 @@ export namespace AuditionSpec {
         if (root.isFailure()) {return Attempts.err(root.failureReason())}
         if (isDefined(notesValue) && isDefined(patternValue)) {return Attempts.err("Pass either 'notes' or 'pattern', not both")}
         if (isDefined(patternValue) && !isPattern(patternValue)) {return Attempts.err(`'pattern' must be one of ${Patterns.join(", ")}`)}
-        const pattern: Optional<AuditionPattern> = isDefined(notesValue) ? undefined
+        const pattern: Optional<PhrasePattern> = isDefined(notesValue) ? undefined
             : isDefined(patternValue) && isPattern(patternValue) ? patternValue : DefaultPattern
         const parsedNotes = isDefined(pattern) ? Attempts.ok(patternNotes(pattern, root.result(), bars.result())) : parseNotes(notesValue ?? null)
         if (parsedNotes.isFailure()) {return Attempts.err(parsedNotes.failureReason())}

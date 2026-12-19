@@ -4,19 +4,19 @@ import {ProjectSkeleton, ScriptCompiler} from "@opendaw/studio-adapters"
 import {ApparatDeviceBox, WerkstattDeviceBox} from "@opendaw/studio-boxes"
 import {ApiImpl, InstrumentAudioUnit, ProjectImpl, ScriptHostProtocol, SoundParameters} from "@opendaw/studio-scripting"
 import {PluginLoader, Project, ProjectEnv} from "@opendaw/studio-core"
-import {AuditionNote, EffectSpec, SoundSpec} from "./AuditionSpec"
+import {PhraseNote, EffectSpec, SoundSpec} from "./SoundPreviewSpec"
 
 export type SandboxSpec = {
     readonly sound: SoundSpec
     readonly effects: ReadonlyArray<EffectSpec>
-    readonly notes: ReadonlyArray<AuditionNote>
+    readonly notes: ReadonlyArray<PhraseNote>
     readonly bpm: number
     readonly bars: int
 }
 
 type ScriptKind = { readonly tag: "apparat" | "werkstatt", readonly code: string }
 
-export namespace AuditionSandbox {
+export namespace SoundSandbox {
     export const UnitLabel = "Sound"
 
     export const describeError = (error: unknown): string => error instanceof Error ? error.message : String(error)
@@ -40,7 +40,7 @@ export namespace AuditionSandbox {
         SoundParameters.applyParams(effect, params, subject, warnings)
     }
 
-    export const noteEvent = ({pitch, position, duration, velocity}: AuditionNote) => ({
+    export const noteEvent = ({pitch, position, duration, velocity}: PhraseNote) => ({
         pitch, velocity,
         position: Math.round(position * PPQN.SemiQuaver),
         duration: Math.max(1, Math.round(duration * PPQN.SemiQuaver))
@@ -48,7 +48,7 @@ export namespace AuditionSandbox {
 
     export const build = async (host: ScriptHostProtocol, env: ProjectEnv, {sound, effects, notes, bpm, bars}: SandboxSpec,
                                 warnings?: Array<string>): Promise<Project> => {
-        const scripted = new ProjectImpl(host, ProjectSkeleton.empty({createDefaultUser: true, createOutputMaximizer: false}), "Audition")
+        const scripted = new ProjectImpl(host, ProjectSkeleton.empty({createDefaultUser: true, createOutputMaximizer: false}), "Sound preview")
         scripted.bpm = bpm
         const unit = await new ApiImpl(host).addSound(scripted, sound, {label: UnitLabel, warnings})
         for (const [index, effect] of effects.entries()) {await addEffect(host, unit, effect, index, warnings)}

@@ -1,17 +1,17 @@
 import {isAbsent, isDefined, isNull, panic} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
 import {AgentJson, AgentTool, AgentToolResult, JsonObject, JsonValue, ToolProgress} from "@/agent/AgentTool"
-import {AudioTools} from "@/agent/listen/AudioTools"
+import {RenderContext} from "@/agent/listen/RenderContext"
 import {AudioClip} from "@/agent/listen/AudioClip"
-import {ListenTool} from "@/agent/listen/ListenTool"
+import {ListenRequest} from "@/agent/listen/ListenRequest"
 import {ListenFocus} from "@/agent/listen/ListenFocus"
-import {AuditionSpec} from "./AuditionSpec"
+import {SoundPreviewSpec} from "./SoundPreviewSpec"
 import {PreviewBank} from "./PreviewBank"
 import {SoundSource} from "./SoundSource"
 
 export namespace PreviewSounds {
     const Notes: JsonObject = {
-        type: "array", minItems: 1, maxItems: AuditionSpec.MaxNotes,
+        type: "array", minItems: 1, maxItems: SoundPreviewSpec.MaxNotes,
         description: "Instead of pattern. Fractional sixteenth steps from 0, 16 per 4/4 bar. Velocity 0..1 or MIDI above 1.",
         items: {
             type: "object", additionalProperties: false, required: ["pitch", "startStep", "lengthSteps"],
@@ -24,7 +24,7 @@ export namespace PreviewSounds {
 
     const notesOf = (value: JsonValue, bars: JsonValue): JsonValue => {
         if (!Array.isArray(value)) {return panic("'notes' must be an array")}
-        const end = (typeof bars === "number" ? bars : AuditionSpec.DefaultBars) * 16
+        const end = (typeof bars === "number" ? bars : SoundPreviewSpec.DefaultBars) * 16
         return value.map((entry: JsonValue, index) => {
             if (!AgentJson.isJsonObject(entry) || Object.keys(entry).some(key => !["pitch", "velocity", "startStep", "lengthSteps"].includes(key))) {
                 return panic(`notes[${index}] takes {pitch, startStep, lengthSteps, velocity?} in sixteenth steps`)
@@ -60,15 +60,15 @@ export namespace PreviewSounds {
         })}
     }
 
-    export const create = (deps: AudioTools.Dependencies): AgentTool => {
-        const {sandbox, supportsImages, views, viewsOf} = AudioTools.prepare(deps)
+    export const create = (deps: RenderContext.Dependencies): AgentTool => {
+        const {sandbox, supportsImages, views, viewsOf} = RenderContext.prepare(deps)
         const keys = views.map(({key}) => key)
         const properties: JsonObject = {
-            ...AuditionSpec.ListenProperties, ...PreviewBank.Properties, notes: Notes,
+            ...SoundPreviewSpec.ListenProperties, ...PreviewBank.Properties, notes: Notes,
             sounds: {
-                type: "array", minItems: 1, maxItems: AuditionSpec.MaxVariations,
+                type: "array", minItems: 1, maxItems: SoundPreviewSpec.MaxVariations,
                 description: "Up to four sounds in playback order, including returned candidate sounds and custom designs.",
-                items: AuditionSpec.ListenProperties.sound
+                items: SoundPreviewSpec.ListenProperties.sound
             },
             focus: {...ListenFocus.Schema, description: "Zoom descriptors, views and playback into {from, to} seconds or {note} from 1."},
             views: {type: "array", items: {type: "string", enum: keys}, maxItems: keys.length},
@@ -83,7 +83,7 @@ export namespace PreviewSounds {
             const empty = Object.keys(args).find(key => isNull(args[key]))
             if (isDefined(empty)) {return AgentToolResult.failure(`Omit '${empty}' instead of passing null`)}
             if (Object.hasOwn(args, "audio") && typeof args.audio !== "boolean") {return AgentToolResult.failure("'audio' must be true or false")}
-            const parsed = ListenTool.parseArguments({
+            const parsed = ListenRequest.parseArguments({
                 ...args, ...sourceOf(args), ...(isDefined(args.notes) ? {notes: notesOf(args.notes, args.soundBars)} : {})
             }, keys)
             if (parsed.isFailure()) {return AgentToolResult.failure(parsed.failureReason())}
@@ -92,8 +92,8 @@ export namespace PreviewSounds {
             const {request, host, preview} = isDefined(args.bank)
                 ? await PreviewBank.load(sandbox.host, args, source.request, signal)
                 : {request: source.request, host: sandbox.host, preview: {}}
-            if (request.variations.length * requested.length > ListenTool.MaxSoundImages) {
-                return AgentToolResult.failure(`At most ${ListenTool.MaxSoundImages} images per call. Request fewer views or sounds.`)
+            if (request.variations.length * requested.length > ListenRequest.MaxSoundImages) {
+                return AgentToolResult.failure(`At most ${ListenRequest.MaxSoundImages} images per call. Request fewer views or sounds.`)
             }
             progress?.("render")
             const result = await SoundSource.listen({...sandbox, host, signal}, request, {
