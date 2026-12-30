@@ -57,7 +57,7 @@ export namespace AgentScriptStudio {
                 return result
             },
             target: () => service.optProject,
-        routing: () => InspectRouting.summary(service.optProject.unwrap("optProject")),
+            routing: () => InspectRouting.summary(service.optProject.unwrap("optProject")),
             context: () => ({
                 catalogue: PluginCatalogue.json(), added: PluginCatalogue.addedJson(), plugins: StudioScriptHost.stockScripts(),
                 sampleRate: service.audioContext.sampleRate,

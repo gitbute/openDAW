@@ -1,8 +1,7 @@
 import {Exec, Provider, UUID} from "@opendaw/lib-std"
 import type {AgentTool} from "@/agent/AgentTool"
 import {type Project, SampleStorage} from "@opendaw/studio-core"
-import type {StudioService} from "@/service/StudioService"
-import {agentInstructions} from "@/agent/AgentInstructions"
+import {BrowseLibrary} from "@/agent/catalog/BrowseLibrary"
 import {BarClock, InspectProject, PianoRollRenderer} from "@/agent/inspect"
 import {AnalyzeMix} from "@/agent/listen/AnalyzeMix"
 import {PreviewSounds} from "@/agent/sounds/PreviewSounds"
@@ -12,12 +11,10 @@ import {RenderAudioClip} from "@/agent/listen/RenderAudioClip"
 import {renderPianoRollPng} from "@/agent/listen/PianoRollView"
 import {ListenAnalysis} from "@/agent/analysis/ListenAnalysis"
 import type {ReferenceAudio} from "@/agent/analysis/ReferenceCompare"
-import {CatalogToolbox} from "@/agent/catalog/CatalogToolbox"
-import {AgentScriptStudio} from "@/agent/script/AgentScriptStudio"
-import {PluginScriptLoader} from "@opendaw/studio-scripting"
+import type {CatalogToolbox} from "@/agent/catalog/CatalogToolbox"
+import type {AgentScriptRunner} from "@/agent/script/AgentScriptRunner"
 import {EditProject} from "@/agent/script/EditProject"
-import {TestEffect} from "@/agent/probe/TestEffect"
-import {StudioScriptHost} from "@/script/StudioScriptHost"
+import {TestEffect, type TestEffectDeps} from "@/agent/probe/TestEffect"
 
 export namespace AgentToolboxes {
     export type Toolbox = {
@@ -25,12 +22,6 @@ export namespace AgentToolboxes {
         readonly legacyDocs: Provider<AgentTool>
         readonly legacyAudition: Provider<AgentTool>
         readonly invalidateCandidates: Exec
-    }
-
-    export const developerInstructions = async (): Promise<string> => {
-        CatalogToolbox.warmup()
-        await PluginScriptLoader.install(StudioScriptHost.stockScripts())
-        return agentInstructions
     }
 
     const pianoRoll = (project: Provider<Project>): PianoRollRenderer => (notes, {from, to}) => {
@@ -46,23 +37,22 @@ export namespace AgentToolboxes {
         return {name: meta.name, channels: audio.frames, sampleRate: audio.sampleRate}
     }
 
-    export const create = (service: StudioService, project: Provider<Project>): Toolbox => {
-        const sandbox = {host: StudioScriptHost.createHeadless(service), env: () => service}
-        const audio = {project, analyze: ListenAnalysis.analyze, supportsImages: () => true, sandbox, loadReference}
-        const runner = AgentScriptStudio.createRunner(service)
+    export const create = (project: Provider<Project>, runner: AgentScriptRunner, sandbox: TestEffectDeps,
+                           catalog: ReturnType<typeof CatalogToolbox.create>): Toolbox => {
+        const audio = {project, analyze: ListenAnalysis.analyze, supportsImages: sandbox.supportsImages, sandbox, loadReference}
         const tools = [
-            InspectProject.create(project, pianoRoll(project), CatalogToolbox.overview),
-            CatalogToolbox.create(service),
+            InspectProject.create(project, pianoRoll(project), catalog.overview),
+            BrowseLibrary.create(catalog.sources, catalog.controls),
             PreviewSounds.create(audio),
             CompareProjectChanges.create(audio, runner),
             EditProject.create(runner),
             AnalyzeMix.create(audio),
             RenderAudioClip.create({project, loadReference}),
-            TestEffect.create({...sandbox, supportsImages: () => true})
+            TestEffect.create(sandbox)
         ]
         return {
             tools,
-            legacyDocs: () => CatalogToolbox.legacyDocs(service),
+            legacyDocs: catalog.legacyDocs,
             legacyAudition: () => LegacyAudition.create(audio),
             invalidateCandidates: () => runner.invalidateCandidates()
         }

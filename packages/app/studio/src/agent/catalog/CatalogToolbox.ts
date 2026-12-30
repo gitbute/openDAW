@@ -6,12 +6,11 @@ import {OpenSampleAPI} from "@/opendaw-api/OpenSampleAPI"
 import {OpenPresetAPI} from "@/opendaw-api/OpenPresetAPI"
 import {Option} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
-import type {AgentTool} from "@/agent/AgentTool"
+import type {CatalogControls} from "./CatalogControls"
 import {TubularCartridges} from "../../../../../../crates/stock-devices/device-tubular/editor/TubularCartridges"
 import type {StudioService} from "@/service/StudioService"
 import {AssetSources, StockDevice, WclapSource} from "./AssetCatalog"
 import {CatalogDiscovery} from "./CatalogDiscovery"
-import {BrowseLibrary} from "./BrowseLibrary"
 import {GetStudioDocs} from "./GetStudioDocs"
 import {CatalogCards, PluginDescription} from "./CatalogCards"
 import {WclapInspection} from "./WclapInspection"
@@ -75,12 +74,13 @@ export namespace CatalogToolbox {
         describePlugin: source => describePlugin(service, source)
     }, CatalogKnowledge.Topics)
 
-    export const create = (service: StudioService): AgentTool => BrowseLibrary.create(sources(service), {
-        devices: CatalogKnowledge.devices(),
-        wclaps: CatalogSources.wclaps,
-        parameters: async ({wclap}) => inspectParameters(await CatalogSources.storeWclap(wclap), wclap.info.clapId)
+    export const create = (service: StudioService) => ({
+        sources: sources(service), overview,
+        controls: {
+            devices: CatalogKnowledge.devices(),
+            wclaps: CatalogSources.wclaps,
+            parameters: async ({wclap}) => inspectParameters(await CatalogSources.storeWclap(wclap), wclap.info.clapId)
+        } satisfies CatalogControls.Sources,
+        legacyDocs: () => GetStudioDocs.create(CatalogKnowledge.devices(), cards(service), CatalogKnowledge.reference(), overview)
     })
-
-    export const legacyDocs = (service: StudioService): AgentTool =>
-        GetStudioDocs.create(CatalogKnowledge.devices(), cards(service), CatalogKnowledge.reference(), overview)
 }

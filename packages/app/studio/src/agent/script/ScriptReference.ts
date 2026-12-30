@@ -15,7 +15,7 @@ export namespace ScriptReference {
 
     export const Example = `const project = await openDAW.getProject()
 project.bpm = 120
-const sound = {device:"wclap:org.surge-synth-team.surge-xt",preset:"Plucks/ACME",params:[]}
+const sound = {device:"wclap:<id>",preset:"<full preset path>",params:[]}
 const lead = await openDAW.addSound(project, sound, {label:"Lead"})
 const step = PPQN.SemiQuaver
 const phrase = lead.noteTracks[0].addRegion({duration:PPQN.Bar})
@@ -31,7 +31,7 @@ const lane = group.addValueTrack(send,"amount").addRegion({duration:PPQN.Bar})
 lane.addEvents([{position:0,nativeValue:-18},{position:12*step,nativeValue:-9}])`
 
     export const Guide = [
-        "Example for a new part. Replace sound with a preview candidate and adapt tempo, labels and routing.",
+        "Example for a new part. Replace the entire sound object with candidate.sound from preview_sounds. Adapt tempo and routing.",
         Example,
         "Positions and durations use PPQN ticks. In 4/4 Bar=3840, Quarter=960, SemiQuaver=240. Region notes start at relative 0. Velocity 0..1, levels in dB.",
         "Common signatures (subset). Use openDAW for Api. Narrow nullable results before use.",

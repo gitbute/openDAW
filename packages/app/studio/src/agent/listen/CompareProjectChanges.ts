@@ -20,6 +20,7 @@ type Take = {readonly summary: JsonObject, readonly measured?: ComparisonAudio, 
 export namespace CompareProjectChanges {
     const Description = "Test a different phrase, sound, arrangement or mix against the current version on project copies. "
         + "Compare 1–3 alternatives over the same 1–8 bars (1-based inclusive). "
+        + "For mix decisions isolate one change, e.g. lower and raise the same fader against the original. "
         + "Keep bar timing unchanged. Set a new project tempo with edit_project before comparing. "
         + "Use changes:[{label,code}] with edit_project scripts, e.g. bypass an EQ with enabled=false, "
         + "or pass trackId from inspect_project and sounds:[candidate.sound] from preview_sounds for an instrument replacement. "

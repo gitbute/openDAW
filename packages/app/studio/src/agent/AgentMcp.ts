@@ -3,7 +3,11 @@ import type {AgentTool, AgentToolContent, ToolProgress} from "@/agent/AgentTool"
 import {AgentSession} from "./AgentSession"
 import type {StudioService} from "@/service/StudioService"
 import {AgentToolboxes} from "@/agent/AgentToolboxes"
-import {manifestVersion} from "./AgentInstructions"
+import {agentInstructions, manifestVersion} from "./AgentInstructions"
+import {PluginScriptLoader} from "@opendaw/studio-scripting"
+import {StudioScriptHost} from "@/script/StudioScriptHost"
+import {CatalogToolbox} from "./catalog/CatalogToolbox"
+import {AgentScriptStudio} from "./script/AgentScriptStudio"
 import {AgentRoom} from "@/agent/AgentRoom"
 
 export class AgentMcp {
@@ -21,10 +25,10 @@ export class AgentMcp {
     reset(reason: string): void {this.#session.ifSome(session => session.reset(reason))}
 
     async agent(): Promise<AgentMcp.Agent> {
-        const instructions = await AgentToolboxes.developerInstructions()
+        CatalogToolbox.warmup()
+        await PluginScriptLoader.install(StudioScriptHost.stockScripts())
         const chat = this.#chat()
-        const tools = this.#sessionOf().list(chat)
-        return {version: manifestVersion, instructions, tools}
+        return {version: manifestVersion, instructions: agentInstructions, tools: this.#sessionOf().list(chat)}
     }
 
     async call(name: string, args: unknown, outer?: AbortSignal, progress?: ToolProgress): Promise<AgentMcp.Result> {
@@ -46,8 +50,10 @@ export class AgentMcp {
     #sessionOf(): AgentSession {
         if (this.#session.isEmpty()) {
             const service = this.#service
-            const toolbox = AgentToolboxes.create(service,
-                () => service.optProject.unwrap("No project is open in the studio, ask the user to open one"))
+            const sandbox = {host: StudioScriptHost.createHeadless(service), env: () => service, supportsImages: () => true}
+            const toolbox = AgentToolboxes.create(
+                () => service.optProject.unwrap("No project is open in the studio, ask the user to open one"),
+                AgentScriptStudio.createRunner(service), sandbox, CatalogToolbox.create(service))
             this.#session = Option.wrap(new AgentSession(toolbox))
             const current = {project: service.optProject.unwrapOrNull()}
             service.projectProfileService.subscribe(() => {
