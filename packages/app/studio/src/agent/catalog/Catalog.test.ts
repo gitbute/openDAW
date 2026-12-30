@@ -377,6 +377,35 @@ describe("AssetCatalog", () => {
         expect(stock).not.toHaveBeenCalled()
     })
 
+    it("keeps installed odPlugs playable during community outages and exposes only installed sound handles", async () => {
+        const id = "org.example.synth"
+        const device = "odplug:" + id
+        const plugin = {
+            id, name: "Synth", kind: "instrument" as const, version: "1.0.0", key: "Synth", brief: "Keys",
+            description: "Synth", manual: "", icon: "Waveform", tags: [], boxType: id + ":SynthBox", presets: "bank.json"
+        }
+        const published = {...plugin, uuid: "id", vendor: "Example", url: "", license: "MIT", size: 1000, supersedes: []}
+        const odplugs = {
+            installed: () => [plugin],
+            community: async () => [published, {...published, name: "Other", id: "org.example.other"}],
+            bank: async () => ({role: plugin.kind, names: ["Leads/A", "Leads/B"]})
+        }
+        const library = {...sources, odplugs}
+        const request = {kind: "instrument", source: "odplug"} as const
+        const entries = await collect(library, request)
+        expect(entries).toMatchObject([{installed: false}, {id: device, installed: true, sound: {device}}])
+        expect(entries[0]).not.toHaveProperty("sound")
+        expect(await collect(library, {kind: "preset", device})).toEqual([{type: "folder", folder: "Leads", count: 2}])
+        expect(await collect(library, {kind: "preset", device, folder: "Leads"})).toMatchObject([
+            {sound: {device, preset: "Leads/A"}}, {sound: {device, preset: "Leads/B"}}
+        ])
+        const offline = {...odplugs, community: async () => {throw new Error("offline")}}
+        const page = await AssetCatalog.browse({...sources, odplugs: offline}, request)
+        expect(page.unavailable).toContain("offline")
+        expect(page.items).toMatchObject([{id: device, sound: {device}}])
+        await expect(AssetCatalog.browse(library, {kind: "sample", source: "odplug"})).rejects.toThrow(/Invalid source/)
+    })
+
     it("keeps devices separate from library presets, scripts and soundfonts", async () => {
         const wclaps = vi.fn(sources.wclaps)
         const library = {...sources, wclaps}
@@ -745,6 +774,7 @@ describe("AssetCatalog", () => {
         const card = (await reference.card("wclap:wide")).unwrap("wide")
         expect(card).toContain("Stereo chorus")
         expect(card).not.toMatch(/reverb|opendaw:device-panel/i)
+        expect(WclapIndex.devices({...bundle, hidden: true})).toEqual([])
         expect(WclapIndex.devices({...bundle, plugins: [bundle.plugins[0]]})[0].description).toBe(bundle.description)
         const legacy = {...bundle, plugins: bundle.plugins.map(info => ({...info, description: ""}))}
         expect(WclapIndex.devices(legacy)[0].description).toBe(bundle.description)

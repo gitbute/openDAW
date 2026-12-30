@@ -51,7 +51,7 @@ const resources = (service: StudioService): Resources => ({
 export namespace StudioScriptHost {
     export const create = (service: StudioService, wrap: Func<ScriptHostProtocol, ScriptHostProtocol> = host => host): ScriptHost =>
         new ScriptHost(wrap(protocol(service)), scriptWorkerUrl,
-        script => pluginScripts(service, script), Option.wrap(sandbox))
+            script => pluginScripts(service, script), Option.wrap(sandbox))
 
     // The code editor's host: opens or edits the studio project, then shows it.
     export const protocol = (service: StudioService): ScriptHostProtocol => {
@@ -126,7 +126,7 @@ export namespace StudioScriptHost {
         const ledger = new ScriptSampleLedger(SampleStorage.get())
         const mixdowns = new ScriptMixdowns()
         return {
-            ...resources(service),
+            ...resources(service), schemaOnlyOdplugs: true,
             openProject: (): void => panic("Headless scripts cannot open projects"),
             applyUpdates: (): void => panic("Headless scripts return their edits to the caller"),
             showInfo: async (): Promise<void> => {},

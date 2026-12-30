@@ -1,4 +1,4 @@
-export const manifestVersion = "4.10.0"
+export const manifestVersion = "4.11.0"
 
 export const agentInstructions = [
     "Start with inspect_project. Only edit_project with apply:true changes the live project. Preserve unrelated "
@@ -8,7 +8,7 @@ export const agentInstructions = [
         + "Develop original ideas that differ in rhythm, register and sound. Use "
         + "compare_project_changes to try competing musical ideas over the same backing. Keep the one that best "
         + "serves the brief. Vary what returns and what drops out.",
-    "For leads, pads, layers and complex textures, explore WebCLAP banks with browse_library. Try patches on "
+    "For leads, pads, layers and complex textures, explore installed odPlug and WebCLAP banks with browse_library. Try patches on "
         + "the actual phrase with preview_sounds. Read controls with browse_library and shape the sound in context. "
         + "Use samples for character. Choose Apparat for precise pitch, phase or envelope control such as kicks, "
         + "subs, synthetic hits and risers, or for a sound the library lacks.",

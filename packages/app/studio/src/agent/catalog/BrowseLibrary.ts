@@ -8,9 +8,10 @@ import {CatalogControls} from "./CatalogControls"
 export namespace BrowseLibrary {
     export const create = (sources: AssetSources, controls?: CatalogControls.Sources): AgentTool => ({
         name: "browse_library",
-        description: 'List plugins with {kind:"instrument",source:"webclap"} or open a bank with {kind:"preset",device:id} '
+        description: 'List plugins with {kind:"instrument",source:"odplug"} or source:"webclap". Only installed odPlugs can play. '
+            + 'Open a bank with {kind:"preset",device:id} '
             + '(may download the bundle). Add folder for its patches. {kind:"sample"} lists sample sources. '
-            + 'For controls use {controls:["stock:Revamp","stock:Compressor"]} or {controls:[id]} for one WebCLAP '
+            + 'For controls use {controls:["stock:Revamp","stock:Compressor"]} or {controls:[id]} for one odPlug or WebCLAP '
             + '(may download a bundle). Add module from modules to get its paths for sound.params:[{path,value}]. '
             + 'Use {} for all kinds including effects, soundfonts and scripts. Pass the bank device and folder or an entry’s '
             + 'sound to preview_sounds. Keep IDs and paths verbatim. Page with the same arguments and cursor=nextCursor '
@@ -21,11 +22,11 @@ export namespace BrowseLibrary {
             properties: {
                 kind: {type: "string", enum: [...AssetKinds], description: "Catalogue kind from the root listing"},
                 source: {type: "string", enum: [...AssetOrigins], description: "Source within the kind"},
-                device: {type: "string", description: "Preset group key, chains, or a wclap:<id> from an instrument or effect"},
+                device: {type: "string", description: "Preset group key, chains, or an odplug:<id> or wclap:<id> from an instrument or effect"},
                 folder: {type: "string", description: "Full folder path from a sample source or preset bank"},
                 controls: {
                     type: "array", items: {type: "string", minLength: 1}, minItems: 1, maxItems: CatalogControls.BatchSize,
-                    description: "Up to four stock IDs including script processors, or one WebCLAP ID. Use separately from kind."
+                    description: "Up to four stock IDs including script processors, or one odPlug or WebCLAP ID. Use separately from kind."
                 },
                 module: {type: "string", description: "Exact WebCLAP module from a controls listing, empty for ungrouped parameters"},
                 cursor: {type: "string", description: "Opaque nextCursor from the same listing"}

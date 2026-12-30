@@ -40,7 +40,7 @@ export class ScriptHost implements ScriptExecutionProtocol {
             saveFile: (buffer, fileName, mimeType) => host.saveFile(buffer, fileName, mimeType),
             fetchPreset: (uuid) => host.fetchPreset(uuid),
             fetchTubularVoice: (cartridge, voice) => host.fetchTubularVoice(cartridge, voice),
-            fetchAddition: (id) => host.fetchAddition(id),
+            fetchAddition: (id, preset) => host.fetchAddition(id, preset),
             queryWclap: (query) => host.queryWclap(query)
         })
         return Communicator.sender<ScriptExecutionProtocol>(messenger.channel("scripting-execution"),

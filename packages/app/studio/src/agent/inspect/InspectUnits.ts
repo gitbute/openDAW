@@ -5,6 +5,7 @@ import {
     AudioUnitBoxAdapter,
     AutomatableParameterFieldAdapter,
     InstrumentFactories,
+    PluginCatalogue,
     LabeledAudioOutput,
     SpielwerkDeviceBoxAdapter,
     WerkstattDeviceBoxAdapter
@@ -58,7 +59,8 @@ export namespace InspectUnits {
         entries.find(entry => UUID.equals(entry.adapter.uuid, adapter.uuid))?.label ?? adapter.label
 
     export const deviceType = (box: Box): string =>
-        InstrumentFactories.keyOfBox(box) ?? EffectFactories.keyOfBox(box) ?? box.name.replace(/(Device)?Box$/, "")
+        InstrumentFactories.keyOfBox(box) ?? EffectFactories.keyOfBox(box)
+        ?? PluginCatalogue.added.find(plugin => plugin.boxType === box.name)?.key ?? box.name.replace(/(Device)?Box$/, "")
 
     export const isScriptDevice = (adapter: unknown): adapter is ScriptDeviceAdapter =>
         adapter instanceof ApparatDeviceBoxAdapter

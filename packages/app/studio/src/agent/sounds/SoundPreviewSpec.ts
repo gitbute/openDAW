@@ -64,7 +64,7 @@ export namespace SoundPreviewSpec {
 
     const soundProperties = (subject: string): JsonObject => ({
         device: {type: "string", description: "Instrument id from browse_library, stock key or sample:<uuid> for one-shot Nano."},
-        preset: {type: "string", description: "Library preset UUID or the full WebCLAP preset path from browse_library. Loaded before code and params."},
+        preset: {type: "string", description: "Library preset UUID or the full odPlug or WebCLAP preset path from browse_library. Loaded before code and params."},
         code: {type: "string", description: "Apparat script source (the same code you would assign to apparat.code)."},
         params: paramsSchema(subject)
     })
@@ -77,7 +77,7 @@ export namespace SoundPreviewSpec {
             type: "object",
             additionalProperties: false,
             properties: {
-                device: {type: "string", description: "Audio effect key (e.g. 'Reverb', 'Werkstatt') or WebCLAP effect ID from browse_library."},
+                device: {type: "string", description: "Audio effect key (e.g. 'Reverb', 'Werkstatt') or odPlug or WebCLAP effect ID from browse_library."},
                 code: {type: "string", description: "Werkstatt script source."},
                 params: paramsSchema("Effect")
             },
@@ -147,7 +147,7 @@ export namespace SoundPreviewSpec {
                 }
             }
         },
-        effects: shortEffectsSchema("Shared chain after the instrument, in order. Use a stock key, e.g. 'Reverb' or 'Werkstatt' with code, or a WebCLAP effect ID from browse_library."),
+        effects: shortEffectsSchema("Shared chain after the instrument, in order. Use a stock key, e.g. 'Reverb' or 'Werkstatt' with code, or an odPlug or WebCLAP effect ID from browse_library."),
         notes: NotesSchema,
         pattern: PatternSchema,
         root: {type: "integer", minimum: 0, maximum: 127, description: "Root pitch of the pattern (default 48 = C3)."},

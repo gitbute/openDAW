@@ -1,7 +1,7 @@
 import {Field, IndexedBox} from "@opendaw/lib-box"
-import {InstrumentFactories} from "@opendaw/studio-adapters"
+import {InstrumentFactories, PluginCatalogue, PluginManifest} from "@opendaw/studio-adapters"
 import {asInstanceOf, int, isDefined, Optional, panic} from "@opendaw/lib-std"
-import {AnyDevice, AudioEffects, Instruments, MIDIEffects} from "../Api"
+import {AnyDevice, AudioEffects, MIDIEffects} from "../Api"
 import {ScriptAddition, ScriptDeviceRole, ScriptPreset} from "../ScriptHostProtocol"
 import {Context} from "./Context"
 import {AudioUnitFacade, AudioUnitImpls, InstrumentAudioUnitImpl} from "./AudioUnits"
@@ -16,7 +16,7 @@ import {ApparatImpl, WclapInstrumentImpl} from "./devices/Instruments"
 export type AdditionTarget = { readonly context: Context, readonly unit: Optional<AudioUnitFacade> }
 
 export namespace Additions {
-    export const HostPrefixes: ReadonlyArray<string> = ["preset:", "soundfont:", "wclap:", "community:"]
+    export const HostPrefixes: ReadonlyArray<string> = ["odplug:", "preset:", "soundfont:", "wclap:", "community:"]
 
     export const target = (value: unknown): AdditionTarget => {
         if (value instanceof AudioUnitFacade) {return {context: value.context, unit: value}}
@@ -41,6 +41,7 @@ export namespace Additions {
                 return roleOfPreset(addition.preset)
             case "soundfont":
                 return "instrument"
+            case "odplug":
             case "wclap":
                 return addition.role
             case "script":
@@ -48,7 +49,7 @@ export namespace Additions {
         }
     }
 
-    const newUnit = (id: string, {context, unit}: AdditionTarget, key: keyof Instruments, label: string): InstrumentAudioUnitImpl => {
+    const newUnit = (id: string, {context, unit}: AdditionTarget, key: string, label: string): InstrumentAudioUnitImpl => {
         if (isDefined(unit)) {
             return panic(new TypeError(`add: '${id}' is an instrument, pass the project to create a new instrument unit ` +
                 "(openDAW.applyPreset swaps the instrument of an existing unit)"))
@@ -66,9 +67,24 @@ export namespace Additions {
         const role = stockRole(key)
         if (!isDefined(role)) {return panic(new RangeError(`add: '${id}' is no stock device`))}
         if (key === "Wclap" || key === "WclapMidi") {return panic(new TypeError(DeviceBoxes.PluginByAdd))}
+        return create(id, target, key, role, index)
+    }
+
+    export const installed = (id: string): PluginManifest => {
+        const plugin = PluginCatalogue.added.find(entry => "odplug:" + entry.id === id)
+        if (!isDefined(plugin)) {return panic(`Install '${id}' in the Studio device browser first`)}
+        const {key, kind} = plugin
+        if (stockRole(key) === kind || PluginCatalogue.added.some(entry =>
+            entry.kind === kind && entry.key === key && entry.id !== plugin.id)) {
+            return panic(`Ambiguous device key '${key}' for '${id}'`)
+        }
+        return plugin
+    }
+
+    const create = (id: string, target: AdditionTarget, key: string, role: ScriptDeviceRole, index: Optional<int>): AnyDevice => {
         switch (role) {
             case "instrument":
-                return newUnit(id, target, key as keyof Instruments, InstrumentFactories.Named[key as keyof Instruments].defaultName).instrument
+                return newUnit(id, target, key, DeviceBoxes.instrumentFacts(key).defaultName).instrument
             case "audio-effect":
                 return chainOf(id, target).addAudioEffect(key as keyof AudioEffects, undefined, index)
             case "midi-effect":
@@ -124,6 +140,11 @@ export namespace Additions {
     export const apply = (id: string, target: AdditionTarget, addition: ScriptAddition, index: Optional<int>): AnyDevice => {
         const role = roleOf(addition)
         switch (addition.type) {
+            case "odplug": {
+                const plugin = installed(id)
+                if (plugin.id !== addition.id || plugin.kind !== role) {return panic("Installed odPlug changed. Browse again.")}
+                return create(id, target, plugin.key, role, index)
+            }
             case "preset": {
                 const {preset} = addition
                 if (role !== "instrument") {

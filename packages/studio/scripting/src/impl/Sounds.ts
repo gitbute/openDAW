@@ -1,12 +1,13 @@
-import {Box} from "@opendaw/lib-box"
+import {Box, SchemaBox} from "@opendaw/lib-box"
 import {asInstanceOf, isDefined, Optional, panic, UUID} from "@opendaw/lib-std"
-import {InstrumentFactories, ScriptDeclaration} from "@opendaw/studio-adapters"
+import {InstrumentFactories, PluginCatalogue, PluginPresets, ScriptDeclaration} from "@opendaw/studio-adapters"
 import {ModulationBox, TrackBox, WclapInstrumentBox, WerkstattParameterBox} from "@opendaw/studio-boxes"
 import {
     AddSoundOptions, Api, InstrumentAudioUnit, Project, Sample, SetSoundOptions, SoundSpec, StockInstrumentKey
 } from "../Api"
 import {ScriptHostProtocol} from "../ScriptHostProtocol"
 import {InstrumentAudioUnitImpl} from "./AudioUnits"
+import {Additions} from "./Additions"
 import {DeviceBoxes} from "./devices/DeviceBoxes"
 import {Presets} from "./Presets"
 import {SoundParameters} from "./SoundParameters"
@@ -62,6 +63,15 @@ export namespace Sounds {
             } else if (addition.type === "script" && addition.device === "Apparat") {
                 unit.setInstrument("Apparat").code = addition.code
             } else {return panic(`${device} is not an instrument`)}
+        } else if (device.startsWith("odplug:")) {
+            const plugin = Additions.installed(device)
+            if (plugin.kind !== "instrument" || plugin.schema?.tags?.content === "audio") {
+                return panic(`${device} is not a note instrument`)
+            }
+            context.edit(() => {
+                unit.instrumentBox.delete()
+                DeviceBoxes.createInstrument(context.boxGraph, plugin.key, unit.box.input, label)
+            })
         } else if (isStock(device)) {
             unit.setInstrument(device)
         } else {return panic(`Unknown instrument '${device}'`)}
@@ -71,7 +81,18 @@ export namespace Sounds {
                              warnings: Optional<Array<string>>, subject: string): Promise<void> => {
         const instrument = unit.instrument
         if (isDefined(preset)) {
-            if (instrument.key === "Wclap") {await instrument.loadPreset(preset)} else {await presetOf(unit, preset)}
+            const box = unit.instrumentBox
+            const plugin = PluginCatalogue.added.find(entry => entry.boxType === box.name)
+            if (instrument.key === "Wclap") {
+                await instrument.loadPreset(preset)
+            } else if (isDefined(plugin) && box instanceof SchemaBox && !preset.startsWith("preset:")) {
+                const addition = await unit.context.host.fetchAddition("odplug:" + plugin.id, preset)
+                if (addition.type !== "odplug" || addition.id !== plugin.id || !isDefined(addition.file)) {
+                    return panic(`Unknown preset '${preset}' for ${plugin.name}`)
+                }
+                const file = addition.file
+                unit.context.edit(() => PluginPresets.apply(box, file, file.presets[0]))
+            } else {await presetOf(unit, preset)}
         }
         const current = unit.instrument
         if (isDefined(code)) {
@@ -106,7 +127,9 @@ export namespace Sounds {
         if (instrument.key === "Tape") {return panic(`'${label}' plays audio regions (Tape)`)}
         checkDevice(device)
         if (acceptLosses !== true) {
-            if (isDefined(device) || (isDefined(sound.preset) && instrument.key !== "Wclap")) {
+            const nativePreset = instrument.key === "Wclap" || (isDefined(sound.preset) && !sound.preset.startsWith("preset:")
+                && PluginCatalogue.added.some(plugin => plugin.boxType === unit.instrumentBox.name))
+            if (isDefined(device) || (isDefined(sound.preset) && !nativePreset)) {
                 checkLosses(unit.instrumentBox)
             } else if (isDefined(sound.code) && instrument.key === "Apparat") {
                 const declared = new Set(ScriptDeclaration.parseParams(sound.code).map(param => param.label))

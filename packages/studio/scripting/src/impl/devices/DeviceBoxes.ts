@@ -181,8 +181,10 @@ export namespace DeviceBoxes {
 
     export type InstrumentFacts = { readonly trackType: TrackType, readonly defaultName: string }
 
-    export const instrumentFacts = (key: keyof Instruments): InstrumentFacts => {
-        if (Object.hasOwn(InstrumentFactories.Named, key)) {
+    const stockInstrument = (key: string): key is keyof Instruments => Object.hasOwn(InstrumentFactories.Named, key)
+
+    export const instrumentFacts = (key: string): InstrumentFacts => {
+        if (stockInstrument(key)) {
             const {trackType, defaultName} = InstrumentFactories.Named[key]
             return {trackType, defaultName}
         }
@@ -202,12 +204,12 @@ export namespace DeviceBoxes {
         "find the ids with the browse tool"
 
     export const createInstrument = (boxGraph: BoxGraph,
-                                     key: keyof Instruments,
+                                     key: string,
                                      host: Field<Pointers.InstrumentHost | Pointers.AudioOutput>,
                                      label: string,
                                      allowPlugin: boolean = false) => {
         if (key === "Wclap" && !allowPlugin) {return panic(new TypeError(PluginByAdd))}
-        if (Object.hasOwn(InstrumentFactories.Named, key)) {
+        if (stockInstrument(key)) {
             const factory = InstrumentFactories.Named[key]
             return factory.create(boxGraph, host, label, factory.defaultIcon)
         }

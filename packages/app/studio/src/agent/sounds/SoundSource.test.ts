@@ -404,7 +404,7 @@ describe("preview_sounds", () => {
         const fetchAddition = vi.fn(library.fetchAddition)
         const tool = preview({...library, fetchAddition})
         expect(tool.description).toContain("up to 4 chosen sounds")
-        expect(tool.description).toContain("up to 6 WebCLAP patches")
+        expect(tool.description).toContain("up to 6 odPlug or WebCLAP patches")
         expect(tool.description).toContain("browse_library({controls:[id]})")
         expect(JSON.stringify(tool.inputSchema)).not.toContain("get_studio_docs")
         const sounds = Array.from({length: 5}, (_, index) => ({device: bank.device, preset: `Leads/${index}`}))

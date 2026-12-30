@@ -323,7 +323,7 @@ export namespace AudioUnitImpls {
         return name
     }
 
-    export const createInstrumentUnit = (context: Context, key: keyof Instruments, label: Optional<string>,
+    export const createInstrumentUnit = (context: Context, key: string, label: Optional<string>,
                                          allowPlugin: boolean = false): InstrumentAudioUnitImpl => {
         DeviceBoxes.guardInstrument(key)
         return context.edit(() => {

@@ -2,14 +2,14 @@ import {int, isAbsent, isDefined, tryCatch} from "@opendaw/lib-std"
 import type {JsonObject} from "@/agent/AgentTool"
 import type {BrowseRequest} from "./AssetCatalog"
 
-type Group = {readonly type: "group", readonly count?: int} & Pick<BrowseRequest, "kind" | "source" | "device">
+type Group = {readonly type: "group", readonly count?: int, readonly installed?: int} & Pick<BrowseRequest, "kind" | "source" | "device">
 type Folder = {readonly type: "folder", readonly folder: string, readonly count: int}
-type Entry = {readonly type: "entry", readonly id: string, readonly name: string} & JsonObject
+export type CatalogEntry = {readonly type: "entry", readonly id: string, readonly name: string} & JsonObject
 type Patch = {readonly type: "entry", readonly device: string, readonly preset: string}
-type Item = Group | Folder | Entry | Patch
+type Item = Group | Folder | CatalogEntry | Patch
 type Key = readonly [section: int, name: string, id: string]
 
-export type CatalogPath = {readonly folder: string, readonly entry: Entry | Patch}
+export type CatalogPath = {readonly folder: string, readonly entry: CatalogEntry | Patch}
 export type CatalogPage = {readonly items: ReadonlyArray<Item>, readonly nextCursor?: string, readonly unavailable?: string}
 
 export namespace CatalogPage {

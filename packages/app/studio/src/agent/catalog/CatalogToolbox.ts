@@ -4,12 +4,13 @@ import {CommunitySampleAPI} from "@/community/CommunitySampleAPI"
 import {CommunityIndex} from "@/opendaw-api/CommunityIndex"
 import {OpenSampleAPI} from "@/opendaw-api/OpenSampleAPI"
 import {OpenPresetAPI} from "@/opendaw-api/OpenPresetAPI"
-import {Option} from "@opendaw/lib-std"
+import {isDefined, Option} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
 import type {CatalogControls} from "./CatalogControls"
 import {TubularCartridges} from "../../../../../../crates/stock-devices/device-tubular/editor/TubularCartridges"
 import type {StudioService} from "@/service/StudioService"
-import {AssetSources, StockDevice, WclapSource} from "./AssetCatalog"
+import {AssetCatalog, AssetSources, StockDevice, WclapSource} from "./AssetCatalog"
+import {OdplugCatalog} from "./OdplugCatalog"
 import {CatalogDiscovery} from "./CatalogDiscovery"
 import {GetStudioDocs} from "./GetStudioDocs"
 import {CatalogCards, PluginDescription} from "./CatalogCards"
@@ -30,10 +31,18 @@ export namespace CatalogToolbox {
 
     const pluginCount = ({wclap}: WclapSource) => WclapInspection.presetCount(WclapStorage.urlOf(wclap.id), wclap.info.clapId)
     const discovery = CatalogDiscovery.create(stock, CatalogSources.publishedWclaps, reader => OpenPresetAPI.get().list(reader), pluginCount)
-    export const {warmup, overview} = discovery
+    export const {warmup} = discovery
+    export const overview = () => ({
+        ...discovery.overview(),
+        odplug: OdplugCatalog.installed().filter(plugin =>
+            plugin.kind === "instrument" && plugin.schema?.tags?.content !== "audio").slice(0, 6)
+            .map(({id, name, brief, presets}) => ({
+                id: "odplug:" + id, name, description: brief, bank: isDefined(presets), ...AssetCatalog.sound("odplug:" + id)
+            }))
+    })
 
     const sources = (service: StudioService): AssetSources => ({
-        devices: stock, stockCount: discovery.stockCount, pluginCount,
+        odplugs: OdplugCatalog, devices: stock, stockCount: discovery.stockCount, pluginCount,
         presets: reader => ScriptAssetHost.presetEntries(service, reader),
         samples: {
             stock: () => OpenSampleAPI.get().tree(),
@@ -77,7 +86,7 @@ export namespace CatalogToolbox {
     export const create = (service: StudioService) => ({
         sources: sources(service), overview,
         controls: {
-            devices: CatalogKnowledge.devices(),
+            odplugs: OdplugCatalog, devices: CatalogKnowledge.devices(),
             wclaps: CatalogSources.wclaps,
             parameters: async ({wclap}) => inspectParameters(await CatalogSources.storeWclap(wclap), wclap.info.clapId)
         } satisfies CatalogControls.Sources,

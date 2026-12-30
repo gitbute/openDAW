@@ -1,3 +1,4 @@
+import type {PluginPresetFile} from "@opendaw/studio-adapters"
 import {AudioData, ppqn, seconds} from "@opendaw/lib-dsp"
 import {UpdateTask} from "@opendaw/lib-box"
 import {BoxIO} from "@opendaw/studio-boxes"
@@ -21,6 +22,7 @@ export type ScriptDeviceRole = "instrument" | "audio-effect" | "midi-effect"
 
 // A catalogue id the host resolved for openDAW.add: the script creates the boxes itself
 export type ScriptAddition =
+    | { readonly type: "odplug", readonly id: string, readonly role: ScriptDeviceRole, readonly file?: PluginPresetFile }
     | { readonly type: "preset", readonly preset: ScriptPreset }
     | { readonly type: "soundfont", readonly uuid: string, readonly name: string }
     | { readonly type: "wclap", readonly role: ScriptDeviceRole, readonly url: string, readonly clapId: string, readonly name: string }
@@ -62,6 +64,7 @@ export type MixdownRequest = {
 }
 
 export interface ScriptHostProtocol {
+    readonly schemaOnlyOdplugs?: boolean
     openProject(buffer: ArrayBufferLike, name?: string): void
     // Replays a script's edits onto the open project as one undoable step. `checksum` is the graph the
     // script started from, so the host can refuse when the project changed in the meantime.
@@ -77,6 +80,6 @@ export interface ScriptHostProtocol {
     saveFile(buffer: ArrayBuffer, fileName: string, mimeType: string): Promise<void>
     fetchPreset(uuid: string): Promise<ScriptPreset>
     fetchTubularVoice(cartridge: string, voice: int | string): Promise<Uint8Array>
-    fetchAddition(id: string): Promise<ScriptAddition>
+    fetchAddition(id: string, preset?: string): Promise<ScriptAddition>
     queryWclap(query: ScriptWclapQuery): Promise<ScriptWclapAnswer>
 }

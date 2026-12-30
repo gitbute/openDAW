@@ -25,6 +25,7 @@ import {ScriptValues} from "./ScriptValues"
 
 // Keeps a run's edits local: openInStudio() is buffered and committed by the studio once the script completes.
 class AgentScriptSession implements ScriptHostProtocol {
+    readonly schemaOnlyOdplugs = true
     readonly #remote: ScriptHostProtocol
     readonly #logs: ScriptLogs
     readonly #buffered: Array<UpdateTask<BoxIO.TypeMap>>
@@ -62,7 +63,9 @@ class AgentScriptSession implements ScriptHostProtocol {
     fetchTubularVoice(cartridge: string, voice: int | string): Promise<Uint8Array> {
         return this.#remote.fetchTubularVoice(cartridge, voice)
     }
-    fetchAddition(id: string): Promise<ScriptAddition> {return this.#remote.fetchAddition(id)}
+    fetchAddition(id: string, preset?: string): Promise<ScriptAddition> {
+        return this.#remote.fetchAddition(id, preset)
+    }
     queryWclap(query: ScriptWclapQuery): Promise<ScriptWclapAnswer> {return this.#remote.queryWclap(query)}
 
     takeEdits(project: ProjectImpl): Nullable<AgentScriptEdits> {

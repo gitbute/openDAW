@@ -1,8 +1,8 @@
 import {Arrays, isAbsent, isDefined, panic, UUID} from "@opendaw/lib-std"
 import {applyUpdateTasks, BoxGraph} from "@opendaw/lib-box"
-import {ProjectSkeleton} from "@opendaw/studio-adapters"
+import {PluginCatalogue, ProjectSkeleton} from "@opendaw/studio-adapters"
 import {AudioFileBox, SoundfontFileBox, WclapParameterBox} from "@opendaw/studio-boxes"
-import {FactoryCatalog, SampleStorage, SoundfontStorage, WclapBundles, WclapStorage} from "@opendaw/studio-core"
+import {FactoryCatalog, PluginPackages, SampleStorage, SoundfontStorage, WclapBundles, WclapStorage} from "@opendaw/studio-core"
 import type {AgentScriptEdits} from "@opendaw/studio-scripting"
 import {WclapPlugins} from "@/agent/catalog/WclapPlugins"
 
@@ -31,6 +31,18 @@ const pluginIdentity = async (url: string, clapId: string): Promise<string> => {
 }
 
 export namespace CandidateDependencies {
+    const odplugs = (graph: BoxGraph, edits: AgentScriptEdits): ReadonlyArray<string> => {
+        if (PluginCatalogue.added.length === 0) {return Arrays.empty()}
+        const names = new Set(graph.boxes().map(box => box.name))
+        for (const task of edits.updates) {
+            if (task.type === "new") {names.add(String(task.name))}
+        }
+        return PluginCatalogue.added.filter(({boxType}) => names.has(boxType)).map(({id, boxType}) => {
+            const url = PluginPackages.moduleUrl(boxType) ?? panic(`Missing odPlug ${id}. Compare again.`)
+            return `odplug:${id}:${url}`
+        })
+    }
+
     export const identities = async (graph: BoxGraph, edits: AgentScriptEdits): Promise<ReadonlyArray<string>> => {
         const touched = UUID.newSet<UUID.Bytes>(uuid => uuid)
         for (const task of edits.updates) {
@@ -43,7 +55,8 @@ export namespace CandidateDependencies {
                 if (task.type === "update-pointer" && isDefined(task.target)) {touched.add(task.target[0], true)}
             }
         }
-        if (touched.isEmpty()) {return Arrays.empty()}
+        const installed = odplugs(graph, edits)
+        if (touched.isEmpty()) {return installed}
         const {boxGraph} = ProjectSkeleton.decode(ProjectSkeleton.encode(graph))
         boxGraph.beginTransaction()
         applyUpdateTasks(boxGraph, edits.updates)
@@ -65,7 +78,7 @@ export namespace CandidateDependencies {
                 }
             }
         }
-        return Promise.all(resources.values())
+        return [...installed, ...await Promise.all(resources.values())]
     }
 
     const soundfontIdentity = async (id: string): Promise<string> => {

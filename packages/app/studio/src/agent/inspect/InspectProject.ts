@@ -5,6 +5,7 @@ import {
     AnyRegionBoxAdapter,
     AudioUnitBoxAdapter,
     DeviceBoxAdapter,
+    PluginCatalogue,
     ScriptDeclaration,
     TrackBoxAdapter,
     TrackType,
@@ -12,6 +13,7 @@ import {
 } from "@opendaw/studio-adapters"
 import {AudioSendRouting} from "@opendaw/studio-enums"
 import {Project} from "@opendaw/studio-core"
+import {OdplugCatalog} from "@/agent/catalog/OdplugCatalog"
 import {PluginBox, WclapPlugins} from "@/agent/catalog/WclapPlugins"
 import {WclapPresetMemory} from "@/agent/catalog/WclapPresetMemory"
 import {BarClock} from "./BarClock"
@@ -78,7 +80,13 @@ const inspectControls = ({id, label, adapter}: UnitEntry, paths: ReadonlyArray<s
         ...adapter.audioEffects.mapOr(collection => collection.adapters(), [])
     ]
     const missing = new Set(paths)
-    const plugins = devices.flatMap(({box}) => {
+    const plugins = devices.flatMap(({box}): ReadonlyArray<JsonObject> => {
+        const added = PluginCatalogue.added.find(entry => entry.boxType === box.name)
+        if (isDefined(added)) {
+            const controls = OdplugCatalog.values(added, box, paths)
+            controls.forEach(({path}) => missing.delete(path))
+            return [{device: "odplug:" + added.id, uuid: UUID.toString(box.address.uuid), controls}]
+        }
         if (!WclapPlugins.isPluginBox(box)) {return []}
         const parameters = WclapPlugins.parameters(box)
         const values = WclapPlugins.values(box)
@@ -93,7 +101,7 @@ const inspectControls = ({id, label, adapter}: UnitEntry, paths: ReadonlyArray<s
             ...when(parameters.length === 0, {note: "No exposed controls loaded."})
         }]
     })
-    return plugins.length === 0 ? AgentToolResult.failure(`No WebCLAP device on '${label}'`)
+    return plugins.length === 0 ? AgentToolResult.failure(`No WebCLAP device or odPlug on '${label}'`)
         : AgentToolResult.json({id, label, plugins, ...when(missing.size > 0, {missing: [...missing]})})
 }
 
@@ -119,8 +127,10 @@ const deviceJson = (context: Context, adapter: DeviceBoxAdapter, ownerLabel?: st
             input.source.targetAddress.mapOr(address => InspectUnits.labelAudioOutput(context.entries, address), "none"))
     ]
     const plugin = WclapPlugins.isPluginBox(adapter.box)
+    const added = PluginCatalogue.added.find(entry => entry.boxType === adapter.box.name)
     return {
         type,
+        ...(isDefined(added) ? {device: "odplug:" + added.id, version: added.version ?? ""} : {}),
         ...when(!plugin && label.length > 0 && label !== type && label !== ownerLabel, {label}),
         ...when(!adapter.enabledField.getValue(), {enabled: false}),
         ...when(sideChains.length > 0, {sidechain: sideChains}),
@@ -319,7 +329,7 @@ export namespace InspectProject {
         description: "Read the arrangement, loop, routing, groups, sends and master chain before editing. "
             + "Use units[].id as trackId for sound comparisons. Pass a stable unit id or label "
             + "to focus for device values and automation, or unit/units for notes and Euclid hits (up to six units). "
-            + "With focus, pass controls:[path] for stored WebCLAP values by exact path or decimal ID string. "
+            + "With focus, pass controls:[path] for odPlug or WebCLAP paths and WebCLAP decimal IDs. "
             + "Bars are 1-based and inclusive. Positions use bar.beat.16th.",
         inputSchema: {
             type: "object",
@@ -327,7 +337,7 @@ export namespace InspectProject {
                 focus: {type: "string", description: "Unit id or label for mixer, devices and regions. Add bars for automation points."},
                 controls: {
                     type: "array", minItems: 1, maxItems: MaxControls, items: {type: "string", minLength: 1},
-                    description: "With focus only. Exact WebCLAP paths or decimal ID strings from browse_library."
+                    description: "With focus only. Exact odPlug or WebCLAP paths or WebCLAP decimal ID strings from browse_library."
                 },
                 unit: {type: "string", description: "Unit id or label for a note grid, event list or piano roll."},
                 units: {type: "array", items: {type: "string"}, description: "Several unit ids or labels to view together."},
@@ -347,11 +357,11 @@ export namespace InspectProject {
             const {unit, units, focus, bars, format, image, controls} = args
             if (Object.hasOwn(args, "controls")) {
                 if (typeof focus !== "string" || focus.trim().length === 0 || [unit, units, bars, format, image].some(isDefined)) {
-                    return AgentToolResult.failure("Use controls with focus alone to read WebCLAP values")
+                    return AgentToolResult.failure("Use controls with focus alone to read odPlug or WebCLAP values")
                 }
                 if (!Array.isArray(controls) || controls.length < 1 || controls.length > MaxControls ||
                     !controls.every(path => typeof path === "string" && path.trim().length > 0)) {
-                    return AgentToolResult.failure(`controls expects 1–${MaxControls} WebCLAP paths or decimal ID strings`)
+                    return AgentToolResult.failure(`controls expects 1–${MaxControls} odPlug or WebCLAP paths or decimal ID strings`)
                 }
                 return InspectUnits.find(InspectUnits.list(project()), focus).match({
                     none: () => AgentToolResult.failure(`Unknown unit '${focus}'`),

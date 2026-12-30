@@ -48,8 +48,8 @@ export namespace ScriptHostSender {
             fetchTubularVoice(cartridge: string, voice: int | string): Promise<Uint8Array> {
                 return dispatcher.dispatchAndReturn(this.fetchTubularVoice, cartridge, voice)
             }
-            fetchAddition(id: string): Promise<ScriptAddition> {
-                return dispatcher.dispatchAndReturn(this.fetchAddition, id)
+            fetchAddition(id: string, preset?: string): Promise<ScriptAddition> {
+                return dispatcher.dispatchAndReturn(this.fetchAddition, id, preset)
             }
             queryWclap(query: ScriptWclapQuery): Promise<ScriptWclapAnswer> {
                 return dispatcher.dispatchAndReturn(this.queryWclap, query)

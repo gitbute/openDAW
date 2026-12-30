@@ -23,6 +23,12 @@ Both relays ship the solo workflow and tool definitions. A client can initialize
 
 Only one Studio can connect to a local relay at a time. `OPENDAW_MCP_PORT` changes the relay's listening port. The Studio also offers a hosted connection under **Connect Agent**.
 
+## odPlugs
+
+Use `browse_library({kind:"instrument",source:"odplug"})` or select `audio-effect` or `midi-effect`. The list combines installed devices and community listings. Install a missing plugin in the Studio device browser first. Browse again to get its playable sound. The agent uses the plugin's schema fields and leaves installation and plugin script extensions to Studio.
+
+For an installed instrument with a bank, pass its exact ID to `browse_library({kind:"preset",device:id})`. Use a returned folder with `preview_sounds({bank:{device:id,folder},pattern:"quarters"})`. Pass a candidate's sound to `openDAW.addSound` or compare it on an existing track. Use `browse_library({controls:[id]})` for paths and `inspect_project({focus,controls:[path]})` for current values. In an edit, `await openDAW.add(id, unit)` inserts an installed effect.
+
 ## Compare and keep a change
 
 1. Find a track ID with `inspect_project`. Use `browse_library` to find a device and its exact preset paths. Read the selected device’s controls in the library and use `inspect_project` with `focus` to check actual values. The `edit_project` description includes the scripting example.

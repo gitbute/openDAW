@@ -78,6 +78,7 @@ const Parts: Readonly<Record<string, PartSpec>> = {
 }
 
 class DetachedHost implements ScriptHostProtocol {
+    readonly schemaOnlyOdplugs = true
     openProject(): void {}
     applyUpdates(): void {}
     hasProject(): Promise<boolean> {return Promise.resolve(false)}

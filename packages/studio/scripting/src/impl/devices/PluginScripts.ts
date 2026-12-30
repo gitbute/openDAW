@@ -35,6 +35,7 @@ export namespace PluginScripts {
     // a plugin with a script module that was not loaded for this script stops it with its name
     export const extend = (context: Context, facade: object, box: DeviceSchemaBox,
                            pluginOf: Func<string, Option<Plugin>> = stock): void => {
+        if (context.host.schemaOnlyOdplugs && PluginCatalogue.added.some(entry => entry.boxType === box.name)) {return}
         const plugin = pluginOf(box.name)
         const module = modules.get(box.name)
         if (isDefined(module)) {

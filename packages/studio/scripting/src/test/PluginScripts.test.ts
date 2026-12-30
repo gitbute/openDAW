@@ -189,7 +189,7 @@ describe("a plugin from a file", () => {
         expect(Reflect.get(effect, "loud")).toBe(true)
         PluginScripts.uninstall("acme.gain:GainDeviceBox")
     })
-    it("is added by its key, an effect to a chain and an instrument as a unit", () => {
+    it("adds installed instruments and effects by key and odPlug ID and swaps native patches", async () => {
         const schema = JSON.parse(readFileSync(path.resolve(__dirname, "../../../plugin-kit/template/schema.json"), "utf8")
             .replaceAll("__ID__", "acme.level").replaceAll("__KEY__", "Level"))[0]
         const voice = {
@@ -209,7 +209,7 @@ describe("a plugin from a file", () => {
             {...facts, id: "acme.voice", key: "Voice", kind: "instrument", name: "Voice", brief: "Voice",
                 boxType: "acme.voice:VoiceDeviceBox", module: "acme_voice.wasm", schema: voice}
         ]))
-        const {project} = createFixture()
+        const {project, host, api} = createFixture()
         const unit = Reflect.apply(project.addInstrumentUnit, project, ["Voice", {label: "Lead"}])
         expect(unit.instrument.key).toBe("Voice")
         expect(unit.instrument.label).toBe("Lead")
@@ -222,6 +222,24 @@ describe("a plugin from a file", () => {
         expect(project.instrumentUnits[0].audioEffects[0].key).toBe("Level")
         expect(() => Reflect.apply(unit.addMIDIEffect, unit, ["Level"])).toThrow(/key/)
         expect(() => Reflect.apply(project.addInstrumentUnit, project, ["Level"])).toThrow(/Voice/)
+        const device = "odplug:acme.voice"
+        const preset = "Leads/Solo"
+        host.additions.set(device, {type: "odplug", id: "acme.voice", role: "instrument",
+            file: {presets: [{name: "Solo", group: "Leads", values: {voices: 1}}]}})
+        host.additions.set("odplug:acme.level", {type: "odplug", id: "acme.level", role: "audio-effect"})
+        const lead = await api.addSound(project, {device, preset}, {label: "Synth"})
+        expect(Reflect.get(lead.instrument, "voices")).toBe(1)
+        expect((await api.add("odplug:acme.level", lead)).key).toBe("Level")
+        const track = lead.noteTracks[0]
+        await lead.setSound({device: "stock:Vaporisateur"})
+        await lead.setSound({device, preset, params: [{path: "voices", value: 7}]})
+        expect(Reflect.get(lead.instrument, "voices")).toBe(7)
+        expect(lead.label).toBe("Synth")
+        expect(lead.noteTracks[0]).toBe(track)
+        expect(lead.audioEffects[0].key).toBe("Level")
+        await expect(api.add("odplug:acme.level", project)).rejects.toThrow(/effect/)
+        await expect(lead.setSound({device: "odplug:missing"})).rejects.toThrow(/Install/)
+        expect(lead.instrument.key).toBe("Voice")
     })
     it("swaps the tracks when an audio instrument from a file is replaced by a notes instrument and back", () => {
         const looper = {

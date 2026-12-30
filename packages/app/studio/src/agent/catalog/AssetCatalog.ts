@@ -3,6 +3,7 @@ import {Promises} from "@opendaw/lib-runtime"
 import {AgentJson, JsonObject} from "@/agent/AgentTool"
 import {SoundPreviewSpec, SoundSpec} from "@/agent/sounds/SoundPreviewSpec"
 import type {PresetEntry, PresetMeta} from "@opendaw/studio-core"
+import type {OdplugCatalog} from "./OdplugCatalog"
 import type {Sample} from "@opendaw/studio-adapters"
 import type {CommunityScript, CommunityScriptTarget} from "@/opendaw-api/CommunityIndex"
 import type {IndexReader} from "@/opendaw-api/IndexReader"
@@ -18,7 +19,7 @@ export const AssetKinds = [
     "device", "instrument", "audio-effect", "midi-effect", "preset", "sample", "soundfont", "script", "wclap", "cartridge"
 ] as const
 export type AssetKind = typeof AssetKinds[number]
-export const AssetOrigins = ["stock", "webclap", "community", "user"] as const
+export const AssetOrigins = ["stock", "webclap", "odplug", "community", "user"] as const
 export type AssetOrigin = typeof AssetOrigins[number]
 export type DeviceRole = "instrument" | "audio-effect" | "midi-effect"
 
@@ -28,10 +29,11 @@ export type StockDevice = {
 
 export type WclapSource = {readonly wclap: SpotlightCreate.Wclap, readonly role: DeviceRole}
 
-type SampleOrigin = Exclude<AssetOrigin, "webclap">
+type SampleOrigin = Exclude<AssetOrigin, "webclap" | "odplug">
 const SampleOrigins: ReadonlyArray<SampleOrigin> = ["stock", "community", "user"]
 
 export interface AssetSources {
+    readonly odplugs?: Pick<typeof OdplugCatalog, "installed" | "community" | "bank">
     devices(): ReadonlyArray<StockDevice>
     presets(reader?: IndexReader): Promise<ReadonlyArray<PresetEntry>>
     readonly samples: {
@@ -193,6 +195,8 @@ export namespace AssetCatalog {
         if (isDefined(folder) && !(kind === "preset" && isDefined(device) || kind === "sample" && isDefined(source))) {
             throw new Error("Specify a preset device or sample source with folder")
         }
+        const added = sources.odplugs?.installed() ?? Arrays.empty()
+        if (source === "odplug" && (kind === "soundfont" || kind === "wclap")) {return invalidSource()}
         if (isAbsent(kind)) {
             if (isDefined(source)) {throw new Error("Specify kind with source")}
             const stock = sources.devices()
@@ -204,9 +208,10 @@ export namespace AssetCatalog {
                 if (pluginsMissing()) {return}
                 const entries = Array.from(index.values())
                 counts.wclap = entries.length
-                counts.device = stock.length + entries.length
+                counts.device = stock.length + entries.length + added.length
                 for (const role of ["instrument", "audio-effect", "midi-effect"] as const) {
-                    counts[role] = stock.filter(entry => entry.role === role).length + entries.filter(entry => entry.role === role).length
+                    counts[role] = added.filter(plugin => plugin.kind === role).length
+                        + stock.filter(entry => entry.role === role).length + entries.filter(entry => entry.role === role).length
                 }
             })
             if (!presetsMissing()) {library.ifSome(entries => {counts.preset = entries.length})}
@@ -218,7 +223,7 @@ export namespace AssetCatalog {
         }
         switch (kind) {
             case "sample": {
-                if (source === "webclap") {return invalidSource()}
+                if (source === "webclap" || source === "odplug") {return invalidSource()}
                 const load = (origin: SampleOrigin) => report(origin + " samples", scan(sources.samples, origin))
                 if (isDefined(source)) {
                     const paths = await load(source)
@@ -231,6 +236,13 @@ export namespace AssetCatalog {
                 return page(groups)
             }
             case "preset": {
+                if (isDefined(device) && device.startsWith("odplug:")) {
+                    if (isDefined(source) && source !== "odplug") {return invalidSource()}
+                    if (isAbsent(sources.odplugs)) {throw new Error("No odPlug provider available")}
+                    const {names, role} = await sources.odplugs.bank(device)
+                    return page(bank(names, device, role, folder))
+                }
+                if (source === "odplug") {throw new Error("Specify the odPlug device for its preset bank")}
                 if (isDefined(device) && device.startsWith("wclap:")) {
                     const plugins = await readPlugins()
                     if (plugins.isEmpty()) {return page([])}
@@ -283,6 +295,26 @@ export namespace AssetCatalog {
                 })))
             }
             default: {
+                const installed = added.filter(plugin => kind === "device" || plugin.kind === kind)
+                if (source === "odplug") {
+                    const published = isDefined(sources.odplugs) ? await read("community odPlugs", sources.odplugs.community) : Option.None
+                    return page([
+                        ...installed.map(plugin => {
+                            const {id, name, kind: role, description, brief, tags, version} = plugin
+                            const device = "odplug:" + id
+                            return {
+                                type: "entry" as const, id: device, name, role, version: version ?? "", installed: true,
+                                description: description || brief, ...tagsOf(tags), bank: isDefined(plugin.presets),
+                                ...(role === "instrument" && plugin.schema?.tags?.content !== "audio" ? sound(device) : {})
+                            }
+                        }),
+                        ...published.unwrapOrElse(Arrays.empty()).filter(entry => (kind === "device" || entry.kind === kind)
+                            && !added.some(plugin => plugin.id === entry.id)).map(({id, name, kind, version, description, vendor}) => ({
+                            type: "entry" as const, id: "odplug:" + id, name, role: kind, version, description, vendor,
+                            installed: false, action: "Install in the Studio device browser first."
+                        }))
+                    ])
+                }
                 if (source === "community" || (source === "stock" && kind === "wclap")) {return invalidSource()}
                 const stock = kind === "wclap" || source === "user" || source === "webclap"
                     ? Arrays.empty<StockDevice>()
@@ -301,6 +333,8 @@ export namespace AssetCatalog {
                 if (isAbsent(source)) {
                     return page([
                         ...(kind === "wclap" ? [] : [{type: "group" as const, source: "stock" as const, count: stock.length}]),
+                        ...(kind === "wclap" || isAbsent(sources.odplugs) ? [] :
+                            [{type: "group" as const, source: "odplug" as const, installed: installed.length}]),
                         ...(["webclap", "user"] as const).map(source => ({
                             type: "group" as const, source,
                             count: (source === "webclap" ? publishedMissing() : missing.has("local WebCLAP"))

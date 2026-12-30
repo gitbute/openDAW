@@ -2,6 +2,7 @@ import {isAbsent, isDefined, Optional} from "@opendaw/lib-std"
 import type {WclapParamDescription} from "@opendaw/studio-core-wasm"
 import type {JsonObject} from "@/agent/AgentTool"
 import type {AssetSources, WclapSource} from "./AssetCatalog"
+import type {OdplugCatalog} from "./OdplugCatalog"
 import type {DeviceCatalog} from "./DeviceCatalog"
 import {CatalogPage} from "./CatalogPage"
 import {CatalogResolver} from "./CatalogResolver"
@@ -11,6 +12,7 @@ export namespace CatalogControls {
     export const BatchSize = 4
 
     export interface Sources extends Pick<AssetSources, "wclaps"> {
+        readonly odplugs?: Pick<typeof OdplugCatalog, "controls">
         readonly devices: DeviceCatalog
         parameters(source: WclapSource): Promise<ReadonlyArray<WclapParamDescription>>
     }
@@ -60,6 +62,13 @@ export namespace CatalogControls {
         }
         if (Object.hasOwn(args, "module") && typeof module !== "string") {throw new Error("module must be a WebCLAP module name")}
         if (Object.hasOwn(args, "cursor") && (typeof cursor !== "string" || cursor.length === 0)) {throw new Error(CatalogPage.CursorError)}
+        if (controls.some(id => id.startsWith("odplug:"))) {
+            if (controls.length !== 1 || isDefined(module)) {throw new Error("Request one odPlug without module")}
+            if (isAbsent(sources.odplugs)) {throw new Error("No odPlug provider available")}
+            const device = controls[0]
+            const paginate = CatalogPage.paginate({device: "controls:" + device, cursor: typeof cursor === "string" ? cursor : undefined}, [])
+            return {device, ...paginate(sources.odplugs.controls(device))}
+        }
         if (controls.some(id => id.startsWith("wclap:"))) {
             if (controls.length > 1) {throw new Error("Request one WebCLAP plugin at a time")}
             return plugin(sources, controls[0], typeof module === "string" ? module : undefined,

@@ -112,7 +112,7 @@ export class ApiImpl implements Api {
                 "playfield.addSample(sample), audioTrack.addRegion(sample) (find it with openDAW.listSamples())"))
         }
         if (!Additions.HostPrefixes.some(prefix => text.startsWith(prefix))) {
-            return panic(new RangeError(`add: unknown id '${text}', expected stock:, preset:, soundfont:, wclap: or community: ids from browse`))
+            return panic(new RangeError(`add: unknown id '${text}', expected stock:, odplug:, preset:, soundfont:, wclap: or community: ids from browse`))
         }
         return Additions.apply(text, destination, await this.#protocol.fetchAddition(text), position)
     }

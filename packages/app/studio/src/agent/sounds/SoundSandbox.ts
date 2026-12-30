@@ -4,6 +4,7 @@ import {ProjectSkeleton, ScriptCompiler} from "@opendaw/studio-adapters"
 import {ApparatDeviceBox, WerkstattDeviceBox} from "@opendaw/studio-boxes"
 import {ApiImpl, InstrumentAudioUnit, ProjectImpl, ScriptHostProtocol, SoundParameters} from "@opendaw/studio-scripting"
 import {PluginLoader, Project, ProjectEnv} from "@opendaw/studio-core"
+import {OdplugCatalog} from "@/agent/catalog/OdplugCatalog"
 import {PhraseNote, EffectSpec, SoundSpec} from "./SoundPreviewSpec"
 
 export type SandboxSpec = {
@@ -26,6 +27,12 @@ export namespace SoundSandbox {
     export const addEffect = async (host: ScriptHostProtocol, unit: InstrumentAudioUnit, {device, code, params}: EffectSpec,
                                     index: int, warnings?: Array<string>): Promise<void> => {
         const subject = `effects[${index}] (${device})`
+        if (device.startsWith("odplug:")) {
+            if (isDefined(code)) {return panic(`${subject}: 'code' needs a Werkstatt effect`)}
+            if (OdplugCatalog.find(device).kind !== "audio-effect") {return panic(`${subject} is not an audio effect`)}
+            const effect = await new ApiImpl(host).add(device, unit)
+            return SoundParameters.applyParams(effect, params, subject, warnings)
+        }
         if (isWclap(device)) {
             const plugin = await new ApiImpl(host).add(device, unit)
             if (plugin.key !== "Wclap") {return panic(`${subject} is not an audio effect`)}

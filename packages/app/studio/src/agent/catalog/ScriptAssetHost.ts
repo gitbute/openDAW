@@ -8,6 +8,7 @@ import {OpenPresetAPI} from "@/opendaw-api/OpenPresetAPI"
 import type {StudioService} from "@/service/StudioService"
 import {PresetApplication} from "@/ui/browse/PresetApplication"
 import {TubularCartridge, TubularCartridges} from "../../../../../../crates/stock-devices/device-tubular/editor/TubularCartridges"
+import {OdplugCatalog} from "./OdplugCatalog"
 import {CatalogResolver} from "./CatalogResolver"
 import {CatalogSources} from "./CatalogSources"
 import {WclapInspection} from "./WclapInspection"
@@ -49,7 +50,8 @@ export namespace ScriptAssetHost {
         }
         return {
             fetchPreset,
-            fetchAddition: (id: string): Promise<ScriptAddition> => CatalogResolver.resolve(CatalogSources.resolver(fetchPreset), id),
+            fetchAddition: (id: string, preset?: string): Promise<ScriptAddition> => id.startsWith("odplug:")
+                ? OdplugCatalog.resolve(id, preset) : CatalogResolver.resolve(CatalogSources.resolver(fetchPreset), id),
             queryWclap: WclapInspection.query,
             fetchTubularVoice: async (cartridge: string, voice: int | string): Promise<Uint8Array> => {
                 const cartridges = await TubularCartridges.load()

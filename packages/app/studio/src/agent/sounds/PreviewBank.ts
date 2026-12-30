@@ -1,5 +1,6 @@
 import {Hash, int, isAbsent, isDefined, Optional, panic, tryCatch} from "@opendaw/lib-std"
 import type {ScriptHostProtocol} from "@opendaw/studio-scripting"
+import {OdplugCatalog} from "@/agent/catalog/OdplugCatalog"
 import {CatalogPage} from "@/agent/catalog/CatalogPage"
 import {WclapInspection} from "@/agent/catalog/WclapInspection"
 import {RenderDeadline} from "@/agent/listen/RenderDeadline"
@@ -13,7 +14,7 @@ export namespace PreviewBank {
             type: "object", additionalProperties: false, required: ["device"],
             description: "Sample across folders, or restrict to an exact folder and its descendants.",
             properties: {
-                device: {type: "string", description: "WebCLAP instrument ID from browse_library, wclap:<clapId>."},
+                device: {type: "string", description: "Installed odPlug or WebCLAP instrument ID from browse_library."},
                 folder: {type: "string", description: "Full folder path from browse_library."}
             }
         },
@@ -50,8 +51,8 @@ export namespace PreviewBank {
             return panic("'bank' takes {device, folder?}")
         }
         const {device, folder} = bank
-        if (typeof device !== "string" || !device.startsWith("wclap:") || device.slice(6).trim().length === 0) {
-            return panic("'bank.device' must be a WebCLAP instrument ID (wclap:<clapId>)")
+        if (typeof device !== "string" || !/^(odplug|wclap):\S/.test(device)) {
+            return panic("'bank.device' must be a WebCLAP instrument ID (wclap:<clapId>) or odplug:<id>")
         }
         if (Object.hasOwn(bank, "folder") && (typeof folder !== "string" || folder.length === 0)) {
             return panic("'bank.folder' must be an exact folder path")
@@ -62,6 +63,11 @@ export namespace PreviewBank {
         if (isDefined(cursor) && typeof cursor !== "string") {return panic(CatalogPage.CursorError)}
         const path = typeof folder === "string" ? folder : undefined
         const {plugin, names} = await RenderDeadline.run(40, signal, async loading => {
+            if (device.startsWith("odplug:")) {
+                const {role, names} = await OdplugCatalog.bank(device)
+                if (role !== "instrument") {return panic(`'${device}' is not an instrument`)}
+                return {plugin: undefined, names}
+            }
             const plugin = await host.fetchAddition(device)
             loading.throwIfAborted()
             if (plugin.type !== "wclap" || plugin.role !== "instrument" || device !== "wclap:" + plugin.clapId) {
@@ -82,7 +88,8 @@ export namespace PreviewBank {
         const preview = {bank, total: ordered.length, ...(end < ordered.length ? {nextCursor: btoa(scope + ":" + end)} : {})}
         return {
             request: {...request, variations}, preview,
-            host: {...host, fetchAddition: async (id: string) => id === device ? plugin : host.fetchAddition(id)}
+            host: isDefined(plugin) ? {...host, fetchAddition: async (id: string, preset?: string) =>
+                id === device ? plugin : host.fetchAddition(id, preset)} : host
         }
     }
 }

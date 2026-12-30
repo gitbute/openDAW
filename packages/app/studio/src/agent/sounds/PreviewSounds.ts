@@ -104,7 +104,7 @@ export namespace PreviewSounds {
         }
         return {
             name: "preview_sounds", resource: "sandbox", inputSchema: {type: "object", additionalProperties: false, properties},
-            description: `Compare up to ${SoundPreviewSpec.MaxVariations} chosen sounds with {sounds:[a.sound,b.sound],notes} or try up to ${PreviewBank.MaxCount} WebCLAP patches `
+            description: `Compare up to ${SoundPreviewSpec.MaxVariations} chosen sounds with {sounds:[a.sound,b.sound],notes} or try up to ${PreviewBank.MaxCount} odPlug or WebCLAP patches `
                 + 'with {bank:{device:id,folder:path},pattern:"arp"}. Omit folder to sample across folders. Repeat the bank with cursor:nextCursor. '
                 + "Use pattern or notes [{pitch,startStep,lengthSteps}] in sixteenths from zero. No edits. "
                 + "Returns measurements and candidates[].sound for openDAW.addSound or compare_project_changes. "
