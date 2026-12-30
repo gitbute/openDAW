@@ -6,6 +6,9 @@ one: its own panel in the device chain, presets, automation and modulation.
 
 ## Installing a plugin
 
+Plugins from the [openDAW Community](https://opendaw.community) are listed in the Device Browser. A click installs one, see
+[Community Plugins](/manuals/community-webclaps). For a file you got elsewhere:
+
 1. Open the **odPlug** tab on the dashboard.
 2. Click **Install openDAW Plugin...** below the list and choose the `.odplug` file.
 3. Confirm the dialog. It reminds you that the plugin's code runs sandboxed, with no access to the internet or your
@@ -19,8 +22,8 @@ with its name, type, id and version.
 Install the newer `.odplug` file the same way. It takes the place of the installed version, and projects that use the
 plugin open with the new version.
 
-If the new version changes the plugin's fields while the old one is loaded, openDAW asks you to remove the plugin and
-restart before you install the new version.
+If the new version changes the plugin's fields while the old one is loaded, openDAW keeps the new version and asks you to
+reload. After the reload the new version is in use.
 
 ## Removing a plugin
 
@@ -36,9 +39,9 @@ them back.
 ## Building your own
 
 Plugins are built with openDAW's plugin kit: the sound in Rust, the panel in TypeScript. The
-[plugin docs](/docs/plugins/) explain every part. An AI agent that supports skills builds one from your
+[plugin manual](https://opendaw.community/manuals/create-a-plugin) explains every part. An AI agent that supports skills builds one from your
 description after one line in the terminal:
 
 ```
-npx skills add https://dev.opendaw.studio/docs/plugins -g
+npx skills add andremichelle/open-odplugs -g
 ```

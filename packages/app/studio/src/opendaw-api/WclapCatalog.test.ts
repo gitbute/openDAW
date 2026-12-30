@@ -1,9 +1,10 @@
 import {afterAll, beforeAll, describe, expect, it, vi} from "vitest"
 import {Errors} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
-import {WclapCatalog} from "./WclapCatalog"
+import {ReplacedByOdplugs, WclapCatalog} from "./WclapCatalog"
 import {OpenWclapAPI} from "./OpenWclapAPI"
 import {CommunityAPI} from "./CommunityAPI"
+import {WclapIndex} from "./WclapIndex"
 
 const Cloud = "11111111-1111-4111-8111-111111111111"
 const CloudDropped = "22222222-2222-4222-8222-222222222222"
@@ -37,6 +38,54 @@ const inits: Map<string, RequestInit | undefined> = new Map()
 const hooks: { onRequest: (url: string) => void } = {onRequest: () => {}}
 
 const text = async (archive: Promise<ArrayBuffer>): Promise<string> => new TextDecoder().decode(await archive)
+
+describe("WclapIndex.listed", () => {
+    const index = WclapIndex.schema.parse({
+        version: 1, folders: [
+            {name: "Mixed", wclaps: [entry(Cloud, []), {...entry(CloudDropped, []), hidden: true}]},
+            {name: "Emptied", wclaps: [{...entry(Community, [CommunityDropped]), hidden: true}]},
+            {name: "Outer", folders: [
+                {name: "Emptied", wclaps: [{...entry(Site, []), hidden: true}]}, {name: "Kept", wclaps: [entry(Unknown, [])]}
+            ]}
+        ]
+    })
+    it("an entry without the field is offered", () => {
+        expect(WclapIndex.flatten(index).find(({uuid}) => uuid === Cloud)?.hidden).toBe(false)
+    })
+    it("leaves out hidden bundles and the folders they leave empty", () => {
+        const listed = WclapIndex.listed(index)
+        expect(WclapIndex.flatten(listed).map(({uuid}) => uuid)).toEqual([Cloud, Unknown])
+        expect(listed.folders.map(({name}) => name)).toEqual(["Mixed", "Outer"])
+        expect(listed.folders[1].folders?.map(({name}) => name)).toEqual(["Kept"])
+    })
+    it("hides the bundles odPlugs replaced, in inner folders too, and keeps them for the projects using them", () => {
+        const [replaced] = ReplacedByOdplugs
+        const hidden = WclapIndex.hide(WclapIndex.schema.parse({
+            version: 1, folders: [{name: "Outer", wclaps: [entry(Cloud, [])], folders: [{name: "Inner", wclaps: [entry(replaced, [])]}]}]
+        }), ReplacedByOdplugs)
+        expect(WclapIndex.flatten(WclapIndex.listed(hidden)).map(({uuid}) => uuid)).toEqual([Cloud])
+        expect(WclapIndex.flatten(hidden).map(({uuid}) => uuid)).toEqual([Cloud, replaced])
+    })
+    it("the full index still knows hidden bundles and what they supersede", () => {
+        expect(WclapIndex.flatten(index).find(({supersedes}) => supersedes.includes(CommunityDropped))?.uuid).toBe(Community)
+    })
+})
+
+describe("CommunityAPI.merge", () => {
+    const indexOf = (...wclaps: ReadonlyArray<object>) =>
+        WclapIndex.schema.parse({version: 1, folders: [{name: "Community", wclaps}]})
+    it("offers a build the Commons hides when the site lists it too, knowing the older builds of both", () => {
+        const merged = CommunityAPI.merge(indexOf({...entry(Community, [CommunityDropped]), hidden: true}),
+            indexOf(entry(Community, [SiteDropped])))
+        const listed = WclapIndex.flatten(WclapIndex.listed(merged))
+        expect(listed.map(({uuid}) => uuid)).toEqual([Community])
+        expect(listed[0].supersedes).toEqual([CommunityDropped, SiteDropped])
+    })
+    it("keeps a build hidden that only the Commons lists", () => {
+        const merged = CommunityAPI.merge(indexOf({...entry(Community, []), hidden: true}), indexOf(entry(Site, [])))
+        expect(WclapIndex.flatten(WclapIndex.listed(merged)).map(({uuid}) => uuid)).toEqual([Site])
+    })
+})
 
 describe("WclapCatalog.load", () => {
     beforeAll(() => {

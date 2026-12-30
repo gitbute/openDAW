@@ -29,6 +29,7 @@ import {parameterContextItems} from "@/ui/menu/automation"
 import {PluginShortcuts} from "@/ui/plugins/PluginShortcuts"
 import {PluginEditorMenus} from "@/ui/plugins/PluginEditorMenus"
 import {PluginFrameProject} from "@/ui/plugins/PluginFrameProject"
+import {PluginPresetSteps} from "@/ui/plugins/PluginPresetSteps"
 import {PluginServices} from "@/ui/plugins/PluginServices"
 import {PluginDialogs} from "@/ui/plugins/PluginDialogs"
 import {PluginFrameNotifier} from "@/ui/plugins/PluginFrameNotifier"
@@ -37,6 +38,7 @@ import {IconLibrary} from "@/ui/IconLibrary"
 import {PluginWindows} from "@/ui/plugins/PluginWindows"
 import {PluginFrameEdits} from "@/ui/plugins/PluginFrameEdits"
 import {GlobalShortcuts} from "@/ui/shortcuts/GlobalShortcuts"
+import {SoftwareMIDIShortcuts} from "@/ui/shortcuts/SoftwareMIDIShortcuts"
 
 const className = Html.adoptStyleSheet(css, "PluginFrames")
 const headerClassName = Html.adoptStyleSheet(headerCss, "PluginFrameHeader")
@@ -100,7 +102,9 @@ export namespace PluginFrames {
         "menu-action", "dialog-button", "header-click", "text-input", "notifier-answer", "select-result", "files-result"
     ])
     // studio shortcuts a frame may trigger besides the plugin's own
-    const FORWARDED_SHORTCUTS = ["toggle-playback", "stop-playback", "project-undo", "project-redo"] as const
+    const FORWARDED_SHORTCUTS = [
+        "toggle-playback", "stop-playback", "project-undo", "project-redo", "toggle-software-keyboard"
+    ] as const
 
     const text = (value: unknown, max: int): string => typeof value === "string" ? value.slice(0, max) : ""
     const finite = (value: unknown): number => typeof value === "number" && Number.isFinite(value) ? value : 0
@@ -150,6 +154,7 @@ export namespace PluginFrames {
     export const create = (construct: Construct): HTMLElement => {
         const {lifecycle, service, adapter, box, ownTypes, editor, host, view} = construct
         const {project: {editing, midiLearning}} = service
+        const draft = editing.draft()
         const graph = box.graph
         const parameters: ReadonlyArray<Parameter> = [...adapter.parameters.knobs, ...adapter.parameters.switches]
         const keyOf = (parameter: Parameter): string => FrameProtocol.keyOf(parameter.field.address.fieldKeys)
@@ -267,11 +272,14 @@ export namespace PluginFrames {
         }
         const deviceMenu: { id: int, first: unknown, last: unknown } = {id: -1, first: [], last: []}
         const headerButton: HTMLButtonElement = (<button className={`${headerClassName} hidden`}/>)
+        // shown once the editor asks for it
+        const presetSteps: HTMLElement = (<div hidden/>)
         if (isDefined(host)) {
             host.ui.deviceMenu(() => entriesOf(state.send, deviceMenu.id, deviceMenu.first, 0))
             host.ui.deviceMenu(() => entriesOf(state.send, deviceMenu.id, deviceMenu.last, 0), {last: true})
             lifecycle.own(Events.subscribe(headerButton, "click", () => state.send({type: "header-click"})))
             host.ui.header(headerButton)
+            host.ui.header(presetSteps)
         }
         // the frame of a dialog or window the frame opens, built from an export of the same editor module
         const viewOf = (scope: Terminator, kind: "dialog" | "window", name: string, input: JSONValue,
@@ -351,7 +359,7 @@ export namespace PluginFrames {
                 : undefined).map(({position}) => position)
             const created = used.filter(sample => graph.findBox(UUID.parse(sample.uuid)).isEmpty())
             state.applying = true
-            const result = tryCatch(() => editing.modify(() => {
+            const result = tryCatch(() => draft.modify(() => {
                 used.forEach(sample => PluginServices.useSample(service.project, sample))
                 tasks.forEach(task => {
                     if (task.type === "update-primitive") {
@@ -429,11 +437,16 @@ export namespace PluginFrames {
             if (MODAL_TYPES.has(message.type) && modals() > 0) {return false}
             return message.type !== "text-input" || state.inputs === 0
         }
-        // a forwarded key only triggers the plugin's own shortcuts and the studio's transport and history
+        // a forwarded key only triggers the plugin's own shortcuts, the studio's transport and history, and the software
+        // keyboard while it is open
         const isForwarded = (event: KeyboardEvent): boolean =>
             PluginShortcuts.of(box.name).mapOr(definitions => Object.values(definitions)
                 .some(({shortcut}) => shortcut.matches(event)), false)
             || FORWARDED_SHORTCUTS.some(id => GlobalShortcuts[id].shortcut.matches(event))
+            || (service.isSoftwareKeyboardVisible()
+                && Object.values(SoftwareMIDIShortcuts).some(({shortcut}) => shortcut.matches(event)))
+        // the keys that went down through this frame: their release always arrives, or a note would hang
+        const heldKeys = new Set<string>()
         const receive = (send: Link, post: Link, message: unknown): void => {
             if (!isMessage(message)) {return}
             if (!admits(message)) {return refuse(post, message)}
@@ -450,7 +463,7 @@ export namespace PluginFrames {
                 case "revert":
                     if (!state.pending) {return}
                     state.pending = false
-                    editing.revertPending()
+                    draft.revertPending()
                     return echo(send)
                 case "size":
                     if (view?.kind === "window") {return}
@@ -504,6 +517,14 @@ export namespace PluginFrames {
                     headerButton.textContent = text(message.label, 64)
                     headerButton.classList.toggle("hidden", headerButton.textContent === "")
                     return
+                case "preset-steps":
+                    if (isDefined(host) && presetSteps.hidden) {
+                        presetSteps.append(PluginPresetSteps({
+                            lifecycle, project: service.project, presets: service.presets, adapter, box
+                        }))
+                        presetSteps.hidden = false
+                    }
+                    return
                 case "notify":
                     RuntimeNotifier.notify({
                         message: text(message.message, 1024),
@@ -520,14 +541,19 @@ export namespace PluginFrames {
                     return
                 }
                 case "key": {
-                    if (frame.ownerDocument.activeElement !== frame || !navigator.userActivation.isActive || !isRecord(message.init)) {return}
-                    if (message.kind !== "keydown" && message.kind !== "keyup") {return}
+                    if (!isRecord(message.init) || (message.kind !== "keydown" && message.kind !== "keyup")) {return}
                     const {key, code, metaKey, ctrlKey, shiftKey, altKey, repeat} = message.init
                     const event = new KeyboardEvent(message.kind, {
                         key: text(key, 32), code: text(code, 32), metaKey: metaKey === true, ctrlKey: ctrlKey === true,
                         shiftKey: shiftKey === true, altKey: altKey === true, repeat: repeat === true
                     })
-                    if (isForwarded(event)) {globalThis.dispatchEvent(event)}
+                    if (message.kind === "keyup" && heldKeys.delete(event.code)) {
+                        globalThis.dispatchEvent(event)
+                        return
+                    }
+                    if (frame.ownerDocument.activeElement !== frame || !navigator.userActivation.isActive || !isForwarded(event)) {return}
+                    if (message.kind === "keydown") {heldKeys.add(event.code)}
+                    globalThis.dispatchEvent(event)
                     return
                 }
                 case "wheel": {

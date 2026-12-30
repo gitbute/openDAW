@@ -95,6 +95,8 @@ import {CompositeOverviewState} from "@/ui/composite-overview/CompositeOverviewS
 import {RoomAwareness} from "@/service/RoomAwareness"
 import {MidiAccessOnLoad} from "@/service/MidiAccessOnLoad"
 import {ArmedCaptures} from "@/service/ArmedCaptures"
+import {EngineStartReport} from "@/service/EngineStartReport"
+import {SelectedTrackArming} from "@/service/SelectedTrackArming"
 import type {ChatService} from "@/chat/ChatService"
 import {CallService} from "@/call/CallService"
 import {FollowService} from "@/follow/FollowService"
@@ -231,10 +233,11 @@ export class StudioService implements ProjectEnv {
     panicEngine(): void {this.runIfProject(({engine}) => engine.panic())}
     restartEngine(): void {this.runIfProject(({engine}) => engine.restart())}
 
-    async newProject() {
-        if (!await this.#projectProfileService.approveLosingChanges()) {return}
+    async newProject(): Promise<boolean> {
+        if (!await this.#projectProfileService.approveLosingChanges()) {return false}
         this.#projectProfileService.setValue(Option.wrap(
             new ProjectProfile(UUID.generate(), Project.new(this), ProjectMeta.init("Untitled"), Option.None)))
+        return true
     }
 
     async closeProject() {return this.#navigation.closeProject()}
@@ -559,7 +562,6 @@ export class StudioService implements ProjectEnv {
                 this.timeline.clips.columns.setValue(Math.max(8, maxClipIndex + 1))
                 if (maxClipIndex > 0) {
                     this.timeline.clips.count.setValue(Math.max(maxClipIndex + 1, 3))
-                    this.timeline.clips.visible.setValue(true)
                 } else {
                     this.timeline.clips.count.setValue(3)
                 }
@@ -593,8 +595,10 @@ export class StudioService implements ProjectEnv {
                                 return "unknown"
                             })
                             .then(verdict => {
-                                if (event instanceof Event) {this.engineErrors.notify(event)}
-                                const dialog = verdict === "options-lost" ? Dialogs.show({
+                                const optionsLost = verdict === "options-lost"
+                                const known = EngineStartReport.isKnown(optionsLost, navigator.userAgent)
+                                if (event instanceof Event && !known) {this.engineErrors.notify(event)}
+                                const dialog = optionsLost ? Dialogs.show({
                                     headline: "Please Update Chrome",
                                     content: "This Chrome cannot hand data to the audio engine, a bug in this browser version. Please update Chrome. If this Chromebook is managed by a school or company, ask its administrator to update it.",
                                     cancelable: false
@@ -633,12 +637,13 @@ export class StudioService implements ProjectEnv {
                     project,
                     snapping.registerSignatureTrackAdapter(project.timelineBoxAdapter.signatureTrack),
                     TrackGrouping.deselectHiddenTracks(project),
-                    userEditingManager.timeline.catchupAndSubscribe(option => option
+                    userEditingManager.timeline.subscribe(option => option
                         .ifSome(() => AnimationFrame.once(() => this.panelLayout.showIfAvailable(PanelType.ContentEditor)))),
                     TimelineExtent.install(project, range)
                 )
                 this.#navigation.onProjectOpened()
                 ArmedCaptures.restore(project)
+                lifeTime.own(SelectedTrackArming.install(project))
                 MidiAccessOnLoad.check(project).finally()
             } else {
                 this.engine.releaseWorklet()

@@ -29,9 +29,11 @@ whether the timeline should be replaced.
 
 ## Playing notes
 
-When the picked device can receive notes, a piano sits under the list. Click its keys, or play your MIDI keyboard. The
-track is armed while the browser is open and returns to its previous state when it closes. The {icon:Midi} button in
-the footer asks for MIDI access when it is not granted yet, see [Connect MIDI Device](/manuals/connect-midi-device).
+When the picked device can receive notes, a piano sits under the list. Click its keys, or play your MIDI keyboard. While
+the browser is open, the keyboard plays only the picked device. Armed tracks stay armed but do not play along, and a
+running recording keeps the keyboard. If the track is set to one MIDI device or channel, only that one plays. The
+{icon:Midi} button in the footer asks for MIDI access when it is not granted yet, see
+[Connect MIDI Device](/manuals/connect-midi-device).
 
 This works for effects on instrument tracks too: the notes play the instrument and run through the MIDI effects, so you
 hear what the effect does.
@@ -40,8 +42,9 @@ hear what the effect does.
 
 The toggles above the list choose what is shown:
 
-* **Cloud folder** shows what comes from openDAW: stock presets, community scripts, cloud WebCLAP plugins and the
-  soundfont library
+* **Community folder** shows what members share on the [openDAW Community](https://opendaw.community): presets, scripts
+  and plugins
+* **Cloud folder** shows what comes from openDAW: stock presets, cloud WebCLAP plugins and the soundfont library
 * **User folder** shows what is stored on this device: your presets, imported WebCLAP plugins and imported soundfonts
 * **Folder**, **Code**, **WebCLAP** and **SF** show or hide presets, community scripts, WebCLAP plugins and
   soundfonts. Stock devices are always listed.

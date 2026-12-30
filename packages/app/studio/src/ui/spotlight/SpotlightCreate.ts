@@ -9,9 +9,10 @@ import {
 } from "@opendaw/studio-adapters"
 import {AudioUnitInsertion, EffectFactories, EffectFactory, PresetEntry, Project, WclapBoxes, WclapStates, WclapStorage} from "@opendaw/studio-core"
 import type {StudioService} from "@/service/StudioService"
-import {CommunityAPI} from "@/opendaw-api/CommunityAPI"
 import {IndexReader} from "@/opendaw-api/IndexReader"
-import {CommunityScript, CommunityScriptTarget} from "@/opendaw-api/CommunityIndex"
+import {CommunityConnection} from "@/community/CommunityConnection"
+import {CommunityScriptAPI} from "@/community/CommunityScriptAPI"
+import {CommunityScriptIndex} from "@/community/CommunityScriptIndex"
 import {WclapCatalog} from "@/opendaw-api/WclapCatalog"
 import {WclapIndex} from "@/opendaw-api/WclapIndex"
 import {WclapDescriber} from "@/service/WclapDescriber"
@@ -70,7 +71,7 @@ export namespace SpotlightCreate {
             }
         })
 
-    export type ScriptTarget = Exclude<CommunityScriptTarget, "project">
+    export type ScriptTarget = Exclude<CommunityScriptIndex.Kind, "project">
 
     export const ScriptHosts = {
         apparat: InstrumentFactories.Apparat,
@@ -81,16 +82,16 @@ export namespace SpotlightCreate {
     // creates the host device of a dropped script, None when it cannot go there
     export type ScriptPlacement = (project: Project) => Option<Box>
 
-    export const script = (service: StudioService, script: CommunityScript,
+    export const script = (service: StudioService, script: CommunityScriptIndex.Entry,
                            place: Option<ScriptPlacement> = Option.None): void =>
         withProject(service, async project => {
-            const source = await Promises.tryCatch(CommunityAPI.get().loadSource(script))
+            const source = await Promises.tryCatch(CommunityScriptAPI.get().loadSource(script, CommunityConnection.current.unwrapOrNull()))
             if (source.status === "rejected") {
                 console.warn(source.error)
                 RuntimeNotifier.notify({message: `Could not load the script '${script.name}'.`, icon: "Warning"})
                 return
             }
-            const {target} = script
+            const {kind: target} = script
             if (target === "project") {return}
             const config = ScriptCompilers[scriptConfigs[target]]
             const compiler = ScriptCompiler.create(config)
@@ -140,7 +141,7 @@ export namespace SpotlightCreate {
         ])
         const cloud = published.flatMap(WclapIndex.devices)
         const cloudIds = new Set(published.map(({uuid}) => uuid))
-        // a stored build of a published plugin (an older one, kept for the projects using it) is not offered
+        // a stored build of a published plugin (an older or a hidden one, kept for the projects using it) is not offered
         const cloudClapIds = new Set(published.flatMap(({plugins}) => plugins.map(({clapId}) => clapId)))
         const local = Array.from(new Set(stored.map(({url}) => url)))
             .filter(url => !cloudIds.has(WclapStorage.idOf(url)))

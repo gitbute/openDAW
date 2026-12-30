@@ -1,6 +1,6 @@
 {
   "name": "@opendaw/studio-scripting",
-  "version": "0.1.5",
+  "version": "0.1.9",
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "publishConfig": {
@@ -36,13 +36,13 @@
     "docs": "typedoc && node scripts/docs-postprocess.mjs ../docs/scripting /docs/scripting/"
   },
   "dependencies": {
-    "@opendaw/lib-box": "^0.0.110",
-    "@opendaw/lib-dsp": "^0.0.106",
-    "@opendaw/lib-runtime": "^0.0.94",
-    "@opendaw/lib-std": "^0.0.93",
-    "@opendaw/studio-adapters": "^0.7.5",
-    "@opendaw/studio-boxes": "^0.0.130",
-    "@opendaw/studio-enums": "^0.2.2"
+    "@opendaw/lib-box": "^0.0.113",
+    "@opendaw/lib-dsp": "^0.0.107",
+    "@opendaw/lib-runtime": "^0.0.95",
+    "@opendaw/lib-std": "^0.0.94",
+    "@opendaw/studio-adapters": "^0.7.9",
+    "@opendaw/studio-boxes": "^0.0.133",
+    "@opendaw/studio-enums": "^0.2.3"
   },
   "devDependencies": {
     "@clean-jsdoc-theme/typedoc": "^5.1.1",

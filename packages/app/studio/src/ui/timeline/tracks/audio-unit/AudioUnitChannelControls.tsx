@@ -15,6 +15,7 @@ import {HorizontalPeakMeter} from "@/ui/components/HorizontalPeakMeter"
 import {gainToDb} from "@opendaw/lib-dsp"
 import {StudioService} from "@/service/StudioService"
 import {TextTooltip} from "@/ui/surface/TextTooltip"
+import {TutorialTargets} from "@/tutorial/TutorialTargets"
 
 const className = Html.adoptStyleSheet(css, "AudioUnitChannelControls")
 
@@ -29,7 +30,7 @@ export const AudioUnitChannelControls = ({lifecycle, service, adapter}: Construc
     const {captureDevices, editing, midiLearning} = project
     const {volume, panning, mute, solo} = adapter.namedParameter
     const tracks = adapter.tracks
-    const volumeControl = (
+    const volumeControl: HTMLElement = (
         <AutomationControl lifecycle={lifecycle} editing={editing} midiLearning={midiLearning}
                            tracks={tracks} parameter={volume} offset={2}>
             <RelativeUnitValueDragging lifecycle={lifecycle}
@@ -40,6 +41,7 @@ export const AudioUnitChannelControls = ({lifecycle, service, adapter}: Construc
             </RelativeUnitValueDragging>
         </AutomationControl>
     )
+    TutorialTargets.offerControl(lifecycle, volume.address, volumeControl)
     const panningControl = (
         <AutomationControl lifecycle={lifecycle} editing={editing} midiLearning={midiLearning}
                            tracks={tracks} parameter={panning} offset={2}>
@@ -56,7 +58,7 @@ export const AudioUnitChannelControls = ({lifecycle, service, adapter}: Construc
                            tracks={tracks} parameter={mute}>
             <Checkbox lifecycle={lifecycle}
                       model={EditWrapper.forAutomatableParameter(editing, mute)}
-                      appearance={{activeColor: Colors.orange, framed: true}}>
+                      appearance={{color: Colors.shadow, activeColor: Colors.orange, framed: true}}>
                 <Icon symbol={IconSymbol.Mute}/>
             </Checkbox>
         </AutomationControl>
@@ -68,7 +70,7 @@ export const AudioUnitChannelControls = ({lifecycle, service, adapter}: Construc
             <Checkbox lifecycle={lifecycle}
                       model={exclusiveSolo.model}
                       onInit={exclusiveSolo.onInit}
-                      appearance={{activeColor: Colors.yellow, framed: true}}>
+                      appearance={{color: Colors.shadow, activeColor: Colors.yellow, framed: true}}>
                 <Icon symbol={IconSymbol.Solo}/>
             </Checkbox>
         </AutomationControl>
@@ -137,7 +139,7 @@ export const AudioUnitChannelControls = ({lifecycle, service, adapter}: Construc
                         const button: HTMLElement = (
                             <Button lifecycle={lifecycle}
                                     onClick={({shiftKey}) => captureDevices.setArm(capture, !shiftKey)}
-                                    appearance={{activeColor: Colors.red, framed: true}}>
+                                    appearance={{color: Colors.shadow, activeColor: Colors.red, framed: true}}>
                                 <Icon symbol={IconSymbol.Record}/>
                             </Button>)
                         lifecycle.ownAll(

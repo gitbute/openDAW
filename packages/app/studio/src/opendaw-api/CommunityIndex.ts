@@ -1,9 +1,9 @@
 import * as z from "zod"
 import {Option, UUID} from "@opendaw/lib-std"
-import type {InstrumentFactories} from "@opendaw/studio-adapters"
-import type {EffectFactories, PresetMeta} from "@opendaw/studio-core"
+import type {PluginDeviceKey} from "@opendaw/studio-adapters"
+import type {EffectFactories, InstrumentPresetKey, PresetMeta} from "@opendaw/studio-core"
 
-// The scripts index published to assets.opendaw.studio/community/scripts/index.json by the opendaw-commons deploy
+// Where a script runs: in the code editor or in one of the script devices
 export const CommunityScriptTargets = ["project", "werkstatt", "apparat", "spielwerk"] as const
 
 export type CommunityScriptTarget = typeof CommunityScriptTargets[number]
@@ -60,6 +60,7 @@ export type CommunityPreset = {
     readonly source: string
 }
 
+// the device keys this Studio knows, passed in so the index stays free of the engine imports
 export type CommunityScriptIndex = {
     readonly version: 1
     readonly updatedAt?: string
@@ -68,13 +69,12 @@ export type CommunityScriptIndex = {
 
 // the device keys this Studio knows, passed in so the index stays free of the engine imports
 export type PresetDevices = {
-    readonly isInstrument: (key: string) => key is InstrumentFactories.Keys
-    readonly isAudioEffect: (key: string) => key is EffectFactories.AudioEffectKeys
-    readonly isMidiEffect: (key: string) => key is EffectFactories.MidiEffectKeys
+    readonly isInstrument: (key: string) => key is InstrumentPresetKey
+    readonly isAudioEffect: (key: string) => key is EffectFactories.AudioEffectKeys | PluginDeviceKey.Key
+    readonly isMidiEffect: (key: string) => key is EffectFactories.MidiEffectKeys | PluginDeviceKey.Key
 }
 
 export namespace CommunityIndex {
-    // raised whenever an index entry needs a newer Studio, entries above it are hidden
     export const ApiLevel = 1
 
     export const EmptyScripts: CommunityScriptIndex = {version: 1, scripts: []}
@@ -133,7 +133,7 @@ export namespace CommunityIndex {
             .filter(result => result.success)
             .map(result => result.data)
 
-    // one entry this Studio does not understand (newer target, newer api) is skipped, never the whole index
+    // a device this Studio does not know yet hides the preset
     export const parseScripts = (json: unknown): CommunityScriptIndex => {
         const {version, updatedAt, scripts} = Envelope.parse(json)
         const parsed = scripts

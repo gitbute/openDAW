@@ -142,7 +142,7 @@ export class OfflineEngineRenderer {
             return loader
         }
         Communicator.executor<EngineToClient>(engineMessenger.channel("engine-to-client"), {
-            log: (message: string): void => console.log("OFFLINE-ENGINE", message),
+            log: (message: string): void => console.info("OFFLINE-ENGINE", message),
             error: (reason: unknown) => console.error("OFFLINE-ENGINE", reason),
             notice: (notice: EngineNotice): void => console.warn("OFFLINE-ENGINE", notice),
             ready: (): void => {},

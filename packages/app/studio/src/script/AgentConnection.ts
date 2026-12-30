@@ -1,7 +1,8 @@
 import {
     DefaultObservableValue, isDefined, isNotNull, MutableObservableOption, Nullable, ObservableOption, ObservableValue,
-    Option, Optional, tryCatch
+    Option, Optional, RuntimeNotifier, tryCatch
 } from "@opendaw/lib-std"
+import {IconSymbol} from "@opendaw/studio-enums"
 import {Browser} from "@opendaw/lib-dom"
 import type {StudioService} from "@/service/StudioService"
 import type {ToolProgress} from "@/agent/AgentTool"
@@ -37,6 +38,8 @@ const readStorage = (key: string): Nullable<string> => {
 
 const writeStorage = (key: string, value: string): void => {tryCatch(() => localStorage.setItem(key, value))}
 
+const notify = (message: string): void => RuntimeNotifier.notify({message, icon: IconSymbol.toName(IconSymbol.Robot)})
+
 export class AgentConnection {
     static readonly LocalUrl = "ws://127.0.0.1:8790"
     // a self-hosted dev server runs its own relay: tabs through its /agent proxy, agents over plain HTTP on port 8791
@@ -47,11 +50,17 @@ export class AgentConnection {
     static readonly TokenKey = "agent-relay-token"
     static readonly ModeKey = "agent-relay-mode"
     static readonly RetryMillis = 2000
+    static readonly ConnectMillis = 5000
+    static readonly ServerUnreachable = Browser.isLocalHost()
+        ? "The openDAW server is not running on this computer. Start it or choose Local Relay."
+        : "The openDAW server is not reachable."
+    static readonly LocalUnreachable = "No local relay found on this computer. Start one, then connect again."
     readonly #state: DefaultObservableValue<AgentConnectionState>
     readonly #mode: DefaultObservableValue<AgentRelayMode>
     readonly #token: MutableObservableOption<AgentToken>
 
     #socket: Option<WebSocket> = Option.None
+    #timeout: Option<number> = Option.None
     #retry: Option<number> = Option.None
     readonly #mcp: AgentMcp
 
@@ -71,10 +80,14 @@ export class AgentConnection {
     get token(): ObservableOption<AgentToken> {return this.#token}
 
     connect(mode: AgentRelayMode): void {
-        this.disconnect()
+        this.#close()
         this.#mode.setValue(mode)
         writeStorage(AgentConnection.ModeKey, mode)
         this.#state.setValue("waiting")
+        this.#timeout = Option.wrap(window.setTimeout(() => {
+            this.#close()
+            notify(mode === "server" ? AgentConnection.ServerUnreachable : AgentConnection.LocalUnreachable)
+        }, AgentConnection.ConnectMillis))
         this.#open()
     }
 
@@ -86,12 +99,30 @@ export class AgentConnection {
     }
 
     disconnect(): void {
+        const state = this.#state.getValue()
+        if (state === "off") {return}
+        this.#close()
+        notify(state === "connected" ? "Agent disconnected" : "Connecting to the agent cancelled")
+    }
+
+    #close(): void {
+        this.#clearTimeout()
         this.#state.setValue("off")
         this.#mcp.reset("The studio disconnected")
         this.#retry.ifSome(handle => clearTimeout(handle))
         this.#retry = Option.None
         this.#socket.ifSome(socket => socket.close())
         this.#socket = Option.None
+    }
+
+    #clearTimeout(): void {
+        this.#timeout.ifSome(handle => clearTimeout(handle))
+        this.#timeout = Option.None
+    }
+
+    #connected(): void {
+        this.#clearTimeout()
+        this.#state.setValue("connected")
     }
 
     #open(): void {
@@ -110,7 +141,7 @@ export class AgentConnection {
             if (server) {
                 socket.send(JSON.stringify({type: "hello", token: this.#token.match({none: () => null, some: ({token}) => token})}))
             } else {
-                this.#state.setValue("connected")
+                this.#connected()
                 sendAgent()
             }
         }
@@ -129,7 +160,7 @@ export class AgentConnection {
                 }
                 this.#storeToken(request.token, request.expires)
                 if (this.#state.getValue() !== "connected") {
-                    this.#state.setValue("connected")
+                    this.#connected()
                     sendAgent()
                 }
                 return

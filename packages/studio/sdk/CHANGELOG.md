@@ -3,6 +3,22 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.1.13](https://github.com/andremichelle/opendaw/compare/@opendaw/studio-sdk@0.1.12...@opendaw/studio-sdk@0.1.13) (2026-12-29)
+
+**Note:** Version bump only for package @opendaw/studio-sdk
+
+## [0.1.12](https://github.com/andremichelle/opendaw/compare/@opendaw/studio-sdk@0.1.11...@opendaw/studio-sdk@0.1.12) (2026-12-29)
+
+**Note:** Version bump only for package @opendaw/studio-sdk
+
+## [0.1.11](https://github.com/andremichelle/opendaw/compare/@opendaw/studio-sdk@0.1.10...@opendaw/studio-sdk@0.1.11) (2026-12-23)
+
+**Note:** Version bump only for package @opendaw/studio-sdk
+
+## [0.1.10](https://github.com/andremichelle/opendaw/compare/@opendaw/studio-sdk@0.1.9...@opendaw/studio-sdk@0.1.10) (2026-12-21)
+
+**Note:** Version bump only for package @opendaw/studio-sdk
+
 ## [0.1.9](https://github.com/andremichelle/opendaw/compare/@opendaw/studio-sdk@0.1.8...@opendaw/studio-sdk@0.1.9) (2026-12-18)
 
 **Note:** Version bump only for package @opendaw/studio-sdk

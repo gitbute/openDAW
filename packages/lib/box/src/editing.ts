@@ -3,8 +3,10 @@ import {
     Arrays,
     assert,
     Editing,
+    EditingDraft,
     Exec,
     int,
+    isDefined,
     Maybe,
     Notifier,
     Observer,
@@ -22,10 +24,16 @@ import {Box} from "./box"
 
 export {optimizeUpdates}
 
-class Modification {
+export interface EditingModification {
+    readonly updates: ReadonlyArray<Update>
+}
+
+class Modification implements EditingModification {
     readonly #updates: ReadonlyArray<Update>
 
     constructor(updates: ReadonlyArray<Update>) {this.#updates = updates}
+
+    get updates(): ReadonlyArray<Update> {return this.#updates}
 
     // boxes outside the history that point at a box this step created go with it, else it cannot be unstaged
     inverse(graph: BoxGraph, outsideHistory: Predicate<Box>, resolvedPointers: boolean = false): void {
@@ -85,6 +93,12 @@ export class BoxEditing implements Editing {
     }
 
     get graph(): BoxGraph {return this.#graph}
+
+    // the undo steps that are applied, the last one may still be open
+    get history(): ReadonlyArray<ReadonlyArray<EditingModification>> {
+        const applied = this.#marked.slice(0, this.#historyIndex)
+        return this.#pending.length === 0 ? applied : [...applied, this.#pending.slice()]
+    }
 
     subscribe(observer: Observer<void>): Subscription {
         return this.#notifier.subscribe(observer)
@@ -402,6 +416,29 @@ export class BoxEditing implements Editing {
         this.#pending.reverse().forEach(modification => modification.inverse(this.#graph, this.#outsideHistory))
         this.#pending.length = 0
         this.#notifier.notify()
+    }
+
+    draft(): EditingDraft {
+        const own: Array<Modification> = []
+        return {
+            modify: (modifier, mark = true) => {
+                if (this.#pending.length === 0) {Arrays.clear(own)}
+                const index = this.#pending.length
+                const result = this.modify(modifier, mark)
+                const modification = this.#pending.at(index)
+                if (isDefined(modification)) {own.push(modification)}
+                return result
+            },
+            mark: () => this.mark(),
+            revertPending: () => {
+                const reverted = own.splice(0).filter(modification => this.#pending.includes(modification))
+                if (reverted.length === 0) {return}
+                const kept = this.#pending.filter(modification => !reverted.includes(modification))
+                reverted.reverse().forEach(modification => modification.inverse(this.#graph, this.#outsideHistory))
+                this.#pending.splice(0, this.#pending.length, ...kept)
+                this.#notifier.notify()
+            }
+        }
     }
 
     disable(): void {

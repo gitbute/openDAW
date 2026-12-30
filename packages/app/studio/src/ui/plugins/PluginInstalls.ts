@@ -1,9 +1,11 @@
-import {Errors, isDefined, Notifier, Observer, Option, Subscription} from "@opendaw/lib-std"
+import {DefaultObservableValue, Errors, isDefined, Notifier, Observer, Option, Progress, RuntimeNotifier, Subscription} from "@opendaw/lib-std"
 import {Files} from "@opendaw/lib-dom"
 import {Promises} from "@opendaw/lib-runtime"
-import {PluginCatalogue, PluginManifest} from "@opendaw/studio-adapters"
-import {FilePickerAcceptTypes, PluginStorage} from "@opendaw/studio-core"
+import {PluginCatalogue, PluginDeviceKey, PluginManifest} from "@opendaw/studio-adapters"
+import {FilePickerAcceptTypes, PluginPackages, PluginStorage} from "@opendaw/studio-core"
 import {Dialogs} from "@/ui/components/dialogs"
+import {CommunityAPI} from "@/opendaw-api/CommunityAPI"
+import {OdplugIndexEntry} from "@/opendaw-api/OdplugIndex"
 
 // plugins from outside: installed from an .odplug after a warning, kept for the next start, removed by the user
 export namespace PluginInstalls {
@@ -20,8 +22,7 @@ export namespace PluginInstalls {
 
     export const subscribe = (observer: Observer<void>): Subscription => changes.subscribe(observer)
 
-    // the device browser's key of an added plugin, apart from every stock key
-    export const deviceKeyOf = (id: string): string => `plugin:${id}`
+    export const deviceKeyOf = PluginDeviceKey.of
 
     const refresh = (): Promise<void> => PluginStorage.list().then(files => {
         stored.splice(0, stored.length, ...files)
@@ -49,12 +50,56 @@ export namespace PluginInstalls {
         if (installed.status === "rejected") {
             return Dialogs.info({headline: "Plugin Not Installed", message: `${file.name}: ${reasonOf(installed.error)}`})
         }
-        const {manifest: {name, version}} = installed.value
+        if (installed.value.type === "next-start") {return informNextStart(installed.value.manifest)}
+        const {name, version} = installed.value.plugin.manifest
         return Dialogs.info({
             headline: "Plugin Installed",
             message: `${name}${isDefined(version) ? ` ${version}` : ""} is installed. You find it in the device browser.`
         })
     }
+
+    // an odPlug shared on the openDAW Community, installed at a click (founder, 2026-12-21: no warning for these); a newer
+    // version takes the place of the installed one
+    export const installFromCommunity = async (entry: OdplugIndexEntry): Promise<void> => {
+        const update = PluginCatalogue.added.some(({id}) => id === entry.id)
+        const installed = await Promises.tryCatch(downloadAndInstall(entry))
+        if (installed.status === "rejected") {
+            if (Errors.isAbort(installed.error)) {return}
+            return Dialogs.info({headline: "Plugin Not Installed", message: `${entry.name}: ${reasonOf(installed.error)}`})
+        }
+        if (installed.value.type === "next-start") {return informNextStart(installed.value.manifest)}
+        return Dialogs.info({
+            headline: update ? "Plugin Updated" : "Plugin Installed",
+            message: `${entry.name} ${entry.version} is installed. You find it in the device browser.`
+        })
+    }
+
+    // with a progress dialog, which can cancel it
+    export const downloadAndInstall = (entry: OdplugIndexEntry): Promise<PluginPackages.Installation> => {
+        const progress = new DefaultObservableValue(0.0)
+        const abort = new AbortController()
+        const dialog = RuntimeNotifier.progress({
+            headline: "Downloading Plugin", message: entry.name, progress, cancel: () => abort.abort()
+        })
+        return fetchAndInstall(entry, value => progress.setValue(value), abort.signal).finally(() => dialog.terminate())
+    }
+
+    // downloads and installs it, nothing asked (the device browser shows its own loading)
+    export const fetchAndInstall = async (entry: OdplugIndexEntry, progress: Progress.Handler = Progress.Empty,
+                                          signal?: AbortSignal): Promise<PluginPackages.Installation> => {
+        const archive = await CommunityAPI.get().loadOdplug(entry, progress, signal)
+        const plugin = await Promises.tryCatch(PluginStorage.install(archive))
+        await refresh()
+        if (plugin.status === "rejected") {throw plugin.error}
+        return plugin.value
+    }
+
+    export const nextStartMessage = ({name, version}: PluginManifest): string =>
+        `${name}${isDefined(version) ? ` ${version}` : ""} is downloaded. It changes the plugin's fields, which openDAW loads `
+        + "when it starts. Reload openDAW to use it."
+
+    const informNextStart = (manifest: PluginManifest): Promise<void> =>
+        Dialogs.info({headline: "Reload Needed", message: nextStartMessage(manifest)})
 
     // the dialog listing the plugins that failed is not awaited, the studio starts behind it
     // what went wrong in words, the stack goes to the console

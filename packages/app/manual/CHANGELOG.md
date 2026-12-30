@@ -3,6 +3,18 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.1.10](https://github.com/andremichelle/openDAW/compare/@opendaw/manual@0.1.9...@opendaw/manual@0.1.10) (2026-12-29)
+
+**Note:** Version bump only for package @opendaw/manual
+
+## [0.1.9](https://github.com/andremichelle/openDAW/compare/@opendaw/manual@0.1.8...@opendaw/manual@0.1.9) (2026-12-23)
+
+**Note:** Version bump only for package @opendaw/manual
+
+## [0.1.8](https://github.com/andremichelle/openDAW/compare/@opendaw/manual@0.1.7...@opendaw/manual@0.1.8) (2026-12-21)
+
+**Note:** Version bump only for package @opendaw/manual
+
 ## [0.1.7](https://github.com/andremichelle/openDAW/compare/@opendaw/manual@0.1.6...@opendaw/manual@0.1.7) (2026-12-18)
 
 **Note:** Version bump only for package @opendaw/manual

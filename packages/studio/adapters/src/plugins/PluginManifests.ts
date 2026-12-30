@@ -93,10 +93,12 @@ export namespace PluginManifests {
         const names = [boxType, ...boxes.map(({class: {name}}) => name)]
         names.forEach((name, index) => {if (names.indexOf(name) !== index) {panic(`plugin.json: '${name}' is declared twice`)}})
         const version = text(record, "version", !isDefined(schema))
+        const license = text(record, "license", true)
         const editor = text(record, "editor", true)
         const script = text(record, "script", true)
         const migrate = text(record, "migrate", true)
         const importer = text(record, "import", true)
+        const presets = text(record, "presets", true)
         const accepts = strings(field(record, "accepts"), "accepts")
             .map((entry): "soundfont" => entry === "soundfont" ? entry : panic(`plugin.json: '${entry}' is nothing a plugin accepts`))
         const editorWorkers = field(record, "editorWorkers")
@@ -107,10 +109,11 @@ export namespace PluginManifests {
             id: text(record, "id"), key: text(record, "key"), ...(version === "" ? {} : {version}), kind,
             name: text(record, "name"), icon: text(record, "icon"), brief: text(record, "brief"),
             description: text(record, "description"), manual: text(record, "manual"), tags: strings(field(record, "tags"), "tags"),
-            boxType, module: text(record, "module"), workers: strings(field(record, "workers"), "workers"),
+            ...(license === "" ? {} : {license}), boxType, module: text(record, "module"),
+            workers: strings(field(record, "workers"), "workers"),
             ...(isDefined(editorWorkers) ? {editorWorkers: strings(editorWorkers, "editorWorkers")} : {}),
             ...(editor === "" ? {} : {editor}), ...(script === "" ? {} : {script}),
-            ...(migrate === "" ? {} : {migrate}), ...(isDefined(shortcuts) ? {shortcuts} : {}),
+            ...(migrate === "" ? {} : {migrate}), ...(presets === "" ? {} : {presets}), ...(isDefined(shortcuts) ? {shortcuts} : {}),
             ...(isDefined(create) ? {create} : {}), ...(createBoxes.length > 0 ? {createBoxes} : {}),
             ...(accepts.length > 0 ? {accepts} : {}), ...(importer === "" ? {} : {import: importer}),
             ...(isDefined(schema) ? {schema} : {}), ...(boxes.length > 0 ? {boxes} : {})

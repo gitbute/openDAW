@@ -48,6 +48,7 @@ const resultInfo = (tool, result) => {
 }
 
 const ReplacedCode = 4000
+const TutorialTools = ["test_tutorial", "publish_tutorial"]
 const packaged = JSON.parse(readFileSync(new URL("./manifest.json", import.meta.url), "utf8"))
 const mismatch = "Studio and MCP relay versions differ. Update both, reconnect Studio and restart the MCP client."
 const incompatible = agent => typeof agent?.version === "string" && agent.version !== packaged.version
@@ -56,7 +57,7 @@ const notConnected = "No studio is connected with this token. Ask the user to op
 
 export const createRelay = ({
                                 host = "127.0.0.1", port = 8790, tokenFile = null, origins,
-                                tokenTtl = 30 * 24 * 60 * 60 * 1000, callTimeout = 60_000, maxPending = 8,
+                                tokenTtl = 30 * 24 * 60 * 60 * 1000, callTimeout = 60_000, tutorialTimeout = 10 * 60_000, maxPending = 8,
                                 maxBody = 1024 * 1024, maxMessage = 4 * 1024 * 1024, helloTimeout = 10_000, now = Date.now,
                                 failureLimit = 10, failureWindow = 60_000, blockDuration = 10 * 60_000, log = () => {}, trace = () => {}
                             }) => {
@@ -196,7 +197,7 @@ export const createRelay = ({
             finish(textResult(message, true), phase)
             if (studio.socket.readyState === studio.socket.OPEN) {studio.socket.send(JSON.stringify({type: "cancel", id}))}
         }
-        const timer = setTimeout(() => cancel(`The studio did not answer in time. Call #${id}, last stage: ${last}.`, "timeout"), callTimeout)
+        const timer = setTimeout(() => cancel(`The studio did not answer in time. Call #${id}, last stage: ${last}.`, "timeout"), TutorialTools.includes(name) ? tutorialTimeout : callTimeout)
         studio.pending.set(id, {resolve: finish, timer, requestId, cancel, stage})
         abandoned?.addEventListener("abort", () => cancel("The agent stopped waiting.", "abandoned"), {once: true})
         studio.socket.send(JSON.stringify({id, kind: "tool", name, arguments: args ?? {}}))

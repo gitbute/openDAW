@@ -3,9 +3,9 @@
 Build openDAW plugins: devices that appear in openDAW's device browser next to the stock devices, with their DSP
 in Rust (compiled to WebAssembly) and an optional editor in TypeScript. A plugin ships as one `.odplug` file.
 
-The full guide and reference are the [plugin docs](https://dev.opendaw.studio/docs/plugins/), also as
-[llms.txt](https://dev.opendaw.studio/docs/plugins/llms.txt) for AI agents. An agent that supports skills installs the
-openDAW plugin skill with `npx skills add https://dev.opendaw.studio/docs/plugins -g`.
+The full guide is [Create a plugin](https://opendaw.community/manuals/create-a-plugin) on the openDAW Community, the TypeScript and Rust
+reference are the [plugin docs](https://dev.opendaw.studio/docs/plugins/). An AI agent that supports skills installs the
+guide with `npx skills add andremichelle/open-odplugs -g`.
 
 ## Requirements
 
@@ -61,7 +61,10 @@ npm run build
    `method(input, length, output, capacity) -> written`, a negative result is an error. It gets no imports, it only
    computes on what it is sent. The editor calls it with `context.wasmWorker("my_worker.wasm").call("method", bytes,
    {maxResultBytes})`, the DSP module through `"workers"` and the job functions of the abi crate.
-8. `script/index.ts` (optional, `"script": "script.js"` in plugin.json): the device in openDAW's scripts. Scripts see
+8. `presets.json` (optional, `"presets": "presets.json"` in plugin.json): the presets the plugin brings along, listed by group in
+   the preset menu of its device. The build checks them against `schema.json`, the
+   [guide](https://opendaw.community/manuals/create-a-plugin/presets) describes the format.
+9. `script/index.ts` (optional, `"script": "script.js"` in plugin.json): the device in openDAW's scripts. Scripts see
    every field by its schema name without it, a script module adds more (`export default (context: PluginScriptContext,
    facade) => ...`, `context.bind`, `context.collect`, getters on `facade`), it must not bind a field the schema
    already shows. A script that uses a plugin from a file runs in a sandbox: no network, no storage of the studio.

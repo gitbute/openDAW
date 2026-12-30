@@ -55,6 +55,11 @@ export class GroupClipLauncher implements Terminable {
         this.project.editing.modify(() => GroupClipAppearance.store(this.group, index,
             {...GroupClipAppearance.read(this.group, index), label}))
     }
+    isSilent(clip: AnyClipBoxAdapter): boolean {
+        const track = clip.trackBoxAdapter.unwrap("clip.trackBoxAdapter")
+        return clip.mute || !track.enabled.getValue()
+            || this.project.mixer.isSilent(this.project.boxAdapters.adapterFor(track.audioUnit, AudioUnitBoxAdapter))
+    }
     isMuted(index: int): boolean {
         const clips = this.clips(index)
         return clips.length > 0 && clips.every(clip => clip.mute)
@@ -85,12 +90,15 @@ export class GroupClipLauncher implements Terminable {
         if (units.length === this.#units.length && units.every((unit, index) => unit === this.#units[index])) {return}
         this.#units = units
         this.#members.terminate()
+        const adapters = units.map(unit => this.project.boxAdapters.adapterFor(unit, AudioUnitBoxAdapter))
+        const collections = adapters.map(({tracks}) => tracks)
+        adapters.forEach(adapter => this.#members.own(
+            this.project.mixer.registerChannelStrip(adapter, {silent: () => this.#changes.notify()})))
         const updateTracks = () => {
-            this.#tracks = units.flatMap(unit => this.project.boxAdapters.adapterFor(unit, AudioUnitBoxAdapter).tracks.values())
+            this.#tracks = collections.flatMap(tracks => tracks.values())
             this.#changes.notify()
         }
-        units.forEach(unit => {
-            const tracks = this.project.boxAdapters.adapterFor(unit, AudioUnitBoxAdapter).tracks
+        collections.forEach(tracks => {
             const subscriptions = new Map<TrackBoxAdapter, Terminable>()
             this.#members.ownAll(
                 {terminate: () => subscriptions.forEach(subscription => subscription.terminate())},

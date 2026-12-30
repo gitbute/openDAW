@@ -3,6 +3,22 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.7.9](https://github.com/andremichelle/openDAW/compare/@opendaw/studio-adapters@0.7.8...@opendaw/studio-adapters@0.7.9) (2026-12-29)
+
+**Note:** Version bump only for package @opendaw/studio-adapters
+
+## [0.7.8](https://github.com/andremichelle/openDAW/compare/@opendaw/studio-adapters@0.7.7...@opendaw/studio-adapters@0.7.8) (2026-12-29)
+
+**Note:** Version bump only for package @opendaw/studio-adapters
+
+## [0.7.7](https://github.com/andremichelle/openDAW/compare/@opendaw/studio-adapters@0.7.6...@opendaw/studio-adapters@0.7.7) (2026-12-23)
+
+**Note:** Version bump only for package @opendaw/studio-adapters
+
+## [0.7.6](https://github.com/andremichelle/openDAW/compare/@opendaw/studio-adapters@0.7.5...@opendaw/studio-adapters@0.7.6) (2026-12-21)
+
+**Note:** Version bump only for package @opendaw/studio-adapters
+
 ## [0.7.5](https://github.com/andremichelle/openDAW/compare/@opendaw/studio-adapters@0.7.4...@opendaw/studio-adapters@0.7.5) (2026-12-18)
 
 **Note:** Version bump only for package @opendaw/studio-adapters

@@ -51,6 +51,7 @@ import {WheelScrolling} from "@/ui/timeline/WheelScrolling"
 import {InsertButton} from "@/ui/devices/panel/InsertButton"
 import {DeviceDialog} from "@/ui/browse/DeviceDialog"
 import {DeviceSlot} from "@/ui/browse/DeviceSlot"
+import {TutorialTargets} from "@/tutorial/TutorialTargets"
 
 const className = Html.adoptStyleSheet(css, "DevicePanel")
 
@@ -149,9 +150,12 @@ export const DevicePanel = ({lifecycle, service}: Construct) => {
             some: mount => {
                 const editor = mount.editor()
                 if (!isInstanceOf(editor, Element) || !editor.isConnected || devices.clientWidth === 0) {return}
+                // a lazy editor has no box of its own
+                const target = getComputedStyle(editor).display === "contents" ? editor.firstElementChild : editor
+                if (!isDefined(target)) {return}
                 pendingReveal.clear()
-                const offset = editor.getBoundingClientRect().left - containers.getBoundingClientRect().left
-                scrollModel.position = offset - (devices.clientWidth - editor.clientWidth) / 2
+                const offset = target.getBoundingClientRect().left - containers.getBoundingClientRect().left
+                scrollModel.position = offset - (devices.clientWidth - target.clientWidth) / 2
             }
         })
     })
@@ -339,6 +343,10 @@ export const DevicePanel = ({lifecycle, service}: Construct) => {
         </div>
     )
     updateDom.request()
+    TutorialTargets.offer(lifecycle, TutorialTargets.devicePanel, {
+        element: devices,
+        insertSlot: key => Option.wrap(insertSlots.get(key)).map(({element}) => element)
+    })
     const getCurrentDeviceHost = (): Option<DeviceHost> => {
         const profile = service.projectProfileService.getValue()
         if (profile.isEmpty()) {return Option.None}
@@ -392,7 +400,10 @@ export const DevicePanel = ({lifecycle, service}: Construct) => {
             updateScroller()
             revealPending()
         }),
-        Html.watchResize(containers, updateScroller),
+        Html.watchResize(containers, () => {
+            updateScroller()
+            revealPending()
+        }),
         scrollModel.subscribe(() => devices.scrollLeft = scrollModel.position),
         Events.subscribe(element, "wheel", (event: WheelEvent) => {
             if (event.altKey) {

@@ -1,6 +1,6 @@
 import {Files} from "@opendaw/lib-dom"
 import {RouteLocation} from "@opendaw/lib-jsx"
-import {DefaultObservableValue, isDefined, Option, Optional, panic, RuntimeNotifier, UUID} from "@opendaw/lib-std"
+import {DefaultObservableValue, Func, isDefined, Option, Optional, panic, RuntimeNotifier, UUID} from "@opendaw/lib-std"
 import {Promises} from "@opendaw/lib-runtime"
 import {PluginScriptRef, ScriptHost} from "@opendaw/studio-scripting"
 import {AudioContexts, PluginLoader, PluginPackages, PluginSandbox, Project, SampleStorage} from "@opendaw/studio-core"
@@ -10,6 +10,7 @@ import {BoxGraph, UpdateTask} from "@opendaw/lib-box"
 import {BoxIO} from "@opendaw/studio-boxes"
 import {MixdownRequest, ScriptHostProtocol} from "@opendaw/studio-scripting"
 import scriptWorkerUrl from "@opendaw/studio-scripting/ScriptWorker.js?worker&url"
+import {DevicePreviewRoute} from "@/service/StudioNavigation"
 import type {StudioService} from "@/service/StudioService"
 import {ScriptFormDialog} from "@/script/ScriptFormDialog"
 import {ScriptEdits} from "./ScriptEdits"
@@ -48,7 +49,8 @@ const resources = (service: StudioService): Resources => ({
 })
 
 export namespace StudioScriptHost {
-    export const create = (service: StudioService): ScriptHost => new ScriptHost(protocol(service), scriptWorkerUrl,
+    export const create = (service: StudioService, wrap: Func<ScriptHostProtocol, ScriptHostProtocol> = host => host): ScriptHost =>
+        new ScriptHost(wrap(protocol(service)), scriptWorkerUrl,
         script => pluginScripts(service, script), Option.wrap(sandbox))
 
     // The code editor's host: opens or edits the studio project, then shows it.
@@ -104,7 +106,7 @@ export namespace StudioScriptHost {
                             RuntimeNotifier.notify({message: "The project changed while the script ran. Run it again.", icon: "Warning"})
                             return
                         }
-                        RouteLocation.get().navigateTo("/create")
+                        if (RouteLocation.get().path !== DevicePreviewRoute) {RouteLocation.get().navigateTo("/create")}
                     }
                 })
             },
